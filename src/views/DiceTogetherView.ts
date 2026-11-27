@@ -2872,7 +2872,6 @@ export class DiceTogetherView extends ItemView {
     const selectorPanel = makePanel(t('Rest character', this.language), t('Choose which GM-approved local character will receive the Rest changes.', this.language));
     selectorPanel.append(fieldLabel(t('Character', this.language), select));
     root.append(selectorPanel);
-    appendApprovalRequests();
 
     const restMount = node('div', 'drt-rest-mount');
     root.append(restMount);
@@ -2894,6 +2893,9 @@ export class DiceTogetherView extends ItemView {
     };
     select.addEventListener('change', () => { this.restSelectedCharacterId = select.value; void loadSelected(); });
     await loadSelected();
+    // Keep approval requests below the Rest selector and its available actions,
+    // so players encounter the Rest options first and pending characters second.
+    appendApprovalRequests();
   }
 
   private renderCharacterRest(

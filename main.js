@@ -6681,7 +6681,6 @@ Code: ${snapshot.sessionCode ?? ""}`;
     const selectorPanel = makePanel(t("Rest character", this.language), t("Choose which GM-approved local character will receive the Rest changes.", this.language));
     selectorPanel.append(fieldLabel(t("Character", this.language), select));
     root.append(selectorPanel);
-    appendApprovalRequests();
     const restMount = node("div", "drt-rest-mount");
     root.append(restMount);
     let loadSequence = 0;
@@ -6705,6 +6704,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
       void loadSelected();
     });
     await loadSelected();
+    appendApprovalRequests();
   }
   renderCharacterRest(root, service, characters, characterId, buttons, issues) {
     if (issues.length > 0) {

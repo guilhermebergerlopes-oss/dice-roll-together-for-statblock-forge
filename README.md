@@ -29,4 +29,3 @@ npm run build
 ```
 
 The build creates `main.js`; include it with `manifest.json` and `styles.css` in the plugin folder for installation.
-# dice-roll-together-for-statblock-forge
