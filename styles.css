@@ -436,3 +436,6 @@ input.drt-input[type="number"] { max-width: 220px; }
 .drt-roll-wait-description { max-width: 34ch; margin: 0; color: var(--text-muted); font-size: 0.88rem; line-height: 1.5; }
 @keyframes drt-roll-wait-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .drt-roll-wait-spinner { animation-duration: 2.5s; } }
+
+/* Invisible textarea used by the clipboard fallback without inline styles. */
+.drt-clipboard-fallback { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

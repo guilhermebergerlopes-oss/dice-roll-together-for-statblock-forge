@@ -49,11 +49,9 @@ async function copyTextToClipboard(value: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     try { await navigator.clipboard.writeText(value); return; } catch { /* use the Obsidian/Electron-compatible fallback below */ }
   }
-  const textarea = document.createElement('textarea');
+  const textarea = document.body.createEl('textarea', { cls: 'drt-clipboard-fallback' });
   textarea.value = value;
   textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
   document.body.appendChild(textarea);
   textarea.select();
   const copied = document.execCommand('copy');
@@ -216,8 +214,8 @@ export default class DiceRollTogetherPlugin extends Plugin {
   }
 
   override onunload(): void {
-    this.app.workspace.detachLeavesOfType(DICE_TOGETHER_VIEW_TYPE);
-    this.app.workspace.detachLeavesOfType(LEGACY_DICE_TOGETHER_VIEW_TYPE);
+    // Keep workspace leaves registered in the user's layout. Obsidian restores
+    // their position when the plugin is loaded again; detaching here resets it.
     this.playerClient.disconnect();
     void Promise.all([this.resumeCredentialSaveQueue, this.supabaseHostBridge?.stop(false), this.relayAgent?.stop(), this.hostServer.stop({ preserveSessionState: true })]).then(() => this.dataRepository.flush()).catch((error: unknown) => {
       console.error('[Dice Roll Together] Could not finish saving host state during unload:', error);
@@ -1049,9 +1047,9 @@ class DiceRollTogetherSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     this.statusEl = null;
     containerEl.empty();
-    containerEl.createEl('h2', { text: 'Dice Roll Together' });
+    new Setting(containerEl).setName('Dice Roll Together').setHeading();
 
-    containerEl.createEl('h3', { text: 'Online sessions — guided setup' });
+    new Setting(containerEl).setName('Online sessions — guided setup').setHeading();
     containerEl.createEl('p', { text: 'LAN sessions and local campaigns do not need Supabase. This one-time setup is only for online sessions. The plugin cannot create database objects automatically with a public key, so it prepares the safe SQL and opens the correct dashboard page for you.' });
 
     new Setting(containerEl)
@@ -1220,7 +1218,7 @@ class DiceRollTogetherSettingTab extends PluginSettingTab {
         .setButtonText('Lock')
         .onClick(() => { this.plugin.forgetSupabaseSessionVault(); vaultPassphrase.value = ''; }));
 
-    containerEl.createEl('h3', { text: 'Advanced connection' });
+    new Setting(containerEl).setName('Advanced connection').setHeading();
     new Setting(containerEl)
       .setName('Custom relay URL')
       .setDesc('Optional self-hosted WSS relay address. Most users should leave this empty.')

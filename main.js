@@ -15348,11 +15348,9 @@ async function copyTextToClipboard(value) {
     } catch {
     }
   }
-  const textarea = document.createElement("textarea");
+  const textarea = document.body.createEl("textarea", { cls: "drt-clipboard-fallback" });
   textarea.value = value;
   textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
   document.body.appendChild(textarea);
   textarea.select();
   const copied = document.execCommand("copy");
@@ -15507,8 +15505,6 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     });
   }
   onunload() {
-    this.app.workspace.detachLeavesOfType(DICE_TOGETHER_VIEW_TYPE);
-    this.app.workspace.detachLeavesOfType(LEGACY_DICE_TOGETHER_VIEW_TYPE);
     this.playerClient.disconnect();
     void Promise.all([this.resumeCredentialSaveQueue, this.supabaseHostBridge?.stop(false), this.relayAgent?.stop(), this.hostServer.stop({ preserveSessionState: true })]).then(() => this.dataRepository.flush()).catch((error) => {
       console.error("[Dice Roll Together] Could not finish saving host state during unload:", error);
@@ -16301,8 +16297,8 @@ var DiceRollTogetherSettingTab = class extends import_obsidian2.PluginSettingTab
     const { containerEl } = this;
     this.statusEl = null;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Dice Roll Together" });
-    containerEl.createEl("h3", { text: "Online sessions \u2014 guided setup" });
+    new import_obsidian2.Setting(containerEl).setName("Dice Roll Together").setHeading();
+    new import_obsidian2.Setting(containerEl).setName("Online sessions \u2014 guided setup").setHeading();
     containerEl.createEl("p", { text: "LAN sessions and local campaigns do not need Supabase. This one-time setup is only for online sessions. The plugin cannot create database objects automatically with a public key, so it prepares the safe SQL and opens the correct dashboard page for you." });
     new import_obsidian2.Setting(containerEl).setName("Step 0 \u2014 Create or open a Supabase project").setDesc("Optional if you already have a project.").addButton((button2) => button2.setButtonText("Open Supabase dashboard").onClick(() => window.open("https://supabase.com/dashboard", "_blank", "noopener,noreferrer")));
     new import_obsidian2.Setting(containerEl).setName("Supabase Project URL").setDesc("Paste the Project URL shown in your Supabase project API settings.").addText((text) => text.setPlaceholder("https://your-project.supabase.co").setValue(this.plugin.settings.supabaseUrl).onChange(async (value) => {
@@ -16411,7 +16407,7 @@ var DiceRollTogetherSettingTab = class extends import_obsidian2.PluginSettingTab
       this.plugin.forgetSupabaseSessionVault();
       vaultPassphrase.value = "";
     }));
-    containerEl.createEl("h3", { text: "Advanced connection" });
+    new import_obsidian2.Setting(containerEl).setName("Advanced connection").setHeading();
     new import_obsidian2.Setting(containerEl).setName("Custom relay URL").setDesc("Optional self-hosted WSS relay address. Most users should leave this empty.").addText((text) => text.setPlaceholder("wss://relay.example.com").setValue(this.plugin.settings.customRelayUrl).onChange(async (value) => {
       this.plugin.settings.customRelayUrl = value.trim();
       await this.plugin.saveSettings();
