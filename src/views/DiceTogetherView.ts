@@ -924,6 +924,9 @@ export class DiceTogetherView extends ItemView {
       const hostValueInputs = new Map<string, HTMLInputElement>();
       if (candidateReferences.length > 0) {
         const valuesPanel = makePanel(t('Character reference values', this.language), t('Candidate values are provided by the player. Confirm or replace them using a trusted character sheet. The GM Template supplies all formulas.', this.language));
+        if (candidateReferences.some((reference) => proposal.candidateValues[reference] === undefined)) {
+          valuesPanel.append(infoDisclosure(t('Some values could not be resolved automatically on the player computer. Fill every blank value from the trusted character sheet before approving.', this.language), 'warning'));
+        }
         for (const reference of candidateReferences) {
           const input = node('input', 'drt-input') as HTMLInputElement;
           input.type = 'number'; input.step = '1'; input.min = '-1000000000'; input.max = '1000000000';

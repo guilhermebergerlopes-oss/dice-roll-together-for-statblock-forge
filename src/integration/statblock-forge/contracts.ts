@@ -44,6 +44,18 @@ export interface ForgeRollDescriptor {
   references: string[];
 }
 
+/** Partial player-local values used only as suggestions in the GM approval form. */
+export interface ForgeDiceFieldReferenceCandidates {
+  characterId: string;
+  fieldKey: string;
+  label: string;
+  originalFormula: string;
+  references: string[];
+  referenceValues: Record<string, number>;
+  templateId: string;
+  templateFingerprint: string;
+}
+
 /**
  * Forge's adapter must resolve displayed Number/Rating values through its own formula rules.
  * Values are returned as a snapshot so the Rest calculator remains synchronous and deterministic.
@@ -101,6 +113,8 @@ export interface StatblockForgeRollApiV3 extends RestStateRepository {
     templateId: string;
     templateFingerprint: string;
   }) | null>;
+  /** Optional API v3 capability: returns resolvable candidates without requiring every formula reference to be populated locally. */
+  collectDiceFieldReferenceCandidates?(characterId: string, fieldKey: string): Promise<ForgeDiceFieldReferenceCandidates | null>;
   /** Optional Atlas bridge. Returns null when no visible Atlas map is available. */
   rollOnAtlas?(request: ForgeAtlasRollRequest): Promise<ForgeAtlasRollResult | null> | ForgeAtlasRollResult | null;
   /** Optional player-side result dialog, invoked after the host-authoritative result returns. */

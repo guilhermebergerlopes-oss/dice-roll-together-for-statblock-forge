@@ -1,5 +1,5 @@
 import type { CharacterVerificationProposalInput } from '../../server/verification/verifiedCharacterProfiles.ts';
-import type { StatblockForgeRollApiV3 } from './contracts.ts';
+import type { ForgeDiceFieldReferenceCandidates, StatblockForgeRollApiV3 } from './contracts.ts';
 import { isOpaqueCharacterId } from '../../security/opaqueCharacterId.ts';
 import { createCharacterVerificationSourceProof, type CharacterVerificationChallenge } from '../../security/characterVerificationChallenge.ts';
 
@@ -34,7 +34,15 @@ export async function createCharacterVerificationProposal(
 
   const referenceValues: Record<string, number> = {};
   for (const field of contract.diceFields) {
-    const prepared = await api.prepareDiceFieldRoll(localCharacterId, field.fieldKey);
+    let prepared: ForgeDiceFieldReferenceCandidates | (Awaited<ReturnType<StatblockForgeRollApiV3['prepareDiceFieldRoll']>> & {}) | null;
+    if (typeof api.collectDiceFieldReferenceCandidates === 'function') {
+      prepared = await api.collectDiceFieldReferenceCandidates(localCharacterId, field.fieldKey);
+    } else {
+      // Compatibility path for older Forge API v3 builds. It can only return a
+      // candidate snapshot when the whole formula resolves on the player machine.
+      prepared = await api.prepareDiceFieldRoll(localCharacterId, field.fieldKey);
+    }
+    if (!prepared) throw new Error(`Forge could not read Dice Field ${field.fieldKey}. Reload the character and try again.`);
     if (prepared.templateId !== contract.templateId || prepared.templateFingerprint !== contract.fingerprint) {
       throw new Error('The character Template changed while its Dice Field values were being prepared. Reload and try again.');
     }
@@ -43,7 +51,9 @@ export async function createCharacterVerificationProposal(
     }
     for (const reference of field.references) {
       const value = prepared.referenceValues[reference];
-      if (!Number.isSafeInteger(value)) throw new Error(`Could not resolve a safe numeric value for ${reference}.`);
+      // Candidate values are advisory. A blank, optional or currently unresolved
+      // reference is left for the GM to enter from a trusted character sheet.
+      if (!Number.isSafeInteger(value) || Math.abs(Number(value)) > 1_000_000_000) continue;
       const previous = referenceValues[reference];
       if (previous !== undefined && previous !== value) throw new Error(`Reference ${reference} resolved inconsistently across Dice Fields.`);
       referenceValues[reference] = value;

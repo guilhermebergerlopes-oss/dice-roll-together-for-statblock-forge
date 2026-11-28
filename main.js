@@ -2876,6 +2876,7 @@ var strings = {
   "Formula loaded from the GM Template": { en: "Formula loaded from the GM Template", "pt-BR": "F\xF3rmula carregada do Template do GM" },
   "Character reference values": { en: "Character reference values", "pt-BR": "Valores de refer\xEAncia do personagem" },
   "Candidate values are provided by the player. Confirm or replace them using a trusted character sheet. The GM Template supplies all formulas.": { en: "Candidate values are provided by the player. Confirm or replace them using a trusted character sheet. The GM Template supplies all formulas.", "pt-BR": "Os valores candidatos s\xE3o enviados pelo jogador. Confirme-os ou substitua-os usando uma ficha confi\xE1vel. Todas as f\xF3rmulas v\xEAm do Template do GM." },
+  "Some values could not be resolved automatically on the player computer. Fill every blank value from the trusted character sheet before approving.": { en: "Some values could not be resolved automatically on the player computer. Fill every blank value from the trusted character sheet before approving.", "pt-BR": "Alguns valores n\xE3o puderam ser resolvidos automaticamente no computador do jogador. Preencha todos os campos vazios usando a ficha confi\xE1vel antes de aprovar." },
   "These Dice Fields do not reference character numeric values; a matching GM Template is sufficient for formula verification.": { en: "These Dice Fields do not reference character numeric values; a matching GM Template is sufficient for formula verification.", "pt-BR": "Estes Dice Fields n\xE3o fazem refer\xEAncia a valores num\xE9ricos do personagem; um Template correspondente no GM \xE9 suficiente para verificar as f\xF3rmulas." },
   "I confirm these character values. The formulas are taken from the matching GM Template.": { en: "I confirm these character values. The formulas are taken from the matching GM Template.", "pt-BR": "Confirmo estes valores do personagem. As f\xF3rmulas s\xE3o obtidas do Template correspondente no GM." },
   "Approve matching Template": { en: "Approve matching Template", "pt-BR": "Aprovar Template correspondente" },
@@ -3298,7 +3299,13 @@ async function createCharacterVerificationProposal(api, localCharacterId, public
   if (contract.diceFields.length > 64) throw new Error("This Template has more than 64 Dice Fields. Reduce the Template before submitting it.");
   const referenceValues = {};
   for (const field of contract.diceFields) {
-    const prepared = await api.prepareDiceFieldRoll(localCharacterId, field.fieldKey);
+    let prepared;
+    if (typeof api.collectDiceFieldReferenceCandidates === "function") {
+      prepared = await api.collectDiceFieldReferenceCandidates(localCharacterId, field.fieldKey);
+    } else {
+      prepared = await api.prepareDiceFieldRoll(localCharacterId, field.fieldKey);
+    }
+    if (!prepared) throw new Error(`Forge could not read Dice Field ${field.fieldKey}. Reload the character and try again.`);
     if (prepared.templateId !== contract.templateId || prepared.templateFingerprint !== contract.fingerprint) {
       throw new Error("The character Template changed while its Dice Field values were being prepared. Reload and try again.");
     }
@@ -3307,7 +3314,7 @@ async function createCharacterVerificationProposal(api, localCharacterId, public
     }
     for (const reference of field.references) {
       const value = prepared.referenceValues[reference];
-      if (!Number.isSafeInteger(value)) throw new Error(`Could not resolve a safe numeric value for ${reference}.`);
+      if (!Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9) continue;
       const previous = referenceValues[reference];
       if (previous !== void 0 && previous !== value) throw new Error(`Reference ${reference} resolved inconsistently across Dice Fields.`);
       referenceValues[reference] = value;
@@ -4602,6 +4609,9 @@ Code: ${snapshot.sessionCode ?? ""}`;
       const hostValueInputs = /* @__PURE__ */ new Map();
       if (candidateReferences.length > 0) {
         const valuesPanel = makePanel(t("Character reference values", this.language), t("Candidate values are provided by the player. Confirm or replace them using a trusted character sheet. The GM Template supplies all formulas.", this.language));
+        if (candidateReferences.some((reference) => proposal.candidateValues[reference] === void 0)) {
+          valuesPanel.append(infoDisclosure(t("Some values could not be resolved automatically on the player computer. Fill every blank value from the trusted character sheet before approving.", this.language), "warning"));
+        }
         for (const reference of candidateReferences) {
           const input = node("input", "drt-input");
           input.type = "number";
@@ -8544,6 +8554,16 @@ function isReferenceValues(value, expectedKeys) {
   const expected = new Set(expectedKeys);
   return Object.entries(value).every(([key, item]) => expected.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
 }
+function isReferenceCandidateValues(value, allowedKeys) {
+  if (!isRecord10(value) || Object.keys(value).length > allowedKeys.length) return false;
+  const allowed = new Set(allowedKeys);
+  return Object.entries(value).every(([key, item]) => allowed.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
+}
+function candidateMapsMatch(left, right) {
+  const leftKeys = Object.keys(left).sort();
+  const rightKeys = Object.keys(right).sort();
+  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index] && left[key] === right[key]);
+}
 function validateTemplateDiceFields(contract) {
   if (contract.diceFields.length > MAX_FIELDS) {
     throw new Error("The matching GM Template exceeds the supported Dice Field limit.");
@@ -8581,7 +8601,7 @@ function isHostField(value) {
 function isProposal(value) {
   if (!isRecord10(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues", "sourceEvidence"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isCharacterVerificationProposalInput(value.profile) || !Array.isArray(value.hostFields) || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord10(value.candidateValues) || !isRecord10(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) return false;
   const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
-  return new Set(value.hostFields.map((field) => field.fieldKey)).size === value.hostFields.length && isReferenceValues(value.candidateValues, references);
+  return new Set(value.hostFields.map((field) => field.fieldKey)).size === value.hostFields.length && isReferenceCandidateValues(value.candidateValues, references) && candidateMapsMatch(value.profile.referenceValues, value.candidateValues);
 }
 function isApproved(value) {
   if (!isRecord10(value) || !hasOnlyKeys(value, ["profileId", "ownerPlayerId", "playerName", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fieldKeys", "fields", "authoritativeValues", "sourceEvidence", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText2(key, 100)) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || !value.fields.every(isHostField) || value.sourceEvidence !== void 0 && value.sourceEvidence !== null && (!isRecord10(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
@@ -8664,8 +8684,8 @@ var VerifiedCharacterProfileRegistry = class {
     }
     const hostFields = validateTemplateDiceFields(contract);
     const references = [...new Set(hostFields.flatMap((field) => field.references))].sort();
-    if (!isReferenceValues(profile.referenceValues, references)) {
-      throw new Error("The submitted reference values do not match the references used by the GM Template. Refresh the character profile and try again.");
+    if (!isReferenceCandidateValues(profile.referenceValues, references)) {
+      throw new Error("The submitted candidate values contain unsupported or unrelated references. Refresh the character profile and try again.");
     }
     if (profile.templateId !== contract.templateId) throw new Error("Template identity mismatch.");
     const sourceEvidence = this.challenges.verifyAndConsume(ownerPlayerId, profile, profile.sourceProof);

@@ -114,6 +114,21 @@ function referencesForTemplate(contract: ForgeTemplateRollContract): string[] {
   return [...new Set(contract.diceFields.flatMap((field) => field.references))].sort();
 }
 
+/** Candidate values are suggestions only; unresolved references are intentionally omitted. */
+function isReferenceCandidateValues(value: unknown, allowedKeys: readonly string[]): value is Record<string, number> {
+  if (!isRecord(value) || Object.keys(value).length > allowedKeys.length) return false;
+  const allowed = new Set(allowedKeys);
+  return Object.entries(value).every(([key, item]) => allowed.has(key)
+    && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1_000_000_000);
+}
+
+function candidateMapsMatch(left: Record<string, number>, right: Record<string, number>): boolean {
+  const leftKeys = Object.keys(left).sort();
+  const rightKeys = Object.keys(right).sort();
+  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) =>
+    key === rightKeys[index] && left[key] === right[key]);
+}
+
 function validateTemplateDiceFields(contract: ForgeTemplateRollContract): ApprovedDiceFieldProfile[] {
   if (contract.diceFields.length > MAX_FIELDS) {
     throw new Error('The matching GM Template exceeds the supported Dice Field limit.');
@@ -181,7 +196,8 @@ function isProposal(value: unknown): value is CharacterVerificationProposal {
     || typeof value.sourceEvidence.verifiedAt !== 'number' || !Number.isFinite(value.sourceEvidence.verifiedAt)) return false;
   const references = [...new Set((value.hostFields as ApprovedDiceFieldProfile[]).flatMap((field) => field.references))].sort();
   return new Set((value.hostFields as ApprovedDiceFieldProfile[]).map((field) => field.fieldKey)).size === value.hostFields.length
-    && isReferenceValues(value.candidateValues, references);
+    && isReferenceCandidateValues(value.candidateValues, references)
+    && candidateMapsMatch(value.profile.referenceValues, value.candidateValues);
 }
 
 function isApproved(value: unknown): value is ApprovedCharacterProfile {
@@ -301,8 +317,8 @@ export class VerifiedCharacterProfileRegistry {
     }
     const hostFields = validateTemplateDiceFields(contract);
     const references = [...new Set(hostFields.flatMap((field) => field.references))].sort();
-    if (!isReferenceValues(profile.referenceValues, references)) {
-      throw new Error('The submitted reference values do not match the references used by the GM Template. Refresh the character profile and try again.');
+    if (!isReferenceCandidateValues(profile.referenceValues, references)) {
+      throw new Error('The submitted candidate values contain unsupported or unrelated references. Refresh the character profile and try again.');
     }
     if (profile.templateId !== contract.templateId) throw new Error('Template identity mismatch.');
     const sourceEvidence = this.challenges.verifyAndConsume(ownerPlayerId, profile, profile.sourceProof);
