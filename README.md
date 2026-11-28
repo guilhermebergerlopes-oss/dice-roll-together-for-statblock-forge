@@ -1,4 +1,4 @@
-# Dice Roll Together 0.2.0
+# Dice Roll Together 0.2.1
 
 Shared dice, Rest and campaign tools for Statblock Forge.
 
@@ -7,7 +7,7 @@ Shared dice, Rest and campaign tools for Statblock Forge.
 - GM-authoritative rolls, Rest, Resources and Counters.
 - Shared roll log and campaign-specific player rosters, allowed Templates and dice logs.
 - Campaign return codes that identify returning players.
-- Manual dice pools, Set Dice rules, advantage/disadvantage and queued Add to Next Roll modifiers.
+- Manual dice pools for connected players and the active GM host, Set Dice rules, supported advantage/disadvantage and queued Add to Next Roll modifiers. GM rolls can be shared publicly or kept GM-only.
 - Optional Statblock Forge integration with Atlas DiceTool/Local Player View support.
 - Embedded **My character** view for connected players, mounting the approved local Forge statblock through the Forge API v3.
 

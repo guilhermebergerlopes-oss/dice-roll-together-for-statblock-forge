@@ -191,6 +191,12 @@ export default class DiceRollTogetherPlugin extends Plugin {
     const { LocalSessionServer } = await import('./src/server/localSessionServer.ts');
     this.hostServer = new LocalSessionServer((event) => {
       this.app.workspace.trigger('dice-roll-together:session-state-changed');
+      // Custom dice-pool results are shown to the GM as well as the requesting
+      // player. This is a host-local presentation only: it never broadcasts a
+      // private or GM-only result to other players.
+      if (event.type === 'roll-created' && event.presentation === 'custom-dice-pool') {
+        this.presentCustomDicePoolResult(event.entry);
+      }
       if (event.type === 'roll-created' && this.activeHostCampaignId) {
         const campaignId = this.activeHostCampaignId;
         void this.dataRepository.appendCampaignRoll(campaignId, event.entry).then(() => {
@@ -986,8 +992,12 @@ export default class DiceRollTogetherPlugin extends Plugin {
   private presentCustomDicePoolResult(entry: SharedRollLogEntry): void {
     const api = this.getForgeApi();
     const localCharacterId = this.dataRepository.getLocalCharacterId(entry.characterId);
-    if (api && localCharacterId) {
-      this.presentForgeDiceRollResult(api, localCharacterId, entry.characterName, entry.label, entry);
+    if (api) {
+      // A player may roll for a character whose note is not installed on the
+      // GM's Vault (for example, before a campaign approval). Forge's shared
+      // result modal only needs a stable display source, not an existing file.
+      const presentationPath = localCharacterId ?? `dice-roll-together:custom-pool:${entry.eventId}`;
+      this.presentForgeDiceRollResult(api, presentationPath, entry.characterName, entry.label, entry);
       return;
     }
     const dice = entry.result.rolls.map((die) => `${die.value}${die.die}`).join(', ');

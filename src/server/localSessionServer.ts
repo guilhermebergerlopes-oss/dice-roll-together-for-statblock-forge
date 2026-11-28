@@ -116,7 +116,7 @@ export type HostServerEvent =
   | { type: 'player-connected'; player: HostPlayerSnapshot }
   | { type: 'player-disconnected'; player: HostPlayerSnapshot }
   | { type: 'server-error'; message: string }
-  | { type: 'roll-created'; entry: SharedRollLogEntry }
+  | { type: 'roll-created'; entry: SharedRollLogEntry; presentation?: 'custom-dice-pool' }
   | { type: 'rest-created'; entry: SharedRestLogEntry }
   | { type: 'for-others-permissions-changed' }
   | { type: 'rest-state-proposed'; proposalId: string }
@@ -1548,6 +1548,62 @@ export class LocalSessionServer {
     });
   }
 
+  /** Executes a GM-created manual dice pool directly on the host without going through the player request channel. */
+  async rollManualDicePoolAsGM(input: {
+    requestId: string; characterId: string; characterName?: string; label?: string;
+    dicePool: unknown; modifier?: number; options?: unknown; templateId?: string;
+    visibility: import('../roll-log/model.ts').RollVisibility;
+  }): Promise<SharedRollLogEntry> {
+    if (!this.running || this.stopping) throw new Error('Start the GM session before making a custom dice-pool roll.');
+    if (typeof input.requestId !== 'string' || input.requestId.length < 1 || input.requestId.length > 100
+      || typeof input.characterId !== 'string' || !input.characterId.trim() || input.characterId.length > 100
+      || /[\\/]/.test(input.characterId) || /\.md$/i.test(input.characterId)
+      || !isRollVisibility(input.visibility)
+      || (input.templateId !== undefined && (typeof input.templateId !== 'string' || !input.templateId.trim()
+        || input.templateId.length > 128 || /[\\/\u0000-\u001f]/.test(input.templateId)))) {
+      throw new Error('The GM custom dice-pool request is invalid.');
+    }
+    const duplicate = this.rollLog.list().find((entry) => entry.requestId === input.requestId);
+    if (duplicate) return duplicate;
+
+    const characterId = input.characterId.trim();
+    const characterName = cleanDisplayName(input.characterName) ?? characterId;
+    const label = cleanDisplayName(input.label) ?? 'Dice Pool';
+    const formula = buildManualDicePoolFormula(input.dicePool, input.modifier ?? 0, input.options);
+    const parsed = parseForgeDiceFormula(formula);
+    if (!parsed.ok) throw new Error(`Invalid custom dice pool: ${parsed.message}`);
+
+    let diceSet: ForgeTemplateDiceSetContract | undefined;
+    if (input.templateId) {
+      const trusted = this.verifiedCharacters.getTrustedTemplate(input.templateId);
+      if (trusted && isForgeTemplateDiceSet(trusted.diceSet)) diceSet = trusted.diceSet;
+    }
+    if (parsed.requestedAdvantage && !diceSet) {
+      throw new Error('Advantage/Disadvantage requires a Dice Set from a Template enabled for this session.');
+    }
+    if (parsed.requestedAdvantage && diceSet && !diceSet[parsed.requestedAdvantage]) {
+      throw new Error(`The selected ${diceSet.name} Dice Set does not define ${parsed.requestedAdvantage}.`);
+    }
+
+    const gmPlayer: HostPlayer = {
+      playerId: 'gm', displayName: 'GM', online: true, connectedAt: Date.now(), lastSeenAt: Date.now(),
+      tokenHash: '', peer: null, rollTimes: [], processedRollRequestIds: new Set(), restTimes: [],
+    };
+    await this.executeRoll(null, gmPlayer, input.requestId, {
+      characterId,
+      characterName,
+      label,
+      formula,
+      ...(diceSet ? { diceSet } : {}),
+      visibility: input.visibility,
+      sendToAtlas: true,
+      presentation: 'custom-dice-pool',
+    });
+    const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
+    if (!entry) throw new Error('The GM host did not publish the custom dice-pool result.');
+    return entry;
+  }
+
   /** Executes a GM-local Forge roll link from any rendered Field, without a per-roll approval step. */
   async rollForgeLinkAsGM(input: {
     requestId: string; characterId: string; characterName: string; fieldKey: string; formula: string; linkLabel?: string;
@@ -1663,7 +1719,7 @@ export class LocalSessionServer {
     input: {
       characterId: string; characterName: string; label: string; formula: string;
       diceSet?: ForgeTemplateDiceSetContract; visibility: import('../roll-log/model.ts').RollVisibility;
-      sendToAtlas?: boolean; localCharacterPath?: string;
+      sendToAtlas?: boolean; localCharacterPath?: string; presentation?: 'custom-dice-pool';
     },
   ): Promise<void> {
     if (player.processedRollRequestIds.has(requestId) || this.rollLog.list().some((entry) => entry.requestId === requestId)) {
@@ -1733,7 +1789,7 @@ export class LocalSessionServer {
       if (!peer) throw new Error('The GM host could not durably save this roll.');
       return;
     }
-    this.emit({ type: 'roll-created', entry });
+    this.emit({ type: 'roll-created', entry, ...(input.presentation ? { presentation: input.presentation } : {}) });
     peer?.sendJson(envelope('roll.accepted', { requestId, eventId: entry.eventId, visibility: input.visibility }));
     if (input.visibility === 'public') {
       if (peer) {
@@ -2264,7 +2320,7 @@ export class LocalSessionServer {
       }));
       return;
     }
-    await this.executeRoll(peer, player, requestId, { characterId, characterName, label, formula, ...(diceSet ? { diceSet } : {}), visibility, sendToAtlas: true });
+    await this.executeRoll(peer, player, requestId, { characterId, characterName, label, formula, ...(diceSet ? { diceSet } : {}), visibility, sendToAtlas: true, presentation: 'custom-dice-pool' });
   }
 
   private handlePeerClose(peer: SessionPeer): void {

@@ -1080,44 +1080,188 @@ export class SupabasePlayerSocket {
   private readonly invite: SupabaseRoomInvite;
   private readonly client: SupabaseByosClient;
   private readonly displayName: string;
+  private readonly webSocketFactory?: WebSocketFactory;
   private history: Array<{ eventId: string; eventType: string; payload: unknown; visibility: string; createdAt: string }>;
   private authRefreshTimer: ReturnType<typeof setInterval> | null = null;
   private connection: SupabaseRealtimeConnection | null = null;
+  private connectionStateUnsubscribe: (() => void) | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectPromise: Promise<void> | null = null;
+  private reconnectAttempt = 0;
+  private realtimeReady = false;
+  private wasBackgrounded = false;
+  private lifecycleListenersAttached = false;
   private closed = false;
   private eventsSubscribed = false;
   private historyLoaded = false;
   private sessionApproved = false;
+  private pendingApprovalMessage: Record<string, unknown> | null = null;
   private readonly outboxStore: SupabasePlayerOutboxStore | null;
   private playerOutboxRetryTimer: ReturnType<typeof setInterval> | null = null;
   private playerOutboxFlush: Promise<void> = Promise.resolve();
   private playerRollOutboxFlush: Promise<void> = Promise.resolve();
   private readonly playerOutboxInFlight = new Set<string>();
 
-  private constructor(client: SupabaseByosClient, invite: SupabaseRoomInvite, displayName: string, history: Array<{ eventId: string; eventType: string; payload: unknown; visibility: string; createdAt: string }>, outboxStore: SupabasePlayerOutboxStore | null = null) {
-    this.client = client; this.invite = invite; this.displayName = displayName; this.history = history; this.outboxStore = outboxStore;
+  private readonly handleVisibilityChange = (): void => {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      this.wasBackgrounded = true;
+      return;
+    }
+    if (!this.wasBackgrounded || this.closed) return;
+    this.wasBackgrounded = false;
+    // Mobile WebViews are routinely suspended while the screen is locked. A
+    // socket can still report OPEN after waking even though its TCP session is
+    // stale, so replace it rather than trusting readyState alone.
+    this.forceRealtimeReconnect();
+  };
+
+  private readonly handleWindowBlur = (): void => {
+    if (!this.closed) this.wasBackgrounded = true;
+  };
+
+  private readonly handleNetworkWake = (): void => {
+    if (this.closed || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+    if (this.wasBackgrounded) {
+      this.wasBackgrounded = false;
+      this.forceRealtimeReconnect();
+      return;
+    }
+    if (!this.connection?.isConnected) this.scheduleRealtimeReconnect(0);
+  };
+
+  private constructor(client: SupabaseByosClient, invite: SupabaseRoomInvite, displayName: string, history: Array<{ eventId: string; eventType: string; payload: unknown; visibility: string; createdAt: string }>, outboxStore: SupabasePlayerOutboxStore | null = null, webSocketFactory?: WebSocketFactory) {
+    this.client = client; this.invite = invite; this.displayName = displayName; this.history = history; this.outboxStore = outboxStore; this.webSocketFactory = webSocketFactory;
   }
 
   static async create(options: SupabasePlayerSocketOptions): Promise<SupabasePlayerSocket> {
     const client = new SupabaseByosClient(options.config, options.storage, options.fetcher);
     await client.joinRoom(options.invite, options.displayName);
-    const socket = new SupabasePlayerSocket(client, options.invite, options.displayName, [], options.outboxStore ?? null);
-    const connection = client.createRealtimeConnection(options.webSocketFactory);
-    socket.connection = connection;
-    connection.onStateChange((state) => {
-      if (state === 'disconnected' && !socket.closed && socket.state === WebSocket.OPEN) {
-        socket.close(1011, 'Supabase Realtime disconnected. Reconnect to the GM session.');
-      }
-    });
-    await connection.connect();
-    // Pending users may subscribe only to their own control channel. The GM's
-    // approval RPC promotes the membership before session.approved is delivered.
-    await connection.joinPrivateBroadcast(`drt:${options.invite.roomId}:player:${client.userId}`, (payload) => { void socket.handleGmMessage(payload); });
-    if (!connection.isConnected) throw new Error('Supabase Realtime disconnected while the player was joining the private control channel.');
+    const socket = new SupabasePlayerSocket(client, options.invite, options.displayName, [], options.outboxStore ?? null, options.webSocketFactory);
+    await socket.openRealtimeConnection(false);
     socket.state = WebSocket.OPEN;
+    socket.attachLifecycleListeners();
     socket.authRefreshTimer = setInterval(() => { void socket.refreshAuth(); }, 30_000);
     if (socket.outboxStore) socket.playerOutboxRetryTimer = setInterval(() => { void socket.flushPendingPlayerOutbox(); }, SUPABASE_PLAYER_OUTBOX_RETRY_MS);
     queueMicrotask(() => socket.dispatch(new Event('open')));
     return socket;
+  }
+
+  private async openRealtimeConnection(restoreApprovedSession: boolean): Promise<void> {
+    if (this.closed) throw new Error('The player session transport is closed.');
+    const currentSession = this.client.currentSession;
+    if (!currentSession) await this.client.ensureAnonymousSession();
+    else if (currentSession.expiresAt <= Date.now() + 60_000) await this.client.refreshSession();
+    const connection = this.client.createRealtimeConnection(this.webSocketFactory);
+    this.connection = connection;
+    this.connectionStateUnsubscribe = connection.onStateChange((state) => {
+      if (state === 'disconnected' && this.connection === connection && !this.closed && this.realtimeReady) {
+        this.detachRealtimeConnection(connection);
+        this.scheduleRealtimeReconnect();
+      }
+    });
+
+    try {
+      await connection.connect();
+      // Pending users may subscribe only to their own control channel. The GM's
+      // approval RPC promotes the membership before session.approved is delivered.
+      await connection.joinPrivateBroadcast(`drt:${this.invite.roomId}:player:${this.client.userId}`, (payload) => { void this.handleGmMessage(payload); });
+      if (restoreApprovedSession && this.sessionApproved) {
+        await connection.joinPrivateBroadcast(`drt:${this.invite.roomId}:events`, (payload) => { void this.handleGmMessage(payload); });
+        this.eventsSubscribed = true;
+        // Replay the durable history after every mobile foreground reconnect.
+        // The player client deduplicates by eventId, so this closes wake-up gaps
+        // without duplicating entries that arrived over Broadcast already.
+        this.history = await this.client.listRoomEvents(this.invite);
+        this.historyLoaded = true;
+        for (const historyMessage of this.getHistoryMessages()) {
+          this.dispatch(new MessageEvent('message', { data: historyMessage }));
+        }
+        if (this.pendingApprovalMessage) {
+          this.dispatch(new MessageEvent('message', { data: JSON.stringify(this.pendingApprovalMessage) }));
+          this.pendingApprovalMessage = null;
+        }
+      } else {
+        this.eventsSubscribed = false;
+      }
+      if (!connection.isConnected) throw new Error('Supabase Realtime disconnected while joining the player channels.');
+      this.realtimeReady = true;
+      this.reconnectAttempt = 0;
+      if (this.outboxStore && this.sessionApproved) void this.flushPendingPlayerOutbox().catch(() => undefined);
+    } catch (error) {
+      this.detachRealtimeConnection(connection);
+      throw error;
+    }
+  }
+
+  private attachLifecycleListeners(): void {
+    if (this.lifecycleListenersAttached) return;
+    this.lifecycleListenersAttached = true;
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', this.handleWindowBlur);
+      window.addEventListener('focus', this.handleNetworkWake);
+      window.addEventListener('pageshow', this.handleNetworkWake);
+      window.addEventListener('online', this.handleNetworkWake);
+    }
+  }
+
+  private detachLifecycleListeners(): void {
+    if (!this.lifecycleListenersAttached) return;
+    this.lifecycleListenersAttached = false;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('blur', this.handleWindowBlur);
+      window.removeEventListener('focus', this.handleNetworkWake);
+      window.removeEventListener('pageshow', this.handleNetworkWake);
+      window.removeEventListener('online', this.handleNetworkWake);
+    }
+  }
+
+  private detachRealtimeConnection(connection: SupabaseRealtimeConnection): void {
+    if (this.connection !== connection) return;
+    this.connection = null;
+    this.eventsSubscribed = false;
+    const unsubscribe = this.connectionStateUnsubscribe;
+    this.connectionStateUnsubscribe = null;
+    unsubscribe?.();
+    connection.close();
+  }
+
+  private forceRealtimeReconnect(): void {
+    if (this.closed) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    if (this.connection) this.detachRealtimeConnection(this.connection);
+    this.scheduleRealtimeReconnect(0);
+  }
+
+  private scheduleRealtimeReconnect(delayOverride?: number): void {
+    if (this.closed || this.reconnectTimer || this.reconnectPromise) return;
+    const backoff = Math.min(30_000, 1_000 * (2 ** Math.min(this.reconnectAttempt, 5)));
+    const delay = delayOverride ?? backoff;
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.reconnectRealtime();
+    }, delay);
+  }
+
+  private async reconnectRealtime(): Promise<void> {
+    if (this.closed || this.connection?.isConnected || this.reconnectPromise) return;
+    const reconnect = (async () => {
+      try {
+        await this.openRealtimeConnection(true);
+      } catch (error) {
+        console.warn('[Dice Roll Together] Supabase player transport reconnect failed; retrying:', error);
+      }
+    })();
+    this.reconnectPromise = reconnect;
+    try { await reconnect; }
+    finally {
+      if (this.reconnectPromise === reconnect) this.reconnectPromise = null;
+      if (!this.closed && !this.connection?.isConnected) this.scheduleRealtimeReconnect();
+    }
   }
 
   get readyStateValue(): number { return this.state; }
@@ -1164,10 +1308,12 @@ export class SupabasePlayerSocket {
     this.state = WebSocket.CLOSED;
     if (this.authRefreshTimer) clearInterval(this.authRefreshTimer);
     if (this.playerOutboxRetryTimer) clearInterval(this.playerOutboxRetryTimer);
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.authRefreshTimer = null;
     this.playerOutboxRetryTimer = null;
-    this.connection?.close();
-    this.connection = null;
+    this.reconnectTimer = null;
+    this.detachLifecycleListeners();
+    if (this.connection) this.detachRealtimeConnection(this.connection);
     this.dispatch(new CloseEvent('close', { code, reason, wasClean: code === 1000 }));
   }
 
@@ -1253,13 +1399,22 @@ export class SupabasePlayerSocket {
   }
 
   private async refreshAuth(): Promise<void> {
-    if (this.closed || !this.connection) return;
+    if (this.closed) return;
     try {
-      const previous = this.client.currentSession?.accessToken;
-      const session = await this.client.ensureAnonymousSession();
-      if (session.accessToken !== previous) this.connection.updateAccessToken(session.accessToken);
-    } catch {
-      this.close(1011, 'Supabase authentication expired; reconnect to the session');
+      const previous = this.client.currentSession;
+      // Refresh only when the JWT is near expiry. Do not replace a temporarily
+      // unreachable player's anonymous identity: invite membership is bound to it.
+      const session = !previous
+        ? await this.client.ensureAnonymousSession()
+        : previous.expiresAt <= Date.now() + 60_000
+          ? await this.client.refreshSession()
+          : previous;
+      if (session.accessToken !== previous?.accessToken && this.connection?.isConnected) this.connection.updateAccessToken(session.accessToken);
+      if (!this.connection?.isConnected) this.scheduleRealtimeReconnect(0);
+    } catch (error) {
+      console.warn('[Dice Roll Together] Supabase player authentication refresh failed; preserving the session identity and retrying:', error);
+      if (this.connection) this.detachRealtimeConnection(this.connection);
+      this.scheduleRealtimeReconnect();
     }
   }
 
@@ -1274,6 +1429,8 @@ export class SupabasePlayerSocket {
     if (typeof decoded.type === 'string') {
       if (decoded.type === 'transport.close') { this.close(1000, 'GM ended the connection'); return; }
       if (decoded.type === 'session.approved') {
+        this.sessionApproved = true;
+        this.pendingApprovalMessage = decoded;
         try {
           if (!this.connection) throw new Error('Supabase Realtime is not connected.');
           if (!this.eventsSubscribed) {
@@ -1291,10 +1448,15 @@ export class SupabasePlayerSocket {
             protocol: 1, type: 'request.rejected', messageId: globalThis.crypto.randomUUID(), sentAt: Date.now(),
             payload: { reason: error instanceof Error ? error.message : 'Could not load the approved session history.' },
           }) }));
+          // Keep the approval envelope until a fresh control/events subscription
+          // succeeds. This also handles a failed history request when the TCP
+          // socket still reports OPEN and therefore emits no close event.
+          if (this.connection) this.detachRealtimeConnection(this.connection);
+          this.scheduleRealtimeReconnect();
           return;
         }
-        this.sessionApproved = true;
         this.dispatch(new MessageEvent('message', { data: JSON.stringify(decoded) }));
+        this.pendingApprovalMessage = null;
         for (const historyMessage of this.getHistoryMessages()) {
           this.dispatch(new MessageEvent('message', { data: historyMessage }));
         }

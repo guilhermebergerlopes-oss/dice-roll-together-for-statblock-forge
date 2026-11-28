@@ -590,9 +590,12 @@ export class DiceTogetherView extends ItemView {
     const root = this.containerEl.children[1] as HTMLElement;
     const playerSnapshot = this.options.playerClient.getSnapshot();
     const isConnectedPlayer = playerSnapshot.state === 'connected' && playerSnapshot.role === 'player';
+    const hostSnapshot = this.options.hostServer.getSnapshot();
+    const isRunningGmHost = !this.options.isMobile && this.sessionMode === 'host' && hostSnapshot.running;
+    const canBuildDicePool = isConnectedPlayer || isRunningGmHost;
     const rollSetDiceSessionKey = isConnectedPlayer
       ? `${playerSnapshot.hostUrl ?? ''}|${playerSnapshot.certificateFingerprint ?? ''}|${playerSnapshot.playerId ?? ''}`
-      : '';
+      : isRunningGmHost ? `gm|${hostSnapshot.sessionId ?? ''}` : '';
     if (rollSetDiceSessionKey !== this.rollSetDiceSessionKey) {
       this.rollSetDiceSessionKey = rollSetDiceSessionKey;
       this.rollSetDiceName = '';
@@ -602,7 +605,7 @@ export class DiceTogetherView extends ItemView {
       this.rollSetDiceAdvantageSupport = { advantage: false, disadvantage: false };
     }
     if ((this.activeTab === 'campaigns' && (this.options.isMobile || this.sessionMode !== 'host' || isConnectedPlayer))
-      || (this.activeTab === 'dice-pool' && !isConnectedPlayer)
+      || (this.activeTab === 'dice-pool' && !canBuildDicePool)
       || (this.activeTab === 'character' && !isConnectedPlayer)) this.activeTab = 'session';
     await this.disposePlayerCharacterMount();
     root.empty();
@@ -619,7 +622,7 @@ export class DiceTogetherView extends ItemView {
     const tabDefinitions: Array<{ id: Tab; label: string }> = [
       { id: 'session', label: t('Session', this.language) },
       ...(isConnectedPlayer ? [{ id: 'character' as const, label: t('My character', this.language) }] : []),
-      ...(isConnectedPlayer ? [{ id: 'dice-pool' as const, label: t('Build a dice pool', this.language) }] : []),
+      ...(canBuildDicePool ? [{ id: 'dice-pool' as const, label: t('Build a dice pool', this.language) }] : []),
       { id: 'rest', label: t('Rest', this.language) },
       ...((!this.options.isMobile && this.sessionMode === 'host' && !(this.options.playerClient.getSnapshot().state === 'connected' && this.options.playerClient.getSnapshot().role === 'player'))
         ? [{ id: 'campaigns' as const, label: t('Campaigns', this.language) }] : []),
@@ -655,11 +658,12 @@ export class DiceTogetherView extends ItemView {
   private async renderPlayerCharacter(root: HTMLElement): Promise<void> {
     const card = makePanel(
       t('My character', this.language),
-      t('View your approved Statblock Forge character using the exact Template layout. On narrow screens, use pinch gestures or the zoom controls to inspect the full sheet.', this.language),
+      t('View your local Statblock Forge character using the exact Template layout. GM approval is required for session rolls and Rest, not for viewing the local sheet.', this.language),
     );
     const api = this.options.getForgeApi();
     if (!api) {
-      card.append(node('p', 'drt-warning', t('Statblock Forge must be installed and enabled to display Forge characters.', this.language)));
+      const diagnostic = this.options.getForgeApiDiagnostic();
+      card.append(node('p', 'drt-warning', diagnostic || t('Statblock Forge must be installed and enabled to display Forge characters.', this.language)));
       root.append(card);
       return;
     }
@@ -668,44 +672,99 @@ export class DiceTogetherView extends ItemView {
       root.append(card);
       return;
     }
+
+    // Viewing a local statblock must not depend on a remote GM approval. Approval
+    // still gates every session-authoritative roll and Rest operation elsewhere.
     const approvedProfiles = this.options.playerClient.getVerifiedCharacterProfiles();
-    if (approvedProfiles.length === 0) {
-      card.append(node('p', 'drt-muted', t('No character has been approved by the GM for this session yet. Submit your character from the Session tab.', this.language)));
+    let characters: Awaited<ReturnType<typeof api.listCharacters>>;
+    try {
+      characters = await api.listCharacters();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      card.append(node('p', 'drt-warning', `${t('Forge could not scan the character notes in this Vault:', this.language)} ${detail}`));
+      root.append(card);
+      return;
+    }
+
+    const selectedFromSession = characters.find((item) => item.id === this.rollCharacterId);
+    // When the Vault has exactly one Forge statblock it is unambiguous enough to
+    // show even if the player has not visited the Session tab yet.
+    const preferredLocalId = selectedFromSession?.id ?? (characters.length === 1 ? characters[0]!.id : '');
+    if (!this.rollCharacterId && preferredLocalId) this.rollCharacterId = preferredLocalId;
+
+    const candidates: Array<{
+      id: string;
+      name: string;
+      templateId: string;
+      current: boolean;
+      approved: boolean;
+      matchedByName: boolean;
+    }> = [];
+    for (const character of characters) {
+      let snapshot: Awaited<ReturnType<typeof api.readCharacter>>;
+      try { snapshot = await api.readCharacter(character.id); }
+      catch (error) {
+        console.warn('[Dice Roll Together] Could not read a local Forge character while building the mobile sheet list:', character.id, error);
+        continue;
+      }
+      if (!snapshot) continue;
+      let alias = '';
+      try { alias = await this.options.getCharacterAlias(character.id); }
+      catch (error) { console.warn('[Dice Roll Together] Could not read a local character alias; trying the approved name and Template identity:', error); }
+      let profile = approvedProfiles.find((item) => item.characterId === alias && item.templateId === snapshot.templateId);
+      let matchedByName = false;
+      if (!profile) {
+        // Device-local aliases can differ. A unique exact name + Template pair
+        // may recover an approval, but is never used when the match is ambiguous.
+        const normalizedName = character.name.trim().normalize('NFKC').toLocaleLowerCase();
+        const nameMatches = approvedProfiles.filter((item) =>
+          item.templateId === snapshot.templateId
+          && item.characterName.trim().normalize('NFKC').toLocaleLowerCase() === normalizedName,
+        );
+        if (nameMatches.length === 1) {
+          profile = nameMatches[0];
+          matchedByName = true;
+        }
+      }
+
+      // Do not populate the selector with every local NPC/monster note. Show
+      // approved characters plus the character explicitly selected in Session.
+      // If only one local Forge note exists, preferredLocalId selects it above.
+      const explicitlySelected = character.id === preferredLocalId;
+      if (!profile && !explicitlySelected) continue;
+      candidates.push({
+        id: character.id,
+        name: character.name,
+        templateId: snapshot.templateId,
+        current: Boolean(profile && snapshot.templateFingerprint === profile.templateFingerprint),
+        approved: Boolean(profile),
+        matchedByName,
+      });
+    }
+
+    candidates.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    if (candidates.length === 0) {
+      const detail = characters.length === 0
+        ? t('No linked Forge character notes were found on this device. Sync the character Markdown note and its .forgetemplate file, then reopen this tab.', this.language)
+        : approvedProfiles.length > 0
+          ? t('An approved character profile exists, but its matching Forge note was not found in this Vault. Sync the character note and download its Template from the Session tab.', this.language)
+          : t('Select a Forge character in the Session tab to display it here. The local sheet can be viewed before GM approval; session rolls and Rest remain locked until approval.', this.language);
+      card.append(node('p', 'drt-warning', detail));
       card.append(button(t('Open Session', this.language), () => { this.activeTab = 'session'; void this.render(); }));
       root.append(card);
       return;
     }
 
-    const characters = await api.listCharacters();
-    const candidates: Array<{ id: string; name: string; templateId: string; current: boolean; approvedName: string }> = [];
-    for (const character of characters) {
-      const alias = await this.options.getCharacterAlias(character.id);
-      const profile = approvedProfiles.find((item) => item.characterId === alias);
-      if (!profile) continue;
-      const snapshot = await api.readCharacter(character.id);
-      if (!snapshot || snapshot.templateId !== profile.templateId) continue;
-      candidates.push({
-        id: character.id,
-        name: character.name,
-        templateId: snapshot.templateId,
-        current: snapshot.templateFingerprint === profile.templateFingerprint,
-        approvedName: profile.characterName,
-      });
-    }
-    candidates.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    if (candidates.length === 0) {
-      card.append(node('p', 'drt-warning', t('An approved character profile exists, but its matching Forge note was not found in this Vault. Sync the character note and download its Template from the Session tab.', this.language)));
-      card.append(button(t('Open Session Templates', this.language), () => { this.activeTab = 'session'; void this.render(); }));
-      root.append(card);
-      return;
-    }
-
-    const selected = candidates.find((item) => item.id === this.playerCharacterSelectedPath) ?? candidates[0]!;
+    const selected = candidates.find((item) => item.id === this.playerCharacterSelectedPath)
+      ?? candidates.find((item) => item.id === preferredLocalId)
+      ?? candidates.find((item) => item.approved)
+      ?? candidates[0]!;
     this.playerCharacterSelectedPath = selected.id;
     if (candidates.length > 1) {
       const select = node('select', 'drt-input') as HTMLSelectElement;
       for (const character of candidates) {
-        const choice = node('option', '', `${character.name} · ${character.id}`) as HTMLOptionElement;
+        const approvalLabel = character.approved ? t('Approved', this.language) : t('Local only · not approved', this.language);
+        const choice = node('option', '', `${character.name} · ${approvalLabel}`) as HTMLOptionElement;
         choice.value = character.id;
         select.append(choice);
       }
@@ -714,11 +773,17 @@ export class DiceTogetherView extends ItemView {
         this.playerCharacterSelectedPath = select.value;
         void this.render();
       });
-      card.append(fieldLabel(t('Approved character', this.language), select));
+      card.append(fieldLabel(t('Forge character', this.language), select));
     } else {
       card.append(node('strong', '', selected.name));
     }
-    if (!selected.current) {
+    if (!selected.approved) {
+      card.append(node('p', 'drt-warning', t('This Forge sheet is displayed from your local Vault only. Submit it in the Session tab and obtain GM approval before using its Dice Fields or Rest in this session.', this.language)));
+      card.append(button(t('Open Session to submit for approval', this.language), () => { this.activeTab = 'session'; void this.render(); }, 'drt-button drt-button-small'));
+    } else if (selected.matchedByName) {
+      card.append(node('p', 'drt-muted', t('This device used the unique approved character name and Template ID to locate the sheet because its local DRT alias differs from the approving device.', this.language)));
+    }
+    if (selected.approved && !selected.current) {
       card.append(node('p', 'drt-warning', t('This character or its Template differs from the version approved by the GM. The sheet can be viewed, but Dice Field rolls may require renewed approval.', this.language)));
     }
     root.append(card);
@@ -1818,6 +1883,10 @@ export class DiceTogetherView extends ItemView {
   }
 
   private async renderPlayerRollCard(root: HTMLElement, section: 'session' | 'pool' = 'session'): Promise<void> {
+    const connectionSnapshot = this.options.playerClient.getSnapshot();
+    const isConnectedPlayer = connectionSnapshot.state === 'connected' && connectionSnapshot.role === 'player';
+    const isGmHost = !this.options.isMobile && this.sessionMode === 'host' && this.options.hostServer.getSnapshot().running;
+    if (section === 'pool' && !isConnectedPlayer && !isGmHost) return;
     const api = this.options.getForgeApi();
     let characters: Array<{ id: string; name: string }> = [];
     if (api) {
@@ -1932,8 +2001,13 @@ export class DiceTogetherView extends ItemView {
       return;
     }
 
-    const card = makePanel(t('Build a dice pool', this.language), t('Click dice to build a pool. Configure Forge-compatible modifiers below; the GM host builds and rolls the expression.', this.language));
-    const connection = this.options.playerClient.getSnapshot();
+    const card = makePanel(
+      t('Build a dice pool', this.language),
+      t(isGmHost
+        ? 'Build a dice pool and roll as the GM. Public rolls are shared with the table; GM Only rolls stay on this host.'
+        : 'Click dice to build a pool. Configure Forge-compatible modifiers below; the GM host builds and rolls the expression.', this.language),
+    );
+    const connection = connectionSnapshot;
     if (connection.campaignRosterMember) {
       const approvedProfiles = this.options.playerClient.getVerifiedCharacterProfiles();
       if (approvedProfiles.length === 0) {
@@ -2123,7 +2197,7 @@ export class DiceTogetherView extends ItemView {
     card.append(node('p', 'drt-muted', `${t('Advantage and disadvantage use the selected Forge character Template’s Set Dice rules (keep, numeric edge/bane or bonus die).', this.language)} ${t("The Set Dice profile is loaded securely from the GM's session-approved Template. You do not need the custom Set Dice file in your Vault.", this.language)} ${t('Load the GM Set Dice profile to enable any supported advantage rules.', this.language)}`));
     const setDiceRow = node('div', 'drt-actions-row');
     setDiceStatus = node('span', 'drt-muted', this.rollSetDiceName ? `${t('Set Dice', this.language)}: ${this.rollSetDiceName}` : t('Set Dice pool not loaded', this.language)) as HTMLSpanElement;
-    const loadSetDiceButton = button(t('Load Set Dice pool from GM', this.language), () => {
+    const loadSetDiceButton = button(t(isGmHost ? 'Load Set Dice from selected Template' : 'Load Set Dice pool from GM', this.language), () => {
       void (async () => {
         try {
           this.rollAdvantage = 'none';
@@ -2140,7 +2214,12 @@ export class DiceTogetherView extends ItemView {
           }
           const identity = await api.readCharacterTemplateIdentity(characterSelect.value);
           if (!identity?.templateId) throw new Error(t('Forge could not identify the selected character Template.', this.language));
-          const diceSet = await this.options.playerClient.requestTemplateDiceSet(identity.templateId);
+          const diceSet = isGmHost
+            ? this.options.hostServer.getTrustedTemplateContracts().find((contract) => contract.templateId === identity.templateId)?.diceSet
+            : await this.options.playerClient.requestTemplateDiceSet(identity.templateId);
+          if (!diceSet) throw new Error(t(isGmHost
+            ? 'The selected character Template is not enabled in the active GM session.'
+            : 'The GM has not enabled this Template for the current session.', this.language));
           this.rollSetDiceAdvantageSupport = getManualAdvantageSupport(diceSet);
           refreshAdvantageSelect();
           const nextPool: ManualDicePool = {};
@@ -2289,9 +2368,11 @@ export class DiceTogetherView extends ItemView {
     const visibility = node('select', 'drt-select') as HTMLSelectElement;
     visibility.append(
       option('public', t('Public', this.language)),
-      option('private', t('Private (you and GM)', this.language)),
-      option('gm-only', t('GM only', this.language)),
+      ...(isGmHost
+        ? [option('gm-only', t('GM only', this.language))]
+        : [option('private', t('Private (you and GM)', this.language)), option('gm-only', t('GM only', this.language))]),
     );
+    if (isGmHost && this.rollVisibility === 'private') this.rollVisibility = 'gm-only';
     visibility.value = this.rollVisibility;
     visibility.addEventListener('change', () => { this.rollVisibility = visibility.value as RollVisibility; });
     card.append(fieldLabel(t('Roll label', this.language), label), fieldLabel(t('Visibility', this.language), visibility));
@@ -2301,17 +2382,19 @@ export class DiceTogetherView extends ItemView {
       void (async () => {
         this.playerRollWaiting = true;
         const closeWaiting = showRollWaitingOverlay(
-          t('Waiting for the GM…', this.language),
-          t('Your roll was sent to the GM. The result will appear automatically. Please do not click again.', this.language),
+          t(isGmHost ? 'Rolling on the GM host…' : 'Waiting for the GM…', this.language),
+          t(isGmHost
+            ? 'The host is resolving your custom dice pool and will show the result automatically.'
+            : 'Your roll was sent to the GM. The result will appear automatically. Please do not click again.', this.language),
         );
         this.rollError = '';
         try {
           await this.render();
-          const selectedLocalId = this.rollCharacterId || characterIdInput.value;
+          const selectedLocalId = this.rollCharacterId || characterIdInput.value.trim();
           const isForgeCharacter = characters.some((character) => character.id === selectedLocalId);
-          const publicCharacterId = isForgeCharacter
+          const characterId = isForgeCharacter
             ? await this.options.getCharacterAlias(selectedLocalId)
-            : selectedLocalId;
+            : (selectedLocalId || 'GM');
           let templateIdentity: { templateId: string } | undefined;
           if (isForgeCharacter && api) {
             if (typeof api.readCharacterTemplateIdentity === 'function') {
@@ -2325,16 +2408,27 @@ export class DiceTogetherView extends ItemView {
             }
           }
           const options = buildOptions();
-          await this.options.playerClient.requestDicePoolRollAndWait({
-            characterId: publicCharacterId,
-            characterName: this.rollCharacterName || characterIdInput.value,
+          const rollRequest = {
+            characterId,
+            characterName: this.rollCharacterName || characterIdInput.value.trim() || 'GM',
             label: label.value,
             dicePool: this.rollDicePool,
             modifier: this.rollModifier,
             options,
             ...(templateIdentity ?? {}),
             visibility: visibility.value as RollVisibility,
-          }, (requestId) => this.options.onCustomDicePoolRequest(requestId));
+          };
+          if (isGmHost) {
+            await this.options.hostServer.rollManualDicePoolAsGM({
+              requestId: randomUUID(),
+              ...rollRequest,
+            });
+          } else {
+            await this.options.playerClient.requestDicePoolRollAndWait(
+              rollRequest,
+              (requestId) => this.options.onCustomDicePoolRequest(requestId),
+            );
+          }
         } catch (error) {
           this.rollError = error instanceof Error ? error.message : String(error);
           this.options.notify?.(this.rollError);

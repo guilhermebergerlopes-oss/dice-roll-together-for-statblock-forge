@@ -88,3 +88,40 @@ test('GM-only result is not returned to the player and bypasses Atlas', async ()
   assert.equal(atlasCalls, 0);
   assert.deepEqual(sent.map((message) => message.type), ['roll.accepted']);
 });
+
+
+test('custom dice-pool rolls are marked for GM-local result presentation', async () => {
+  const events = [];
+  let atlasCalls = 0;
+  const server = new LocalSessionServer((event) => events.push(event), null, async () => {
+    atlasCalls += 1;
+    return null;
+  });
+
+  await server.executeRoll(null, hostPlayer(), 'custom-pool-private', {
+    ...rollInput('private'), presentation: 'custom-dice-pool',
+  });
+
+  const event = events.find((item) => item.type === 'roll-created');
+  assert.ok(event);
+  assert.equal(event.presentation, 'custom-dice-pool');
+  assert.equal(event.entry.visibility, 'private');
+  assert.equal(atlasCalls, 0);
+});
+
+test('GM Only custom dice-pool result is shown to the host but not returned to its player', async () => {
+  const events = [];
+  const sent = [];
+  const peer = { sendJson: (message) => sent.push(message) };
+  const server = new LocalSessionServer((event) => events.push(event), null, async () => null);
+
+  await server.executeRoll(peer, hostPlayer(), 'custom-pool-gm-only', {
+    ...rollInput('gm-only'), presentation: 'custom-dice-pool',
+  });
+
+  const event = events.find((item) => item.type === 'roll-created');
+  assert.ok(event);
+  assert.equal(event.presentation, 'custom-dice-pool');
+  assert.equal(event.entry.visibility, 'gm-only');
+  assert.deepEqual(sent.map((message) => message.type), ['roll.accepted']);
+});

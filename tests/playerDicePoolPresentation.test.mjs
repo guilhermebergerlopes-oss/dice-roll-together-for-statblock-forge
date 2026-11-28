@@ -55,6 +55,15 @@ test('custom dice-pool requests are tracked and presented through the shared For
   assert.match(view, /onCustomDicePoolRequest\(requestId\)/);
   assert.match(main, /consumeOwnCustomDicePoolResult\(/);
   assert.match(main, /event\.messageType === 'roll\.accepted' && event\.payload\.visibility === 'gm-only'/);
-  assert.match(main, /this\.presentForgeDiceRollResult\(api, localCharacterId, entry\.characterName, entry\.label, entry\)/);
+  assert.match(main, /this\.presentForgeDiceRollResult\(api, presentationPath, entry\.characterName, entry\.label, entry\)/);
   assert.match(main, /new Notice\(`\$\{entry\.label\}: \$\{entry\.result\.total\}/);
+});
+
+
+test('host presents custom dice-pool results to the GM through Forge for every visibility', async () => {
+  const main = await readFile(new URL('../main.ts', import.meta.url), 'utf8');
+  const server = await readFile(new URL('../src/server/localSessionServer.ts', import.meta.url), 'utf8');
+  assert.match(server, /presentation: 'custom-dice-pool' \}\);/);
+  assert.match(main, /event\.type === 'roll-created' && event\.presentation === 'custom-dice-pool'[\s\S]*?this\.presentCustomDicePoolResult\(event\.entry\)/);
+  assert.match(main, /const presentationPath = localCharacterId \?\? `dice-roll-together:custom-pool:\$\{entry\.eventId\}`/);
 });
