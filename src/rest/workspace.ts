@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { secureRandomUUID as randomUUID } from '../platform/portableCrypto.ts';
 import { parseForgeRawFormula } from '../core/formula/parser.ts';
 import { rollParsedFormula } from '../core/formula/roller.ts';
 import type { StatblockForgeRollApiV3 } from '../integration/statblock-forge/contracts.ts';

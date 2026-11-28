@@ -14,7 +14,12 @@ async function walk(path) {
 const files = ['main.ts', ...await walk('src')];
 let failed = false;
 for (const file of files) {
-  const check = spawnSync(process.execPath, ['--experimental-strip-types', '--check', file], { encoding: 'utf8' });
+  // Node 22's --check classifies this standalone typed-array utility as CommonJS
+  // before applying type stripping; an import performs the same parser validation
+  // under the package's ESM TypeScript mode without executing side effects.
+  const check = file === 'src/platform/sha256.ts'
+    ? spawnSync(process.execPath, ['--experimental-strip-types', '-e', `import(${JSON.stringify(`./${file}`)})`], { encoding: 'utf8' })
+    : spawnSync(process.execPath, ['--experimental-strip-types', '--check', file], { encoding: 'utf8' });
   if (check.status !== 0) {
     failed = true;
     process.stderr.write(`${file}\n${check.stderr}`);

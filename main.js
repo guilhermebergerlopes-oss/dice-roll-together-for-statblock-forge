@@ -3,6 +3,9 @@ var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -17,21 +20,199 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// main.ts
-var main_exports = {};
-__export(main_exports, {
-  default: () => DiceRollTogetherPlugin
+// src/platform/sha256.ts
+function rotateRight(value, amount) {
+  return value >>> amount | value << 32 - amount;
+}
+function sha256Hex(value) {
+  const input = new TextEncoder().encode(value);
+  const paddedLength = Math.ceil((input.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLength);
+  padded.set(input);
+  padded[input.length] = 128;
+  const bitLength = input.length * 8;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLength - 8, Math.floor(bitLength / 4294967296), false);
+  view.setUint32(paddedLength - 4, bitLength >>> 0, false);
+  const state = new Uint32Array(INITIAL_STATE);
+  const words = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLength; offset += 64) {
+    for (let index = 0; index < 16; index += 1) {
+      words[index] = view.getUint32(offset + index * 4, false);
+    }
+    for (let index = 16; index < 64; index += 1) {
+      const previous15 = words[index - 15];
+      const previous2 = words[index - 2];
+      const sigma0 = rotateRight(previous15, 7) ^ rotateRight(previous15, 18) ^ previous15 >>> 3;
+      const sigma1 = rotateRight(previous2, 17) ^ rotateRight(previous2, 19) ^ previous2 >>> 10;
+      words[index] = words[index - 16] + sigma0 + words[index - 7] + sigma1 >>> 0;
+    }
+    let a = state[0];
+    let b = state[1];
+    let c = state[2];
+    let d = state[3];
+    let e = state[4];
+    let f = state[5];
+    let g = state[6];
+    let h = state[7];
+    for (let index = 0; index < 64; index += 1) {
+      const sum1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
+      const choose = e & f ^ ~e & g;
+      const temporary1 = h + sum1 + choose + ROUND_CONSTANTS[index] + words[index] >>> 0;
+      const sum0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);
+      const majority = a & b ^ a & c ^ b & c;
+      const temporary2 = sum0 + majority >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = d + temporary1 >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = temporary1 + temporary2 >>> 0;
+    }
+    state[0] = state[0] + a >>> 0;
+    state[1] = state[1] + b >>> 0;
+    state[2] = state[2] + c >>> 0;
+    state[3] = state[3] + d >>> 0;
+    state[4] = state[4] + e >>> 0;
+    state[5] = state[5] + f >>> 0;
+    state[6] = state[6] + g >>> 0;
+    state[7] = state[7] + h >>> 0;
+  }
+  return Array.from(state, (word) => word.toString(16).padStart(8, "0")).join("");
+}
+var ROUND_CONSTANTS, INITIAL_STATE;
+var init_sha256 = __esm({
+  "src/platform/sha256.ts"() {
+    "use strict";
+    ROUND_CONSTANTS = new Uint32Array([
+      1116352408,
+      1899447441,
+      3049323471,
+      3921009573,
+      961987163,
+      1508970993,
+      2453635748,
+      2870763221,
+      3624381080,
+      310598401,
+      607225278,
+      1426881987,
+      1925078388,
+      2162078206,
+      2614888103,
+      3248222580,
+      3835390401,
+      4022224774,
+      264347078,
+      604807628,
+      770255983,
+      1249150122,
+      1555081692,
+      1996064986,
+      2554220882,
+      2821834349,
+      2952996808,
+      3210313671,
+      3336571891,
+      3584528711,
+      113926993,
+      338241895,
+      666307205,
+      773529912,
+      1294757372,
+      1396182291,
+      1695183700,
+      1986661051,
+      2177026350,
+      2456956037,
+      2730485921,
+      2820302411,
+      3259730800,
+      3345764771,
+      3516065817,
+      3600352804,
+      4094571909,
+      275423344,
+      430227734,
+      506948616,
+      659060556,
+      883997877,
+      958139571,
+      1322822218,
+      1537002063,
+      1747873779,
+      1955562222,
+      2024104815,
+      2227730452,
+      2361852424,
+      2428436474,
+      2756734187,
+      3204031479,
+      3329325298
+    ]);
+    INITIAL_STATE = new Uint32Array([
+      1779033703,
+      3144134277,
+      1013904242,
+      2773480762,
+      1359893119,
+      2600822924,
+      528734635,
+      1541459225
+    ]);
+  }
 });
-module.exports = __toCommonJS(main_exports);
-var import_obsidian2 = require("obsidian");
 
-// src/views/DiceTogetherView.ts
-var import_node_crypto5 = require("node:crypto");
-var import_obsidian = require("obsidian");
+// src/platform/portableCrypto.ts
+function secureRandomBytes(length) {
+  if (!Number.isSafeInteger(length) || length < 1 || length > 65536) {
+    throw new Error("Requested random byte length is outside the supported range.");
+  }
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytes;
+}
+function secureRandomUUID() {
+  if (typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = secureRandomBytes(16);
+  bytes[6] = bytes[6] & 15 | 64;
+  bytes[8] = bytes[8] & 63 | 128;
+  const hex = toHex(bytes);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+function secureRandomInt(exclusiveMaximum) {
+  if (!Number.isSafeInteger(exclusiveMaximum) || exclusiveMaximum < 1 || exclusiveMaximum > 4294967296) {
+    throw new Error("Random integer upper bound must be between 1 and 2^32.");
+  }
+  const range = 4294967296;
+  const limit = Math.floor(range / exclusiveMaximum) * exclusiveMaximum;
+  const sample = new Uint32Array(1);
+  let value;
+  do {
+    globalThis.crypto.getRandomValues(sample);
+    value = sample[0];
+  } while (value >= limit);
+  return value % exclusiveMaximum;
+}
+function toHex(bytes) {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function constantTimeEqual(left, right) {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index];
+  return difference === 0;
+}
+var init_portableCrypto = __esm({
+  "src/platform/portableCrypto.ts"() {
+    "use strict";
+    init_sha256();
+  }
+});
 
 // src/integration/statblock-forge/templateContracts.ts
-var import_node_crypto = require("node:crypto");
-var FORGE_GENERIC_ROLL_LINK_FIELD_KEY = "__forge_roll_link__";
 function isRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -79,10 +260,10 @@ function computeForgeTemplateExecutionFingerprint(input) {
     recovery: input.recovery,
     layoutBlocks: input.layoutBlocks
   };
-  return (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stableValue(payload)), "utf8").digest("hex");
+  return sha256Hex(JSON.stringify(stableValue(payload)));
 }
 function computeForgeTemplateDiceSetFingerprint(diceSet) {
-  return (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stableValue(diceSet)), "utf8").digest("hex");
+  return sha256Hex(JSON.stringify(stableValue(diceSet)));
 }
 function computeLegacyForgeTemplateExecutionFingerprint(input) {
   const payload = {
@@ -94,7 +275,7 @@ function computeLegacyForgeTemplateExecutionFingerprint(input) {
     recovery: input.recovery,
     layoutBlocks: input.layoutBlocks
   };
-  return (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stableValue(payload)), "utf8").digest("hex");
+  return sha256Hex(JSON.stringify(stableValue(payload)));
 }
 function computeForgeTemplateRestFingerprint(input) {
   const payload = {
@@ -105,7 +286,7 @@ function computeForgeTemplateRestFingerprint(input) {
     layoutBlocks: input.layoutBlocks,
     headerHitPoints: input.headerHitPoints
   };
-  return (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stableValue(payload)), "utf8").digest("hex");
+  return sha256Hex(JSON.stringify(stableValue(payload)));
 }
 function diagnoseForgeTemplateRollContract(value) {
   const issues = [];
@@ -252,29 +433,16 @@ function migrateLegacyForgeTemplateRollContract(value) {
     })
   };
 }
-
-// src/integration/statblock-forge/contracts.ts
-var STATBLOCK_FORGE_PLUGIN_ID = "statblock-forge";
-var STATBLOCK_FORGE_API_NAME = "dice-roll-together";
-var STATBLOCK_FORGE_API_VERSION = 3;
-function isCompatibleForgeApi(value) {
-  if (!value || typeof value !== "object") return false;
-  const api = value;
-  return api.apiVersion === STATBLOCK_FORGE_API_VERSION && typeof api.listTemplateRollContracts === "function" && typeof api.getTemplateRollContract === "function" && typeof api.listCharacters === "function" && typeof api.prepareDiceFieldRoll === "function" && typeof api.resolveRestNumericFields === "function" && typeof api.readCharacter === "function" && typeof api.findRestReceipt === "function" && typeof api.commitRest === "function";
-}
+var FORGE_GENERIC_ROLL_LINK_FIELD_KEY;
+var init_templateContracts = __esm({
+  "src/integration/statblock-forge/templateContracts.ts"() {
+    "use strict";
+    init_portableCrypto();
+    FORGE_GENERIC_ROLL_LINK_FIELD_KEY = "__forge_roll_link__";
+  }
+});
 
 // src/rest/model.ts
-var REST_LIMITS = Object.freeze({
-  buttons: 6,
-  rulesPerButton: 16,
-  choicesPerButton: 8,
-  actionsPerChoice: 8,
-  picksPerChoice: 6,
-  nameLength: 100,
-  actionTextLength: 400,
-  formulaLength: 100,
-  number: 1e6
-});
 function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -427,9 +595,23 @@ function validateRestChoicePicks(choices, picks) {
     return choice.repeat === true || new Set(chosen).size === chosen.length;
   });
 }
-
-// src/rest/workspace.ts
-var import_node_crypto3 = require("node:crypto");
+var REST_LIMITS;
+var init_model = __esm({
+  "src/rest/model.ts"() {
+    "use strict";
+    REST_LIMITS = Object.freeze({
+      buttons: 6,
+      rulesPerButton: 16,
+      choicesPerButton: 8,
+      actionsPerChoice: 8,
+      picksPerChoice: 6,
+      nameLength: 100,
+      actionTextLength: 400,
+      formulaLength: 100,
+      number: 1e6
+    });
+  }
+});
 
 // src/core/formula/arithmetic.ts
 function evaluateIntegerArithmetic(source, maximum = 1e9) {
@@ -550,17 +732,28 @@ function findMatchingParen(source, open) {
   }
   return -1;
 }
+var init_arithmetic = __esm({
+  "src/core/formula/arithmetic.ts"() {
+    "use strict";
+  }
+});
 
 // src/core/formula/types.ts
-var FORGE_FORMULA_LIMITS = Object.freeze({
-  characters: 100,
-  completed: 160,
-  terms: 20,
-  dice: 100,
-  faces: 1e3,
-  depth: 8,
-  total: 1e9,
-  explosionsPerDie: 10
+var FORGE_FORMULA_LIMITS;
+var init_types = __esm({
+  "src/core/formula/types.ts"() {
+    "use strict";
+    FORGE_FORMULA_LIMITS = Object.freeze({
+      characters: 100,
+      completed: 160,
+      terms: 20,
+      dice: 100,
+      faces: 1e3,
+      depth: 8,
+      total: 1e9,
+      explosionsPerDie: 10
+    });
+  }
 });
 
 // src/core/formula/parser.ts
@@ -575,180 +768,6 @@ function splitWrittenAdvantage(source) {
     requestedAdvantage: match[1].toLowerCase() === "adv" ? "advantage" : "disadvantage"
   };
 }
-var Reader = class {
-  cursor = 0;
-  depth = 0;
-  text;
-  terms = [];
-  constructor(text) {
-    this.text = text;
-  }
-  read() {
-    this.skipWhitespace();
-    const result = this.expression();
-    this.skipWhitespace();
-    if (this.cursor !== this.text.length) throw new ParseFailure("syntax");
-    return result;
-  }
-  expression() {
-    let node2;
-    const sign2 = this.take("+", "-");
-    if (sign2) this.skipWhitespace();
-    const first = this.product();
-    node2 = sign2 === "-" ? { kind: "negate", operand: first } : first;
-    for (let op = this.take("+", "-"); op; op = this.take("+", "-")) {
-      this.skipWhitespace();
-      node2 = { kind: "operation", operator: op, left: node2, right: this.product() };
-    }
-    return node2;
-  }
-  product() {
-    let node2 = this.factor();
-    for (let op = this.take("*", "/"); op; op = this.take("*", "/")) {
-      this.skipWhitespace();
-      const right = this.factor();
-      if (op === "/" && right.kind === "term" && right.term.kind === "constant" && right.term.value === 0) {
-        throw new ParseFailure("syntax");
-      }
-      node2 = { kind: "operation", operator: op, left: node2, right };
-    }
-    return node2;
-  }
-  factor() {
-    if (this.text[this.cursor] === "(") {
-      const counted = this.readCountedDice();
-      if (counted) return counted;
-      this.cursor += 1;
-      if (++this.depth > FORGE_FORMULA_LIMITS.depth) throw new ParseFailure("depth");
-      this.skipWhitespace();
-      const inner = this.expression();
-      this.skipWhitespace();
-      if (this.text[this.cursor] !== ")") throw new ParseFailure("syntax");
-      this.cursor += 1;
-      this.depth -= 1;
-      this.skipWhitespace();
-      return inner;
-    }
-    const term = this.readTerm();
-    this.terms.push(term);
-    this.skipWhitespace();
-    return { kind: "term", term };
-  }
-  readCountedDice() {
-    const start = this.cursor;
-    let nesting = 0;
-    let close = -1;
-    for (let index = start; index < this.text.length; index += 1) {
-      if (this.text[index] === "(") nesting += 1;
-      else if (this.text[index] === ")") {
-        nesting -= 1;
-        if (nesting === 0) {
-          close = index;
-          break;
-        }
-      }
-    }
-    if (close < 0) return null;
-    let diceStart = close + 1;
-    while (/[ \t]/.test(this.text[diceStart] ?? "")) diceStart += 1;
-    if (!/[dD]/.test(this.text[diceStart] ?? "")) return null;
-    const countText = this.text.slice(start + 1, close);
-    const count = evaluateIntegerArithmetic(countText, 999);
-    if (count === null || count < 0 || count > 999) throw new ParseFailure("dice");
-    this.cursor = diceStart;
-    const term = this.readTerm(count);
-    if (term.kind !== "dice") throw new ParseFailure("syntax");
-    this.terms.push(term);
-    this.skipWhitespace();
-    return { kind: "term", term };
-  }
-  readTerm(forcedCount) {
-    const rest = this.text.slice(this.cursor);
-    const diceMatch = /^(\d{0,3})[dD](?:(\d{1,4})|(%)|([fF]))/.exec(rest);
-    if (diceMatch) {
-      this.cursor += diceMatch[0].length;
-      const fate = Boolean(diceMatch[4]);
-      const faces = fate ? 1 : diceMatch[3] ? 100 : Number(diceMatch[2]);
-      const count = forcedCount ?? Number(diceMatch[1] || "1");
-      const term2 = { kind: "dice", count, faces, ...fate ? { fate: true } : {} };
-      const reroll = this.match(/^r([or]?)(?:(<=|>=|<|>)?(\d{1,4}))?/);
-      if (reroll) {
-        const kind = reroll[1] ?? "";
-        term2.reroll = {
-          when: { operator: reroll[2] ?? "=", value: reroll[3] === void 0 ? 1 : Number(reroll[3]) },
-          limit: kind === "r" ? FORGE_FORMULA_LIMITS.explosionsPerDie : 1
-        };
-      }
-      const bang = this.match(/^!{1,2}(i|\d{1,2})?/);
-      const explode = bang ?? this.match(/^x(o?)(?:(>=|>)(\d{1,4}))?/);
-      if (explode) {
-        if (explode[0].startsWith("!")) {
-          const limitToken = explode[1];
-          term2.explode = {
-            when: { operator: ">=", value: faces },
-            limit: limitToken === "i" ? FORGE_FORMULA_LIMITS.explosionsPerDie : Number(limitToken ?? "1")
-          };
-        } else {
-          const once = explode[1] === "o";
-          const operator = explode[2] ?? ">=";
-          const target = explode[3] === void 0 ? faces : Number(explode[3]) + (operator === ">" ? 1 : 0);
-          term2.explode = { when: { operator: ">=", value: target }, limit: once ? 1 : FORGE_FORMULA_LIMITS.explosionsPerDie };
-        }
-      }
-      const keep = this.match(/^([kd])([hl]?)(\d{1,3})?/);
-      if (keep) {
-        const isKeep = keep[1] === "k";
-        const direction = keep[2] ?? "";
-        term2.keep = {
-          mode: isKeep ? "keep" : "drop",
-          end: direction === "h" || direction === "" && isKeep ? "highest" : "lowest",
-          count: Number(keep[3] ?? "1")
-        };
-      }
-      const tally = this.match(/^(?:c([sf])(>=|<=|>|<|=)|(>=|<=))(\d{1,4})/);
-      if (tally) {
-        const letter = tally[1];
-        const bare = tally[3];
-        term2.tally = {
-          counts: letter === "f" || bare === "<=" ? "failures" : "successes",
-          when: { operator: tally[2] ?? bare, value: Number(tally[4]) }
-        };
-      }
-      const label2 = this.match(/^\[([\p{L}\p{N} '\-]{1,24})\]/u);
-      if (label2) term2.label = label2[1];
-      return term2;
-    }
-    if (forcedCount !== void 0) throw new ParseFailure("syntax");
-    const constantMatch = /^(\d{1,4})/.exec(rest);
-    if (!constantMatch) throw new ParseFailure("syntax");
-    this.cursor += constantMatch[0].length;
-    const term = { kind: "constant", value: Number(constantMatch[1]) };
-    const label = this.match(/^\[([\p{L}\p{N} '\-]{1,24})\]/u);
-    if (label) term.label = label[1];
-    return term;
-  }
-  match(pattern) {
-    const found = pattern.exec(this.text.slice(this.cursor));
-    if (found) this.cursor += found[0].length;
-    return found;
-  }
-  take(...characters) {
-    const found = characters.find((character) => this.text[this.cursor] === character);
-    if (!found) return null;
-    this.cursor += 1;
-    return found;
-  }
-  skipWhitespace() {
-    while (/[ \t\r\n]/.test(this.text[this.cursor] ?? "")) this.cursor += 1;
-  }
-};
-var ParseFailure = class extends Error {
-  code;
-  constructor(code) {
-    super(code);
-    this.code = code;
-  }
-};
 function flattenTerms(node2) {
   if (node2.kind === "term") return [node2.term];
   if (node2.kind === "negate") return flattenTerms(node2.operand);
@@ -862,18 +881,190 @@ function parseForgeDiceFormula(source) {
   if (normalized === null) return fail("modifier");
   return parseFormulaText(normalized.trim(), written.requestedAdvantage);
 }
-
-// src/core/formula/roller.ts
-var import_node_crypto2 = require("node:crypto");
+var Reader, ParseFailure;
+var init_parser = __esm({
+  "src/core/formula/parser.ts"() {
+    "use strict";
+    init_arithmetic();
+    init_types();
+    Reader = class {
+      cursor = 0;
+      depth = 0;
+      text;
+      terms = [];
+      constructor(text) {
+        this.text = text;
+      }
+      read() {
+        this.skipWhitespace();
+        const result = this.expression();
+        this.skipWhitespace();
+        if (this.cursor !== this.text.length) throw new ParseFailure("syntax");
+        return result;
+      }
+      expression() {
+        let node2;
+        const sign2 = this.take("+", "-");
+        if (sign2) this.skipWhitespace();
+        const first = this.product();
+        node2 = sign2 === "-" ? { kind: "negate", operand: first } : first;
+        for (let op = this.take("+", "-"); op; op = this.take("+", "-")) {
+          this.skipWhitespace();
+          node2 = { kind: "operation", operator: op, left: node2, right: this.product() };
+        }
+        return node2;
+      }
+      product() {
+        let node2 = this.factor();
+        for (let op = this.take("*", "/"); op; op = this.take("*", "/")) {
+          this.skipWhitespace();
+          const right = this.factor();
+          if (op === "/" && right.kind === "term" && right.term.kind === "constant" && right.term.value === 0) {
+            throw new ParseFailure("syntax");
+          }
+          node2 = { kind: "operation", operator: op, left: node2, right };
+        }
+        return node2;
+      }
+      factor() {
+        if (this.text[this.cursor] === "(") {
+          const counted = this.readCountedDice();
+          if (counted) return counted;
+          this.cursor += 1;
+          if (++this.depth > FORGE_FORMULA_LIMITS.depth) throw new ParseFailure("depth");
+          this.skipWhitespace();
+          const inner = this.expression();
+          this.skipWhitespace();
+          if (this.text[this.cursor] !== ")") throw new ParseFailure("syntax");
+          this.cursor += 1;
+          this.depth -= 1;
+          this.skipWhitespace();
+          return inner;
+        }
+        const term = this.readTerm();
+        this.terms.push(term);
+        this.skipWhitespace();
+        return { kind: "term", term };
+      }
+      readCountedDice() {
+        const start = this.cursor;
+        let nesting = 0;
+        let close = -1;
+        for (let index = start; index < this.text.length; index += 1) {
+          if (this.text[index] === "(") nesting += 1;
+          else if (this.text[index] === ")") {
+            nesting -= 1;
+            if (nesting === 0) {
+              close = index;
+              break;
+            }
+          }
+        }
+        if (close < 0) return null;
+        let diceStart = close + 1;
+        while (/[ \t]/.test(this.text[diceStart] ?? "")) diceStart += 1;
+        if (!/[dD]/.test(this.text[diceStart] ?? "")) return null;
+        const countText = this.text.slice(start + 1, close);
+        const count = evaluateIntegerArithmetic(countText, 999);
+        if (count === null || count < 0 || count > 999) throw new ParseFailure("dice");
+        this.cursor = diceStart;
+        const term = this.readTerm(count);
+        if (term.kind !== "dice") throw new ParseFailure("syntax");
+        this.terms.push(term);
+        this.skipWhitespace();
+        return { kind: "term", term };
+      }
+      readTerm(forcedCount) {
+        const rest = this.text.slice(this.cursor);
+        const diceMatch = /^(\d{0,3})[dD](?:(\d{1,4})|(%)|([fF]))/.exec(rest);
+        if (diceMatch) {
+          this.cursor += diceMatch[0].length;
+          const fate = Boolean(diceMatch[4]);
+          const faces = fate ? 1 : diceMatch[3] ? 100 : Number(diceMatch[2]);
+          const count = forcedCount ?? Number(diceMatch[1] || "1");
+          const term2 = { kind: "dice", count, faces, ...fate ? { fate: true } : {} };
+          const reroll = this.match(/^r([or]?)(?:(<=|>=|<|>)?(\d{1,4}))?/);
+          if (reroll) {
+            const kind = reroll[1] ?? "";
+            term2.reroll = {
+              when: { operator: reroll[2] ?? "=", value: reroll[3] === void 0 ? 1 : Number(reroll[3]) },
+              limit: kind === "r" ? FORGE_FORMULA_LIMITS.explosionsPerDie : 1
+            };
+          }
+          const bang = this.match(/^!{1,2}(i|\d{1,2})?/);
+          const explode = bang ?? this.match(/^x(o?)(?:(>=|>)(\d{1,4}))?/);
+          if (explode) {
+            if (explode[0].startsWith("!")) {
+              const limitToken = explode[1];
+              term2.explode = {
+                when: { operator: ">=", value: faces },
+                limit: limitToken === "i" ? FORGE_FORMULA_LIMITS.explosionsPerDie : Number(limitToken ?? "1")
+              };
+            } else {
+              const once = explode[1] === "o";
+              const operator = explode[2] ?? ">=";
+              const target = explode[3] === void 0 ? faces : Number(explode[3]) + (operator === ">" ? 1 : 0);
+              term2.explode = { when: { operator: ">=", value: target }, limit: once ? 1 : FORGE_FORMULA_LIMITS.explosionsPerDie };
+            }
+          }
+          const keep = this.match(/^([kd])([hl]?)(\d{1,3})?/);
+          if (keep) {
+            const isKeep = keep[1] === "k";
+            const direction = keep[2] ?? "";
+            term2.keep = {
+              mode: isKeep ? "keep" : "drop",
+              end: direction === "h" || direction === "" && isKeep ? "highest" : "lowest",
+              count: Number(keep[3] ?? "1")
+            };
+          }
+          const tally = this.match(/^(?:c([sf])(>=|<=|>|<|=)|(>=|<=))(\d{1,4})/);
+          if (tally) {
+            const letter = tally[1];
+            const bare = tally[3];
+            term2.tally = {
+              counts: letter === "f" || bare === "<=" ? "failures" : "successes",
+              when: { operator: tally[2] ?? bare, value: Number(tally[4]) }
+            };
+          }
+          const label2 = this.match(/^\[([\p{L}\p{N} '\-]{1,24})\]/u);
+          if (label2) term2.label = label2[1];
+          return term2;
+        }
+        if (forcedCount !== void 0) throw new ParseFailure("syntax");
+        const constantMatch = /^(\d{1,4})/.exec(rest);
+        if (!constantMatch) throw new ParseFailure("syntax");
+        this.cursor += constantMatch[0].length;
+        const term = { kind: "constant", value: Number(constantMatch[1]) };
+        const label = this.match(/^\[([\p{L}\p{N} '\-]{1,24})\]/u);
+        if (label) term.label = label[1];
+        return term;
+      }
+      match(pattern) {
+        const found = pattern.exec(this.text.slice(this.cursor));
+        if (found) this.cursor += found[0].length;
+        return found;
+      }
+      take(...characters) {
+        const found = characters.find((character) => this.text[this.cursor] === character);
+        if (!found) return null;
+        this.cursor += 1;
+        return found;
+      }
+      skipWhitespace() {
+        while (/[ \t\r\n]/.test(this.text[this.cursor] ?? "")) this.cursor += 1;
+      }
+    };
+    ParseFailure = class extends Error {
+      code;
+      constructor(code) {
+        super(code);
+        this.code = code;
+      }
+    };
+  }
+});
 
 // src/core/formula/diceSets.ts
-var BUILTIN_DICE_SETS = Object.freeze([
-  { id: "builtin:d20", name: "d20", builtIn: true, source: "default-d20", dice: [{ count: 1, sides: 20 }], crit: "natural", advantage: { kind: "keep" }, disadvantage: { kind: "keep" } },
-  { id: "builtin:d20-roll-under", name: "d20 roll-under", builtIn: true, source: "template", dice: [{ count: 1, sides: 20 }], crit: "roll-under", advantage: { kind: "keep" }, disadvantage: { kind: "keep" } },
-  { id: "builtin:d100-roll-under", name: "d100 roll-under", builtIn: true, source: "template", dice: [{ count: 1, sides: 100 }], crit: "roll-under", advantage: { kind: "keep" }, disadvantage: { kind: "keep" } },
-  { id: "builtin:d10-exploding", name: "d10 exploding", builtIn: true, source: "template", dice: [{ count: 1, sides: 10 }], crit: "natural", explode: { dice: "default", repeats: false, highFaces: 1, lowFaces: 1 } },
-  { id: "builtin:power-roll", name: "Power roll", builtIn: true, source: "template", dice: [{ count: 2, sides: 10 }], crit: "high-total", advantage: { kind: "number", value: 2 }, disadvantage: { kind: "number", value: 2 } }
-]);
 function isRecord3(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -907,9 +1098,21 @@ function validAdvantageRule(value) {
   if (value.kind === "number") return Number.isSafeInteger(value.value) && Number(value.value) >= 1 && Number(value.value) <= 99;
   return value.kind === "die" && Number.isSafeInteger(value.sides) && Number(value.sides) >= 2 && Number(value.sides) <= 999 && (value.name === void 0 || typeof value.name === "string" && value.name.length <= 40) && (value.colour === void 0 || typeof value.colour === "string" && /^#[0-9a-f]{6}$/i.test(value.colour));
 }
+var BUILTIN_DICE_SETS;
+var init_diceSets = __esm({
+  "src/core/formula/diceSets.ts"() {
+    "use strict";
+    BUILTIN_DICE_SETS = Object.freeze([
+      { id: "builtin:d20", name: "d20", builtIn: true, source: "default-d20", dice: [{ count: 1, sides: 20 }], crit: "natural", advantage: { kind: "keep" }, disadvantage: { kind: "keep" } },
+      { id: "builtin:d20-roll-under", name: "d20 roll-under", builtIn: true, source: "template", dice: [{ count: 1, sides: 20 }], crit: "roll-under", advantage: { kind: "keep" }, disadvantage: { kind: "keep" } },
+      { id: "builtin:d100-roll-under", name: "d100 roll-under", builtIn: true, source: "template", dice: [{ count: 1, sides: 100 }], crit: "roll-under", advantage: { kind: "keep" }, disadvantage: { kind: "keep" } },
+      { id: "builtin:d10-exploding", name: "d10 exploding", builtIn: true, source: "template", dice: [{ count: 1, sides: 10 }], crit: "natural", explode: { dice: "default", repeats: false, highFaces: 1, lowFaces: 1 } },
+      { id: "builtin:power-roll", name: "Power roll", builtIn: true, source: "template", dice: [{ count: 2, sides: 10 }], crit: "high-total", advantage: { kind: "number", value: 2 }, disadvantage: { kind: "number", value: 2 } }
+    ]);
+  }
+});
 
 // src/core/formula/roller.ts
-var secureRandom = (maximum) => (0, import_node_crypto2.randomInt)(0, maximum);
 function meets(value, condition) {
   switch (condition.operator) {
     case "=":
@@ -1276,10 +1479,18 @@ function rollForgeFormulaWithDiceSet(source, rawSet, random = secureRandom) {
     ...side ? { advantage: side } : {}
   });
 }
+var secureRandom;
+var init_roller = __esm({
+  "src/core/formula/roller.ts"() {
+    "use strict";
+    init_portableCrypto();
+    init_diceSets();
+    init_parser();
+    secureRandom = (maximum) => secureRandomInt(maximum);
+  }
+});
 
 // src/rest/remoteProfile.ts
-var MAX_PROFILE_BYTES = 8 * 1024;
-var MAX_PROFILE_FIELDS = 120;
 function isRecord4(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -1497,16 +1708,17 @@ function isPersistedRemoteRestProfile(value) {
   if (value.version === 2) return isRemoteRestProfile(value);
   return value.version === 1;
 }
+var MAX_PROFILE_BYTES, MAX_PROFILE_FIELDS;
+var init_remoteProfile = __esm({
+  "src/rest/remoteProfile.ts"() {
+    "use strict";
+    init_model();
+    MAX_PROFILE_BYTES = 8 * 1024;
+    MAX_PROFILE_FIELDS = 120;
+  }
+});
 
 // src/rest/formula.ts
-var FORGE_REST_FORMULA_LIMITS = Object.freeze({
-  sourceCharacters: 100,
-  diceCount: 999,
-  constantMagnitude: 9999
-});
-var AT_REFERENCE = /^@([A-Za-z_](?:[\w-]*\w)?(?:\.\w(?:[\w-]*\w)?)*)/;
-var DICE_AFTER = /^[ \t]*[dD](?:\d|%|[fF](?![A-Za-z]))/;
-var SPACES = /^[ \t]*/;
 function wholeNumber(value) {
   if (typeof value === "number") return Number.isSafeInteger(value) ? value : null;
   if (typeof value !== "string" || !/^\s*[+-]?\d{1,15}\s*$/.test(value)) return null;
@@ -1685,9 +1897,24 @@ function combineForgeRestSpendFormula(unit, units) {
   const checked = fillForgeRestFormula(candidate, () => void 0);
   return checked;
 }
+var FORGE_REST_FORMULA_LIMITS, AT_REFERENCE, DICE_AFTER, SPACES;
+var init_formula = __esm({
+  "src/rest/formula.ts"() {
+    "use strict";
+    init_parser();
+    init_roller();
+    FORGE_REST_FORMULA_LIMITS = Object.freeze({
+      sourceCharacters: 100,
+      diceCount: 999,
+      constantMagnitude: 9999
+    });
+    AT_REFERENCE = /^@([A-Za-z_](?:[\w-]*\w)?(?:\.\w(?:[\w-]*\w)?)*)/;
+    DICE_AFTER = /^[ \t]*[dD](?:\d|%|[fF](?![A-Za-z]))/;
+    SPACES = /^[ \t]*/;
+  }
+});
 
 // src/rest/engine.ts
-var FORGE_RESOURCE_VALUES_KEY = "__forgeResourceValues";
 function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -2355,16 +2582,17 @@ function calculateForgeRest(input) {
 function restCalculationHasBlockingSkips(result) {
   return result.skipped.some((item) => item.reason !== "for-other-character");
 }
+var FORGE_RESOURCE_VALUES_KEY;
+var init_engine = __esm({
+  "src/rest/engine.ts"() {
+    "use strict";
+    init_formula();
+    init_model();
+    FORGE_RESOURCE_VALUES_KEY = "__forgeResourceValues";
+  }
+});
 
 // src/rest/transaction.ts
-var RestTransactionError = class extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-    this.name = "RestTransactionError";
-  }
-};
 function clone(value) {
   return structuredClone(value);
 }
@@ -2374,200 +2602,5960 @@ function canonicalSpends(spends) {
 function validRequestText(value, maximum = 128) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
-var RestTransactionCoordinator = class {
-  characterTails = /* @__PURE__ */ new Map();
-  repository;
-  options;
-  constructor(repository, options = {}) {
-    this.repository = repository;
-    this.options = options;
-  }
-  async execute(request) {
-    if (!validRequestText(request.actorId, 128) || !validRequestText(request.characterId, 256) || !validRequestText(request.buttonId, 128) || !validRequestText(request.idempotencyKey, 128)) {
-      throw new RestTransactionError("invalid-request", "The Rest request is missing a valid identifier.");
-    }
-    const suppliedSpends = request.spends ?? {};
-    if (!suppliedSpends || typeof suppliedSpends !== "object" || Array.isArray(suppliedSpends) || Object.entries(suppliedSpends).some(([key, value]) => !validRequestText(key, 96) || !Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 1e6)) {
-      throw new RestTransactionError("invalid-request", "Spend selections must contain valid rule references and non-negative whole amounts.");
-    }
-    const spends = canonicalSpends(suppliedSpends);
-    if (this.options.authorize && !await this.options.authorize(request.actorId, request.characterId)) {
-      throw new RestTransactionError("not-authorized", "The actor is not allowed to rest this character.");
-    }
-    const existing = await this.repository.findRestReceipt(request.idempotencyKey);
-    if (existing) {
-      if (!this.receiptMatchesRequest(existing, request)) {
-        throw new RestTransactionError("invalid-request", "This idempotency key was already used for a different Rest request.");
+var RestTransactionError, RestTransactionCoordinator, RestStateConflictError, InMemoryRestStateRepository;
+var init_transaction = __esm({
+  "src/rest/transaction.ts"() {
+    "use strict";
+    init_engine();
+    init_model();
+    RestTransactionError = class extends Error {
+      code;
+      constructor(code, message) {
+        super(message);
+        this.code = code;
+        this.name = "RestTransactionError";
       }
-      return { receipt: existing, calculation: this.calculationFromEvent(existing.event), replayed: true };
-    }
-    return this.withCharacterLock(request.characterId, async () => {
-      const repeated = await this.repository.findRestReceipt(request.idempotencyKey);
-      if (repeated) {
-        if (!this.receiptMatchesRequest(repeated, request)) {
-          throw new RestTransactionError("invalid-request", "This idempotency key was already used for a different Rest request.");
+    };
+    RestTransactionCoordinator = class {
+      characterTails = /* @__PURE__ */ new Map();
+      repository;
+      options;
+      constructor(repository, options = {}) {
+        this.repository = repository;
+        this.options = options;
+      }
+      async execute(request) {
+        if (!validRequestText(request.actorId, 128) || !validRequestText(request.characterId, 256) || !validRequestText(request.buttonId, 128) || !validRequestText(request.idempotencyKey, 128)) {
+          throw new RestTransactionError("invalid-request", "The Rest request is missing a valid identifier.");
         }
-        return { receipt: repeated, calculation: this.calculationFromEvent(repeated.event), replayed: true };
-      }
-      if (this.options.authorize && !await this.options.authorize(request.actorId, request.characterId)) {
-        throw new RestTransactionError("not-authorized", "The actor is not allowed to rest this character.");
-      }
-      const snapshot = await this.repository.readCharacter(request.characterId);
-      if (!snapshot) throw new RestTransactionError("character-not-found", "The selected character does not exist on the host.");
-      const parsed = readRestButtons(snapshot.template.recovery);
-      if (parsed.issues.length > 0) {
-        throw new RestTransactionError("invalid-rest-definition", "The character Template contains invalid Rest definitions.");
-      }
-      const button2 = parsed.buttons.find((candidate) => candidate.id === request.buttonId);
-      if (!button2) throw new RestTransactionError("rest-button-not-found", "The selected Rest button no longer exists.");
-      let calculation;
-      try {
-        calculation = calculateForgeRest({
-          template: snapshot.template,
-          data: snapshot.data,
-          button: button2,
-          picks: request.picks ?? [],
-          spends,
-          roll: this.options.roll,
-          resolveNumericField: this.options.resolveNumericField
+        const suppliedSpends = request.spends ?? {};
+        if (!suppliedSpends || typeof suppliedSpends !== "object" || Array.isArray(suppliedSpends) || Object.entries(suppliedSpends).some(([key, value]) => !validRequestText(key, 96) || !Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 1e6)) {
+          throw new RestTransactionError("invalid-request", "Spend selections must contain valid rule references and non-negative whole amounts.");
+        }
+        const spends = canonicalSpends(suppliedSpends);
+        if (this.options.authorize && !await this.options.authorize(request.actorId, request.characterId)) {
+          throw new RestTransactionError("not-authorized", "The actor is not allowed to rest this character.");
+        }
+        const existing = await this.repository.findRestReceipt(request.idempotencyKey);
+        if (existing) {
+          if (!this.receiptMatchesRequest(existing, request)) {
+            throw new RestTransactionError("invalid-request", "This idempotency key was already used for a different Rest request.");
+          }
+          return { receipt: existing, calculation: this.calculationFromEvent(existing.event), replayed: true };
+        }
+        return this.withCharacterLock(request.characterId, async () => {
+          const repeated = await this.repository.findRestReceipt(request.idempotencyKey);
+          if (repeated) {
+            if (!this.receiptMatchesRequest(repeated, request)) {
+              throw new RestTransactionError("invalid-request", "This idempotency key was already used for a different Rest request.");
+            }
+            return { receipt: repeated, calculation: this.calculationFromEvent(repeated.event), replayed: true };
+          }
+          if (this.options.authorize && !await this.options.authorize(request.actorId, request.characterId)) {
+            throw new RestTransactionError("not-authorized", "The actor is not allowed to rest this character.");
+          }
+          const snapshot = await this.repository.readCharacter(request.characterId);
+          if (!snapshot) throw new RestTransactionError("character-not-found", "The selected character does not exist on the host.");
+          const parsed = readRestButtons(snapshot.template.recovery);
+          if (parsed.issues.length > 0) {
+            throw new RestTransactionError("invalid-rest-definition", "The character Template contains invalid Rest definitions.");
+          }
+          const button2 = parsed.buttons.find((candidate) => candidate.id === request.buttonId);
+          if (!button2) throw new RestTransactionError("rest-button-not-found", "The selected Rest button no longer exists.");
+          let calculation;
+          try {
+            calculation = calculateForgeRest({
+              template: snapshot.template,
+              data: snapshot.data,
+              button: button2,
+              picks: request.picks ?? [],
+              spends,
+              roll: this.options.roll,
+              resolveNumericField: this.options.resolveNumericField
+            });
+          } catch (error) {
+            throw new RestTransactionError(
+              "calculation-failed",
+              error instanceof Error ? error.message : "The Rest calculation failed."
+            );
+          }
+          if (restCalculationHasBlockingSkips(calculation)) {
+            const reasons = [...new Set(calculation.skipped.filter((skip) => skip.reason !== "for-other-character").map((skip) => `${skip.field || skip.ref}: ${skip.reason}${skip.reference ? ` (${skip.reference})` : ""}`))];
+            const unsupported = calculation.skipped.some((skip) => skip.reason === "unsupported-operation");
+            throw new RestTransactionError(
+              unsupported ? "rule-not-supported" : "calculation-failed",
+              `No changes were committed. ${reasons.join("; ")}`
+            );
+          }
+          const now = (this.options.now ?? (() => /* @__PURE__ */ new Date()))();
+          const createdAt = now.toISOString();
+          const event = {
+            id: request.idempotencyKey,
+            type: "rest.completed",
+            characterId: request.characterId,
+            actorId: request.actorId,
+            buttonId: button2.id,
+            buttonName: button2.name,
+            picks: clone([...request.picks ?? []]),
+            spends: clone({ ...spends }),
+            counterChanges: clone(calculation.counterChanges),
+            resourceChanges: clone(calculation.resourceChanges),
+            formulaRolls: clone(calculation.formulaRolls),
+            skipped: clone(calculation.skipped),
+            createdAt
+          };
+          let receipt;
+          try {
+            receipt = await this.repository.commitRest({
+              idempotencyKey: request.idempotencyKey,
+              characterId: request.characterId,
+              expectedRevision: snapshot.revision,
+              nextData: calculation.data,
+              event
+            });
+          } catch (error) {
+            if (error instanceof RestStateConflictError) {
+              throw new RestTransactionError("state-conflict", "The character changed during Rest. Reopen the Rest chooser and try again.");
+            }
+            throw error;
+          }
+          return {
+            receipt,
+            calculation: {
+              counterChanges: calculation.counterChanges,
+              resourceChanges: calculation.resourceChanges,
+              formulaRolls: calculation.formulaRolls,
+              skipped: calculation.skipped
+            },
+            replayed: false
+          };
         });
-      } catch (error) {
-        throw new RestTransactionError(
-          "calculation-failed",
-          error instanceof Error ? error.message : "The Rest calculation failed."
-        );
       }
-      if (restCalculationHasBlockingSkips(calculation)) {
-        const reasons = [...new Set(calculation.skipped.filter((skip) => skip.reason !== "for-other-character").map((skip) => `${skip.field || skip.ref}: ${skip.reason}${skip.reference ? ` (${skip.reference})` : ""}`))];
-        const unsupported = calculation.skipped.some((skip) => skip.reason === "unsupported-operation");
-        throw new RestTransactionError(
-          unsupported ? "rule-not-supported" : "calculation-failed",
-          `No changes were committed. ${reasons.join("; ")}`
-        );
+      receiptMatchesRequest(receipt, request) {
+        const picks = [...request.picks ?? []];
+        return receipt.characterId === request.characterId && receipt.event.actorId === request.actorId && receipt.event.buttonId === request.buttonId && JSON.stringify(receipt.event.picks) === JSON.stringify(picks) && JSON.stringify(canonicalSpends(receipt.event.spends)) === JSON.stringify(canonicalSpends(request.spends));
       }
-      const now = (this.options.now ?? (() => /* @__PURE__ */ new Date()))();
-      const createdAt = now.toISOString();
-      const event = {
-        id: request.idempotencyKey,
-        type: "rest.completed",
-        characterId: request.characterId,
-        actorId: request.actorId,
-        buttonId: button2.id,
-        buttonName: button2.name,
-        picks: clone([...request.picks ?? []]),
-        spends: clone({ ...spends }),
-        counterChanges: clone(calculation.counterChanges),
-        resourceChanges: clone(calculation.resourceChanges),
-        formulaRolls: clone(calculation.formulaRolls),
-        skipped: clone(calculation.skipped),
-        createdAt
-      };
-      let receipt;
-      try {
-        receipt = await this.repository.commitRest({
+      calculationFromEvent(event) {
+        return {
+          counterChanges: clone(event.counterChanges),
+          resourceChanges: clone(event.resourceChanges),
+          formulaRolls: clone(event.formulaRolls),
+          skipped: clone(event.skipped)
+        };
+      }
+      async withCharacterLock(characterId, action) {
+        const previous = this.characterTails.get(characterId) ?? Promise.resolve();
+        let release;
+        const gate = new Promise((resolve) => {
+          release = resolve;
+        });
+        const tail = previous.then(() => gate);
+        this.characterTails.set(characterId, tail);
+        await previous;
+        try {
+          return await action();
+        } finally {
+          release();
+          if (this.characterTails.get(characterId) === tail) this.characterTails.delete(characterId);
+        }
+      }
+    };
+    RestStateConflictError = class extends Error {
+      constructor() {
+        super("Rest character revision conflict.");
+        this.name = "RestStateConflictError";
+      }
+    };
+    InMemoryRestStateRepository = class {
+      characters = /* @__PURE__ */ new Map();
+      receipts = /* @__PURE__ */ new Map();
+      revisionCounter = 0;
+      seed(snapshot) {
+        this.characters.set(snapshot.characterId, clone(snapshot));
+      }
+      async readCharacter(characterId) {
+        const snapshot = this.characters.get(characterId);
+        return snapshot ? clone(snapshot) : null;
+      }
+      async findRestReceipt(idempotencyKey) {
+        const receipt = this.receipts.get(idempotencyKey);
+        return receipt ? clone(receipt) : null;
+      }
+      async commitRest(request) {
+        const existing = this.receipts.get(request.idempotencyKey);
+        if (existing) {
+          const sameIntent = existing.characterId === request.characterId && existing.event.actorId === request.event.actorId && existing.event.buttonId === request.event.buttonId && JSON.stringify(existing.event.picks) === JSON.stringify(request.event.picks) && JSON.stringify(canonicalSpends(existing.event.spends)) === JSON.stringify(canonicalSpends(request.event.spends));
+          if (!sameIntent) throw new Error("Idempotency key belongs to another Rest request.");
+          return clone(existing);
+        }
+        const current = this.characters.get(request.characterId);
+        if (!current) throw new Error("Character not found during Rest commit.");
+        if (current.revision !== request.expectedRevision) throw new RestStateConflictError();
+        const revision = `rest-${++this.revisionCounter}`;
+        const receipt = {
           idempotencyKey: request.idempotencyKey,
           characterId: request.characterId,
-          expectedRevision: snapshot.revision,
-          nextData: calculation.data,
-          event
+          revision,
+          event: clone(request.event),
+          committedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        this.characters.set(request.characterId, {
+          ...current,
+          revision,
+          data: clone(request.nextData)
         });
-      } catch (error) {
-        if (error instanceof RestStateConflictError) {
-          throw new RestTransactionError("state-conflict", "The character changed during Rest. Reopen the Rest chooser and try again.");
-        }
-        throw error;
+        this.receipts.set(request.idempotencyKey, receipt);
+        return clone(receipt);
       }
-      return {
-        receipt,
-        calculation: {
-          counterChanges: calculation.counterChanges,
-          resourceChanges: calculation.resourceChanges,
-          formulaRolls: calculation.formulaRolls,
-          skipped: calculation.skipped
-        },
-        replayed: false
-      };
+    };
+  }
+});
+
+// src/security/opaqueCharacterId.ts
+function isOpaqueCharacterId(value) {
+  return typeof value === "string" && UUID_V4.test(value);
+}
+var UUID_V4;
+var init_opaqueCharacterId = __esm({
+  "src/security/opaqueCharacterId.ts"() {
+    "use strict";
+    UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  }
+});
+
+// src/security/characterVerificationChallenge.ts
+function isRecord6(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (isRecord6(value)) {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+function profileCore(value) {
+  return {
+    version: 3,
+    characterId: value.characterId,
+    characterName: value.characterName,
+    sourceRevision: value.sourceRevision,
+    templateId: value.templateId,
+    templateFingerprint: value.templateFingerprint,
+    referenceValues: Object.fromEntries(Object.entries(value.referenceValues).sort(([a], [b]) => a.localeCompare(b)))
+  };
+}
+function challengeCore(challenge) {
+  return { challengeId: challenge.challengeId, nonce: challenge.nonce, issuedAt: challenge.issuedAt };
+}
+function computeCharacterVerificationDigest(profile, challenge) {
+  const payload = stableJson({ challenge: challengeCore(challenge), profile: profileCore(profile) });
+  return sha256Hex(payload);
+}
+function createCharacterVerificationSourceProof(profile, challenge, now = Date.now()) {
+  if (!isRecord6(challenge) || typeof challenge.challengeId !== "string" || !/^[0-9a-f-]{36}$/i.test(challenge.challengeId) || typeof challenge.nonce !== "string" || !/^[a-f0-9]{64}$/.test(challenge.nonce) || !Number.isFinite(challenge.issuedAt) || !Number.isFinite(challenge.expiresAt) || challenge.expiresAt <= now || challenge.issuedAt > now + 3e4) {
+    throw new Error("The GM character-verification challenge is missing or expired. Request a new challenge.");
+  }
+  return {
+    challengeId: challenge.challengeId,
+    nonce: challenge.nonce,
+    issuedAt: challenge.issuedAt,
+    digest: computeCharacterVerificationDigest(profile, challenge)
+  };
+}
+var CHALLENGE_TTL_MS, MAX_PENDING_CHALLENGES, CharacterVerificationChallengeRegistry;
+var init_characterVerificationChallenge = __esm({
+  "src/security/characterVerificationChallenge.ts"() {
+    "use strict";
+    init_portableCrypto();
+    CHALLENGE_TTL_MS = 5 * 60 * 1e3;
+    MAX_PENDING_CHALLENGES = 256;
+    CharacterVerificationChallengeRegistry = class {
+      pending = /* @__PURE__ */ new Map();
+      issue(ownerPlayerId, now = Date.now()) {
+        if (typeof ownerPlayerId !== "string" || ownerPlayerId.trim().length < 1 || ownerPlayerId.length > 128) {
+          throw new Error("A valid connected player is required for a character-verification challenge.");
+        }
+        if (!Number.isFinite(now)) throw new Error("The challenge clock is invalid.");
+        this.prune(now);
+        if (!this.pending.has(ownerPlayerId) && this.pending.size >= MAX_PENDING_CHALLENGES) {
+          throw new Error("The host has too many pending verification challenges. Try again shortly.");
+        }
+        const challenge = {
+          ownerPlayerId,
+          challengeId: secureRandomUUID(),
+          nonce: toHex(secureRandomBytes(32)),
+          issuedAt: now,
+          expiresAt: now + CHALLENGE_TTL_MS
+        };
+        this.pending.set(ownerPlayerId, challenge);
+        return {
+          challengeId: challenge.challengeId,
+          nonce: challenge.nonce,
+          issuedAt: challenge.issuedAt,
+          expiresAt: challenge.expiresAt
+        };
+      }
+      verifyAndConsume(ownerPlayerId, profile, proof, now = Date.now()) {
+        const pending = this.pending.get(ownerPlayerId);
+        if (!pending) throw new Error("Request a fresh character-verification challenge from the GM before submitting this profile.");
+        if (now > pending.expiresAt || now < pending.issuedAt - 3e4) {
+          this.pending.delete(ownerPlayerId);
+          throw new Error("The character-verification challenge expired. Request a new challenge.");
+        }
+        if (!isRecord6(proof) || proof.challengeId !== pending.challengeId || proof.nonce !== pending.nonce || proof.issuedAt !== pending.issuedAt || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) {
+          throw new Error("The character snapshot does not match the latest challenge issued to this player. Request a new challenge.");
+        }
+        const expected = computeCharacterVerificationDigest(profile, pending);
+        const expectedBuffer = Uint8Array.from(expected.match(/.{2}/g) ?? [], (part) => Number.parseInt(part, 16));
+        const suppliedBuffer = Uint8Array.from(proof.digest.match(/.{2}/g) ?? [], (part) => Number.parseInt(part, 16));
+        if (!constantTimeEqual(expectedBuffer, suppliedBuffer)) {
+          throw new Error("The character snapshot digest is invalid. Re-read the character in Statblock Forge and submit again.");
+        }
+        this.pending.delete(ownerPlayerId);
+        return { challengeId: pending.challengeId, digest: expected, issuedAt: pending.issuedAt, verifiedAt: now };
+      }
+      clearPlayer(ownerPlayerId) {
+        this.pending.delete(ownerPlayerId);
+      }
+      clear() {
+        this.pending.clear();
+      }
+      prune(now) {
+        for (const [playerId, challenge] of this.pending) {
+          if (challenge.expiresAt < now) this.pending.delete(playerId);
+        }
+      }
+    };
+  }
+});
+
+// src/roll-log/model.ts
+function getRollLogPrimaryText(entry) {
+  const label = entry.label.trim();
+  return label ? { kind: "label", text: label } : { kind: "formula", text: entry.formula };
+}
+function isRollVisibility(value) {
+  return value === "public" || value === "private" || value === "gm-only";
+}
+function isSharedRollLogEntry(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entry = value;
+  if (typeof entry.eventId !== "string" || typeof entry.requestId !== "string" || typeof entry.playerId !== "string" || typeof entry.playerName !== "string" || typeof entry.characterId !== "string" || typeof entry.characterName !== "string" || typeof entry.label !== "string" || typeof entry.formula !== "string" || typeof entry.createdAt !== "number" || !Number.isFinite(entry.createdAt) || !isRollVisibility(entry.visibility)) return false;
+  if (!entry.result || typeof entry.result !== "object" || Array.isArray(entry.result)) return false;
+  const result = entry.result;
+  return typeof result.formula === "string" && typeof result.total === "number" && Number.isFinite(result.total) && Array.isArray(result.rolls);
+}
+var MAX_ENTRIES, RollLogStore;
+var init_model2 = __esm({
+  "src/roll-log/model.ts"() {
+    "use strict";
+    MAX_ENTRIES = 500;
+    RollLogStore = class {
+      entries = [];
+      eventIds = /* @__PURE__ */ new Set();
+      add(entry) {
+        if (this.eventIds.has(entry.eventId)) return false;
+        this.entries.push(structuredClone(entry));
+        this.eventIds.add(entry.eventId);
+        while (this.entries.length > MAX_ENTRIES) {
+          const removed = this.entries.shift();
+          if (removed) this.eventIds.delete(removed.eventId);
+        }
+        return true;
+      }
+      list() {
+        return this.entries.map((entry) => structuredClone(entry));
+      }
+      remove(eventId) {
+        const index = this.entries.findIndex((entry) => entry.eventId === eventId);
+        if (index < 0) return false;
+        this.entries.splice(index, 1);
+        this.eventIds.delete(eventId);
+        return true;
+      }
+      restore(entries) {
+        if (entries.length > MAX_ENTRIES || entries.some((entry) => !isSharedRollLogEntry(entry))) {
+          throw new Error("Persisted Roll Log data is invalid or exceeds the entry limit.");
+        }
+        this.clear();
+        for (const entry of entries) this.add(entry);
+      }
+      clear() {
+        this.entries.length = 0;
+        this.eventIds.clear();
+      }
+    };
+  }
+});
+
+// src/core/formula/dicePool.ts
+function isRecord7(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function dieToken(type) {
+  if (type === "F") return "dF";
+  if (type === "%") return "d%";
+  return `d${type}`;
+}
+function isManualDieType(value) {
+  return value === "F" || value === "%" || typeof value === "number" && Number.isSafeInteger(value) && value >= 2 && value <= 999;
+}
+function getManualDicePoolTypes(pool) {
+  const numeric = Object.keys(pool).filter((key) => /^\d+$/.test(key)).map(Number).filter((faces) => (pool[faces] ?? 0) > 0).sort((a, b) => a - b);
+  const result = [...numeric];
+  if ((pool["%"] ?? 0) > 0) result.push("%");
+  if ((pool.F ?? 0) > 0) result.push("F");
+  return result;
+}
+function normalizeManualDicePool(value) {
+  if (!isRecord7(value)) throw new Error("Choose dice for the pool.");
+  const normalized = {};
+  let total = 0;
+  for (const [key, rawCount] of Object.entries(value)) {
+    const type = key === "F" || key === "%" ? key : /^\d+$/.test(key) ? Number(key) : null;
+    if (type === null || !isManualDieType(type)) throw new Error(`Unsupported die type: ${key === "F" ? "dF" : key === "%" ? "d%" : `d${key}`}.`);
+    if (!Number.isSafeInteger(rawCount) || Number(rawCount) < 0 || Number(rawCount) > MAX_MANUAL_POOL_DICE) {
+      throw new Error("Each die count must be a whole number from 0 to 20.");
+    }
+    if (Number(rawCount) > 0) normalized[type] = Number(rawCount);
+    total += Number(rawCount);
+  }
+  if (total < 1) throw new Error("Add at least one die to the pool.");
+  if (total > MAX_MANUAL_POOL_DICE) throw new Error(`A dice pool can contain at most ${MAX_MANUAL_POOL_DICE} dice.`);
+  return normalized;
+}
+function numericFaces(type) {
+  if (type === "F") return null;
+  return type === "%" ? 100 : type;
+}
+function validateComparison(value) {
+  if (typeof value !== "string" || !COMPARISONS.has(value)) throw new Error("Choose a valid comparison operator.");
+}
+function validateThreshold(value, type, allowZero = false) {
+  const max = numericFaces(type);
+  if (max === null) throw new Error("Numeric thresholds are not available for Fate dice.");
+  if (!Number.isSafeInteger(value) || Number(value) < (allowZero ? 0 : 1) || Number(value) > max) {
+    throw new Error(`The threshold for ${dieToken(type)} must be ${allowZero ? "0" : "1"} to ${max}.`);
+  }
+  return Number(value);
+}
+function normalizeOptions(value, pool) {
+  if (value === void 0 || value === null) return {};
+  if (!isRecord7(value)) throw new Error("The dice-pool options are invalid.");
+  const allowed = /* @__PURE__ */ new Set(["advantage", "targetDie", "label", "keepDrop", "reroll", "explode", "tally", "arithmetic"]);
+  if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("The dice-pool options contain an unsupported property.");
+  const result = {};
+  if (value.advantage !== void 0) {
+    if (value.advantage !== "advantage" && value.advantage !== "disadvantage") throw new Error("Choose advantage or disadvantage.");
+    result.advantage = value.advantage;
+  }
+  const hasDieModifiers = ["label", "keepDrop", "reroll", "explode", "tally"].some((key) => value[key] !== void 0);
+  let targetDie;
+  if (hasDieModifiers) {
+    if (!isManualDieType(value.targetDie) || !(pool[value.targetDie] ?? 0)) throw new Error("Choose a die in the pool to receive the Forge modifiers.");
+    targetDie = value.targetDie;
+    result.targetDie = targetDie;
+  } else if (value.targetDie !== void 0) {
+    if (!isManualDieType(value.targetDie) || !(pool[value.targetDie] ?? 0)) throw new Error("The selected modifier die is not in the pool.");
+    result.targetDie = value.targetDie;
+    targetDie = value.targetDie;
+  }
+  if (value.label !== void 0) {
+    if (typeof value.label !== "string" || !/^[\p{L}\p{N} '\-]{1,24}$/u.test(value.label.trim())) {
+      throw new Error("A dice group label must contain 1 to 24 letters, numbers, spaces, apostrophes or hyphens.");
+    }
+    result.label = value.label.trim();
+  }
+  if (value.keepDrop !== void 0) {
+    if (!isRecord7(value.keepDrop) || value.keepDrop.mode !== "keep" && value.keepDrop.mode !== "drop" || value.keepDrop.end !== "highest" && value.keepDrop.end !== "lowest" || !Number.isSafeInteger(value.keepDrop.count) || Number(value.keepDrop.count) < 1 || Number(value.keepDrop.count) > MAX_MANUAL_POOL_DICE) {
+      throw new Error("Keep/Drop must specify a valid mode, direction and count from 1 to 20.");
+    }
+    if (Number(value.keepDrop.count) > (pool[targetDie] ?? 0)) throw new Error("Keep/Drop count cannot exceed the number of selected target dice.");
+    result.keepDrop = { mode: value.keepDrop.mode, end: value.keepDrop.end, count: Number(value.keepDrop.count) };
+  }
+  if (value.reroll !== void 0) {
+    if (!isRecord7(value.reroll) || value.reroll.mode !== "once" && value.reroll.mode !== "repeat") throw new Error("Choose a valid reroll mode.");
+    validateComparison(value.reroll.operator);
+    result.reroll = { mode: value.reroll.mode, operator: value.reroll.operator, value: validateThreshold(value.reroll.value, targetDie) };
+  }
+  if (value.explode !== void 0) {
+    if (!isRecord7(value.explode) || value.explode.mode !== "once" && value.explode.mode !== "repeat" || value.explode.operator !== ">" && value.explode.operator !== ">=") throw new Error("Choose a valid explosion mode and comparison.");
+    result.explode = { mode: value.explode.mode, operator: value.explode.operator, value: validateThreshold(value.explode.value, targetDie) };
+  }
+  if (value.tally !== void 0) {
+    if (!isRecord7(value.tally) || value.tally.mode !== "successes" && value.tally.mode !== "failures") throw new Error("Choose a valid success/failure tally mode.");
+    validateComparison(value.tally.operator);
+    result.tally = { mode: value.tally.mode, operator: value.tally.operator, value: validateThreshold(value.tally.value, targetDie, true) };
+  }
+  if (value.arithmetic !== void 0) {
+    if (!isRecord7(value.arithmetic) || value.arithmetic.operator !== "multiply" && value.arithmetic.operator !== "divide" || !Number.isSafeInteger(value.arithmetic.value) || Number(value.arithmetic.value) < 2 || Number(value.arithmetic.value) > 99) {
+      throw new Error("The total multiplier/divisor must be a whole number from 2 to 99.");
+    }
+    result.arithmetic = { operator: value.arithmetic.operator, value: Number(value.arithmetic.value) };
+  }
+  return result;
+}
+function buildManualDicePoolFormula(value, modifier = 0, rawOptions) {
+  const pool = normalizeManualDicePool(value);
+  if (!Number.isSafeInteger(modifier) || Number(modifier) < -MAX_MANUAL_POOL_MODIFIER || Number(modifier) > MAX_MANUAL_POOL_MODIFIER) {
+    throw new Error(`The modifier must be a whole number between -${MAX_MANUAL_POOL_MODIFIER} and ${MAX_MANUAL_POOL_MODIFIER}.`);
+  }
+  const options = normalizeOptions(rawOptions, pool);
+  const terms = getManualDicePoolTypes(pool).map((type) => {
+    let term = `${pool[type]}${dieToken(type)}`;
+    if (options.targetDie === type) {
+      if (options.label) term += `[${options.label}]`;
+      if (options.reroll) term += `r${options.reroll.mode === "once" ? "o" : "r"}${options.reroll.operator === "=" ? "" : options.reroll.operator}${options.reroll.value}`;
+      if (options.explode) term += `x${options.explode.mode === "once" ? "o" : ""}${options.explode.operator}${options.explode.value}`;
+      if (options.keepDrop) term += `${options.keepDrop.mode === "keep" ? "k" : "d"}${options.keepDrop.end === "highest" ? "h" : "l"}${options.keepDrop.count}`;
+      if (options.tally) term += `c${options.tally.mode === "successes" ? "s" : "f"}${options.tally.operator}${options.tally.value}`;
+    }
+    return term;
+  });
+  const bonus = Number(modifier);
+  if (bonus > 0) terms.push(String(bonus));
+  else if (bonus < 0) terms.push(String(bonus));
+  let formula = terms.join("+").replace(/\+\-/g, "-");
+  if (options.arithmetic) formula = `(${formula})${options.arithmetic.operator === "multiply" ? "*" : "/"}${options.arithmetic.value}`;
+  if (options.advantage) formula += ` ${options.advantage === "advantage" ? "adv" : "dis"}`;
+  if (formula.length > 500) throw new Error("The dice-pool options create an expression that is too long.");
+  return formula;
+}
+function normalizeManualDicePoolOptions(value, pool) {
+  return normalizeOptions(value, normalizeManualDicePool(pool));
+}
+var MANUAL_DIE_TYPES, MAX_MANUAL_POOL_DICE, MAX_MANUAL_POOL_MODIFIER, COMPARISONS;
+var init_dicePool = __esm({
+  "src/core/formula/dicePool.ts"() {
+    "use strict";
+    MANUAL_DIE_TYPES = [4, 6, 8, 10, 12, 20, 100, "%", "F"];
+    MAX_MANUAL_POOL_DICE = 20;
+    MAX_MANUAL_POOL_MODIFIER = 999;
+    COMPARISONS = /* @__PURE__ */ new Set(["=", "<", "<=", ">", ">="]);
+  }
+});
+
+// src/server/protocol/messages.ts
+var PROTOCOL_VERSION;
+var init_messages = __esm({
+  "src/server/protocol/messages.ts"() {
+    "use strict";
+    PROTOCOL_VERSION = 1;
+  }
+});
+
+// src/roll-log/restModel.ts
+function isRecord8(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isSharedRestLogEntry(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entry = value;
+  if (typeof entry.eventId !== "string" || typeof entry.requestId !== "string" || typeof entry.idempotencyKey !== "string" || typeof entry.playerId !== "string" || typeof entry.playerName !== "string" || typeof entry.characterId !== "string" || typeof entry.characterName !== "string" || typeof entry.buttonId !== "string" || typeof entry.buttonName !== "string" || typeof entry.createdAt !== "number" || !Number.isFinite(entry.createdAt)) return false;
+  if (!entry.receipt || typeof entry.receipt !== "object" || !entry.calculation || typeof entry.calculation !== "object") return false;
+  const receipt = entry.receipt;
+  const calculation = entry.calculation;
+  const forOthers = entry.forOthers;
+  const forOthersRecord = isRecord8(forOthers) ? forOthers : null;
+  const actionNames = forOthersRecord?.actionNames;
+  const targetReceipt = forOthersRecord?.targetReceipt;
+  const targetCalculation = forOthersRecord?.calculation;
+  const forOthersValid = forOthers === void 0 || forOthersRecord !== null && typeof forOthersRecord.targetPlayerId === "string" && typeof forOthersRecord.targetCharacterId === "string" && typeof forOthersRecord.targetCharacterName === "string" && Array.isArray(actionNames) && actionNames.every((name) => typeof name === "string") && isRecord8(targetReceipt) && isRecord8(targetCalculation) && targetReceipt.characterId === forOthersRecord.targetCharacterId && Array.isArray(targetCalculation.resourceChanges) && Array.isArray(targetCalculation.counterChanges) && Array.isArray(targetCalculation.formulaRolls) && Array.isArray(targetCalculation.skipped);
+  return forOthersValid && receipt.idempotencyKey === entry.idempotencyKey && receipt.characterId === entry.characterId && Array.isArray(calculation.resourceChanges) && Array.isArray(calculation.counterChanges) && Array.isArray(calculation.formulaRolls) && Array.isArray(calculation.skipped);
+}
+var MAX_ENTRIES2, RestLogStore;
+var init_restModel = __esm({
+  "src/roll-log/restModel.ts"() {
+    "use strict";
+    MAX_ENTRIES2 = 500;
+    RestLogStore = class {
+      entries = [];
+      eventIds = /* @__PURE__ */ new Set();
+      add(entry) {
+        if (this.eventIds.has(entry.eventId)) return false;
+        this.entries.push(structuredClone(entry));
+        this.eventIds.add(entry.eventId);
+        while (this.entries.length > MAX_ENTRIES2) {
+          const removed = this.entries.shift();
+          if (removed) this.eventIds.delete(removed.eventId);
+        }
+        return true;
+      }
+      list() {
+        return this.entries.map((entry) => structuredClone(entry));
+      }
+      restore(entries) {
+        if (entries.length > MAX_ENTRIES2 || entries.some((entry) => !isSharedRestLogEntry(entry))) {
+          throw new Error("Persisted Rest Log data is invalid or exceeds the entry limit.");
+        }
+        this.clear();
+        for (const entry of entries) this.add(entry);
+      }
+      clear() {
+        this.entries.length = 0;
+        this.eventIds.clear();
+      }
+    };
+  }
+});
+
+// src/core/formula/references.ts
+function resolveForgeReferences(source, resolve, declaredFieldKeys = [], wrapValues = false) {
+  const keys = [...new Set(declaredFieldKeys)].filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) && !BARE_RESERVED.has(key.toLowerCase())).sort((a, b) => b.length - a.length);
+  const used = [];
+  let result = "";
+  let cursor = 0;
+  const append = (path) => {
+    used.push(path);
+    const value = resolve(path);
+    if (value === null || value === void 0) return { ok: false, field: path, reason: "missing" };
+    const numeric = typeof value === "boolean" ? value ? 1 : 0 : value;
+    if (!Number.isSafeInteger(numeric)) return { ok: false, field: path, reason: "not-integer" };
+    result += wrapValues ? `(${numeric})` : String(numeric);
+    return null;
+  };
+  while (cursor < source.length) {
+    const character = source[cursor] ?? "";
+    if (character === "[") {
+      const close = source.indexOf("]", cursor);
+      const end = close < 0 ? source.length : close + 1;
+      result += source.slice(cursor, end);
+      cursor = end;
+      continue;
+    }
+    if (character === "{") {
+      const close = source.indexOf("}", cursor + 1);
+      if (close >= 0) {
+        const path = source.slice(cursor + 1, close);
+        if (BRACED_PATH.test(path)) {
+          const error = append(path);
+          if (error) return error;
+          cursor = close + 1;
+          continue;
+        }
+      }
+      result += character;
+      cursor += 1;
+      continue;
+    }
+    if (character === "@") {
+      const match = EXPLICIT_AT.exec(source.slice(cursor));
+      if (match?.[1]) {
+        let path = match[1];
+        let consumed = match[0].length;
+        if (resolve(path) === void 0) {
+          const split = path.match(/^(.+?)(d(?:\d|%|f).*)$/i);
+          if (split && resolve(split[1]) !== void 0) {
+            path = split[1];
+            consumed = 1 + path.length;
+          }
+        }
+        const error = append(path);
+        if (error) return error;
+        cursor += consumed;
+        continue;
+      }
+    }
+    const previous = cursor > 0 ? source[cursor - 1] ?? "" : "";
+    if (/[A-Za-z_]/.test(character) && (cursor === 0 || !/[A-Za-z0-9_.-]/.test(previous))) {
+      let matched = "";
+      for (const key of keys) {
+        if (!source.startsWith(key, cursor)) continue;
+        const after = source[cursor + key.length] ?? "";
+        if (/[A-Za-z0-9_-]/.test(after) || after === "(") continue;
+        matched = key;
+        break;
+      }
+      if (matched) {
+        let path = matched;
+        let end = cursor + matched.length;
+        while (source[end] === ".") {
+          const segment = /^[A-Za-z0-9_]+/.exec(source.slice(end + 1));
+          if (!segment) break;
+          path += `.${segment[0]}`;
+          end += segment[0].length + 1;
+        }
+        const error = append(path);
+        if (error) return error;
+        cursor = end;
+        continue;
+      }
+    }
+    result += character;
+    cursor += 1;
+  }
+  result = result.replace(/([0-9)])\s+(?=[dD](?:\d|%|[fF]))/g, "$1");
+  return { ok: true, formula: result, references: used };
+}
+var EXPLICIT_AT, BRACED_PATH, BARE_RESERVED;
+var init_references = __esm({
+  "src/core/formula/references.ts"() {
+    "use strict";
+    EXPLICIT_AT = /^@([A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_]+)*)/;
+    BRACED_PATH = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+    BARE_RESERVED = /* @__PURE__ */ new Set(["d", "kh", "kl", "dh", "dl", "k", "h", "l", "r", "ro", "rr", "x", "xo", "cs", "cf", "adv", "dis", "true", "false"]);
+  }
+});
+
+// src/server/verification/verifiedCharacterProfiles.ts
+function isRecord9(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function boundedText2(value, maximum) {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
+}
+function hasOnlyKeys(value, allowed) {
+  const keys = new Set(allowed);
+  return Object.keys(value).every((key) => keys.has(key));
+}
+function isReferenceValues(value, expectedKeys) {
+  if (!isRecord9(value) || Object.keys(value).length !== expectedKeys.length) return false;
+  const expected = new Set(expectedKeys);
+  return Object.entries(value).every(([key, item]) => expected.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
+}
+function isReferenceCandidateValues(value, allowedKeys) {
+  if (!isRecord9(value) || Object.keys(value).length > allowedKeys.length) return false;
+  const allowed = new Set(allowedKeys);
+  return Object.entries(value).every(([key, item]) => allowed.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
+}
+function candidateMapsMatch(left, right) {
+  const leftKeys = Object.keys(left).sort();
+  const rightKeys = Object.keys(right).sort();
+  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index] && left[key] === right[key]);
+}
+function validateTemplateDiceFields(contract) {
+  if (contract.diceFields.length > MAX_FIELDS) {
+    throw new Error("The matching GM Template exceeds the supported Dice Field limit.");
+  }
+  const fields = [];
+  const fieldKeys = new Set(contract.fieldKeys);
+  const seen = /* @__PURE__ */ new Set();
+  for (const field of contract.diceFields) {
+    if (!fieldKeys.has(field.fieldKey) || seen.has(field.fieldKey)) throw new Error("The GM Template contains duplicate or unknown Dice Field keys.");
+    seen.add(field.fieldKey);
+    const sampleValues = Object.fromEntries(field.references.map((reference) => [reference, 1]));
+    const declaredRoots = contract.fieldKeys;
+    const resolved = resolveForgeReferences(field.formula, (path) => sampleValues[path], declaredRoots, true);
+    const parsed = resolved.ok ? parseForgeDiceFormula(resolved.formula) : null;
+    if (!parsed?.ok) {
+      throw new Error(`The Dice Field formula in the GM Template is invalid: ${field.label}.`);
+    }
+    if (parsed.requestedAdvantage && !contract.diceSet[parsed.requestedAdvantage]) {
+      throw new Error(`The ${contract.diceSet.name} Dice Set does not define ${parsed.requestedAdvantage} for ${field.label}.`);
+    }
+    fields.push({ fieldKey: field.fieldKey, label: field.label, hostFormula: field.formula, references: [...field.references] });
+  }
+  return fields;
+}
+function isCharacterVerificationProposalInput(value) {
+  if (!isRecord9(value) || !hasOnlyKeys(value, ["version", "characterId", "characterName", "sourceRevision", "templateId", "templateFingerprint", "referenceValues", "sourceProof"]) || value.version !== 3 || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord9(value.referenceValues) || Object.keys(value.referenceValues).length > MAX_FIELDS * 4 || Object.entries(value.referenceValues).some(([key, item]) => !boundedText2(key, 120) || !Number.isSafeInteger(item) || Math.abs(Number(item)) > 1e9)) return false;
+  const proof = value.sourceProof;
+  if (!isRecord9(proof) || !hasOnlyKeys(proof, ["challengeId", "nonce", "issuedAt", "digest"]) || !boundedText2(proof.challengeId, 100) || typeof proof.nonce !== "string" || !/^[a-f0-9]{64}$/.test(proof.nonce) || typeof proof.issuedAt !== "number" || !Number.isFinite(proof.issuedAt) || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) return false;
+  return new TextEncoder().encode(JSON.stringify(value)).length <= MAX_PROFILE_BYTES2;
+}
+function isHostField(value) {
+  if (!isRecord9(value) || !hasOnlyKeys(value, ["fieldKey", "label", "hostFormula", "references"]) || !boundedText2(value.fieldKey, 100) || !boundedText2(value.label, 80) || typeof value.hostFormula !== "string" || value.hostFormula.length < 1 || value.hostFormula.length > 500 || !Array.isArray(value.references) || value.references.length > 80 || value.references.some((item) => !boundedText2(item, 120))) return false;
+  return true;
+}
+function isProposal(value) {
+  if (!isRecord9(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues", "sourceEvidence"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isCharacterVerificationProposalInput(value.profile) || !Array.isArray(value.hostFields) || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord9(value.candidateValues) || !isRecord9(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) return false;
+  const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
+  return new Set(value.hostFields.map((field) => field.fieldKey)).size === value.hostFields.length && isReferenceCandidateValues(value.candidateValues, references) && candidateMapsMatch(value.profile.referenceValues, value.candidateValues);
+}
+function isApproved(value) {
+  if (!isRecord9(value) || !hasOnlyKeys(value, ["profileId", "ownerPlayerId", "playerName", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fieldKeys", "fields", "authoritativeValues", "sourceEvidence", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText2(key, 100)) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || !value.fields.every(isHostField) || value.sourceEvidence !== void 0 && value.sourceEvidence !== null && (!isRecord9(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
+  const fields = value.fields;
+  const references = [...new Set(fields.flatMap((field) => field.references))].sort();
+  return new Set(fields.map((field) => field.fieldKey)).size === fields.length && new Set(value.fieldKeys).size === value.fieldKeys.length && isReferenceValues(value.authoritativeValues, references);
+}
+function resolveApprovedDiceFieldFormula(field, values, declaredFieldKeys = []) {
+  const resolved = resolveForgeReferences(field.hostFormula, (path) => values[path], declaredFieldKeys, true);
+  if (!resolved.ok) throw new Error(`The value for ${resolved.field} is missing or is not a safe integer.`);
+  const parsed = parseForgeDiceFormula(resolved.formula);
+  if (!parsed.ok) throw new Error("The matched Template Dice Field is invalid.");
+  return resolved.formula;
+}
+function toPublicApprovedCharacterProfile(profile) {
+  return {
+    profileId: profile.profileId,
+    characterId: profile.characterId,
+    characterName: profile.characterName,
+    sourceRevision: profile.sourceRevision,
+    templateId: profile.templateId,
+    templateName: profile.templateName,
+    templateFingerprint: profile.templateFingerprint,
+    fields: profile.fields.map(({ fieldKey, label }) => ({ fieldKey, label })),
+    verificationMode: profile.verificationMode,
+    approvedAt: profile.approvedAt
+  };
+}
+function isPublicApprovedCharacterProfile(value) {
+  if (!isRecord9(value) || !hasOnlyKeys(value, ["profileId", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fields", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || value.fields.some((field) => !isRecord9(field) || !hasOnlyKeys(field, ["fieldKey", "label"]) || !boundedText2(field.fieldKey, 100) || !boundedText2(field.label, 80)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
+  return new Set(value.fields.map((field) => field.fieldKey)).size === value.fields.length;
+}
+function isPersistedVerifiedCharacterProfiles(value) {
+  if (!isRecord9(value)) return false;
+  if (value.version === 1 || value.version === 2 || value.version === 3 || value.version === 4) {
+    return Array.isArray(value.proposals) && Array.isArray(value.approved);
+  }
+  if (value.version !== 5 && value.version !== 6 && value.version !== 7) return false;
+  if (!Array.isArray(value.trustedTemplates) || value.trustedTemplates.length > MAX_TRUSTED_TEMPLATES || !Array.isArray(value.proposals) || value.proposals.length > MAX_PROPOSALS || !Array.isArray(value.approved) || value.approved.length > MAX_APPROVED_PROFILES || !value.approved.every(isApproved)) return false;
+  if (value.version === 7) {
+    if (!value.trustedTemplates.every((item) => isForgeTemplateRollContract(item) && item.diceSetAvailable === true) || !value.proposals.every(isProposal)) return false;
+  } else {
+    if (!value.trustedTemplates.every((item) => isForgeTemplateRollContract(item) || migrateLegacyForgeTemplateRollContract(item) !== null)) return false;
+    if (value.version === 6 && !value.proposals.every(isProposal)) return false;
+    if (value.version === 5 && value.proposals.some((item) => !isLegacyV5Proposal(item))) return false;
+  }
+  const templateIds = value.trustedTemplates.map((item) => item.templateId);
+  return new Set(templateIds).size === templateIds.length;
+}
+function isLegacyV5Proposal(value) {
+  if (!isRecord9(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isRecord9(value.profile) || value.profile.version !== 2 || !isOpaqueCharacterId(value.profile.characterId) || !boundedText2(value.profile.characterName, 80) || !boundedText2(value.profile.sourceRevision, 128) || !boundedText2(value.profile.templateId, 128) || typeof value.profile.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.profile.templateFingerprint) || !isRecord9(value.profile.referenceValues) || !Array.isArray(value.hostFields) || value.hostFields.length < 1 || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord9(value.candidateValues)) return false;
+  const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
+  return isReferenceValues(value.candidateValues, references);
+}
+var MAX_FIELDS, MAX_PROFILE_BYTES2, MAX_PROPOSALS, MAX_APPROVED_PROFILES, MAX_TRUSTED_TEMPLATES, PROFILE_KEY, VerifiedCharacterProfileRegistry;
+var init_verifiedCharacterProfiles = __esm({
+  "src/server/verification/verifiedCharacterProfiles.ts"() {
+    "use strict";
+    init_portableCrypto();
+    init_parser();
+    init_references();
+    init_opaqueCharacterId();
+    init_characterVerificationChallenge();
+    init_templateContracts();
+    MAX_FIELDS = 64;
+    MAX_PROFILE_BYTES2 = 8 * 1024;
+    MAX_PROPOSALS = 64;
+    MAX_APPROVED_PROFILES = 128;
+    MAX_TRUSTED_TEMPLATES = 256;
+    PROFILE_KEY = (playerId, characterId) => `${playerId}\0${characterId}`;
+    VerifiedCharacterProfileRegistry = class {
+      proposals = /* @__PURE__ */ new Map();
+      approved = /* @__PURE__ */ new Map();
+      trustedTemplates = /* @__PURE__ */ new Map();
+      challenges = new CharacterVerificationChallengeRegistry();
+      issueChallenge(ownerPlayerId) {
+        return this.challenges.issue(ownerPlayerId);
+      }
+      syncTrustedTemplates(contracts) {
+        if (!Array.isArray(contracts) || contracts.length > MAX_TRUSTED_TEMPLATES || !contracts.every((item) => isForgeTemplateRollContract(item) && item.diceSetAvailable === true)) {
+          throw new Error("The GM Statblock Forge returned an invalid or oversized Template contract catalog.");
+        }
+        const next = /* @__PURE__ */ new Map();
+        for (const contract of contracts) {
+          if (next.has(contract.templateId)) throw new Error(`The GM Vault contains duplicate Template IDs: ${contract.templateId}.`);
+          validateTemplateDiceFields(contract);
+          next.set(contract.templateId, structuredClone(contract));
+        }
+        let added = 0;
+        let updated = 0;
+        let removed = 0;
+        const changedIds = /* @__PURE__ */ new Set();
+        for (const [id, contract] of next) {
+          const previous = this.trustedTemplates.get(id);
+          if (!previous) added += 1;
+          else {
+            const templateDefinitionChanged = previous.fingerprint !== contract.fingerprint;
+            const diceSetChanged = previous.diceSetFingerprint !== contract.diceSetFingerprint;
+            if (templateDefinitionChanged || diceSetChanged) updated += 1;
+            if (templateDefinitionChanged) changedIds.add(id);
+          }
+        }
+        for (const [id] of this.trustedTemplates) if (!next.has(id)) {
+          removed += 1;
+          changedIds.add(id);
+        }
+        let revokedProfiles = 0;
+        for (const [key, profile] of this.approved) {
+          const current = next.get(profile.templateId);
+          if (!current || current.fingerprint !== profile.templateFingerprint || changedIds.has(profile.templateId)) {
+            this.approved.delete(key);
+            revokedProfiles += 1;
+          }
+        }
+        for (const [id, proposal] of this.proposals) {
+          const current = next.get(proposal.profile.templateId);
+          if (!current || current.fingerprint !== proposal.profile.templateFingerprint || changedIds.has(proposal.profile.templateId)) {
+            this.proposals.delete(id);
+          }
+        }
+        this.trustedTemplates.clear();
+        for (const [id, contract] of next) this.trustedTemplates.set(id, contract);
+        return { added, updated, removed, revokedProfiles };
+      }
+      listTrustedTemplates() {
+        return [...this.trustedTemplates.values()].map((contract) => structuredClone(contract));
+      }
+      getTrustedTemplate(templateId) {
+        const contract = this.trustedTemplates.get(templateId);
+        return contract ? structuredClone(contract) : null;
+      }
+      propose(ownerPlayerId, playerName, profile) {
+        if (!boundedText2(ownerPlayerId, 128) || !boundedText2(playerName, 40) || !isCharacterVerificationProposalInput(profile)) {
+          throw new Error("The character verification request is invalid or contains unsupported reference values.");
+        }
+        const contract = this.trustedTemplates.get(profile.templateId);
+        if (!contract) {
+          const id = profile.templateId.slice(0, 72);
+          throw new Error(`Template ID "${id}" is not in the GM's active trusted session catalog. It may be installed but not selected. Refresh Session Templates, select this ID, and apply the catalog.`);
+        }
+        if (contract.fingerprint !== profile.templateFingerprint) {
+          throw new Error("The Template ID exists on the GM computer, but its execution fingerprint differs. The player and GM must use the same Template version.");
+        }
+        const hostFields = validateTemplateDiceFields(contract);
+        const references = [...new Set(hostFields.flatMap((field) => field.references))].sort();
+        if (!isReferenceCandidateValues(profile.referenceValues, references)) {
+          throw new Error("The submitted candidate values contain unsupported or unrelated references. Refresh the character profile and try again.");
+        }
+        if (profile.templateId !== contract.templateId) throw new Error("Template identity mismatch.");
+        const sourceEvidence = this.challenges.verifyAndConsume(ownerPlayerId, profile, profile.sourceProof);
+        const key = PROFILE_KEY(ownerPlayerId, profile.characterId);
+        const replacedProposalIds = [...this.proposals.values()].filter((proposal2) => PROFILE_KEY(proposal2.ownerPlayerId, proposal2.profile.characterId) === key).map((proposal2) => proposal2.proposalId);
+        if (replacedProposalIds.length === 0 && this.proposals.size >= MAX_PROPOSALS) {
+          throw new Error("The host has too many pending character profile proposals. Resolve existing proposals first.");
+        }
+        for (const id of replacedProposalIds) this.proposals.delete(id);
+        this.approved.delete(key);
+        const proposal = {
+          proposalId: secureRandomUUID(),
+          ownerPlayerId,
+          playerName,
+          submittedAt: Date.now(),
+          profile: structuredClone(profile),
+          hostFields,
+          candidateValues: structuredClone(profile.referenceValues),
+          sourceEvidence
+        };
+        this.proposals.set(proposal.proposalId, proposal);
+        return structuredClone(proposal);
+      }
+      approve(proposalId, authoritativeValues = {}) {
+        const proposal = this.proposals.get(proposalId);
+        if (!proposal) throw new Error("This character profile proposal is no longer pending.");
+        const contract = this.trustedTemplates.get(proposal.profile.templateId);
+        if (!contract || contract.fingerprint !== proposal.profile.templateFingerprint) {
+          throw new Error("The GM Template changed or is no longer installed. Refresh the Template catalog and ask the player to submit again.");
+        }
+        const references = [...new Set(proposal.hostFields.flatMap((field) => field.references))].sort();
+        if (!isReferenceValues(authoritativeValues, references)) {
+          throw new Error("Confirm exactly one safe integer value for every Field referenced by the matching GM Template.");
+        }
+        const key = PROFILE_KEY(proposal.ownerPlayerId, proposal.profile.characterId);
+        const approved = {
+          profileId: secureRandomUUID(),
+          ownerPlayerId: proposal.ownerPlayerId,
+          playerName: proposal.playerName,
+          characterId: proposal.profile.characterId,
+          characterName: proposal.profile.characterName,
+          sourceRevision: proposal.profile.sourceRevision,
+          templateId: contract.templateId,
+          templateName: contract.templateName,
+          templateFingerprint: contract.fingerprint,
+          fieldKeys: [...contract.fieldKeys],
+          fields: structuredClone(proposal.hostFields),
+          authoritativeValues: structuredClone(authoritativeValues),
+          sourceEvidence: structuredClone(proposal.sourceEvidence),
+          verificationMode: "template-match-gm-values",
+          approvedAt: Date.now()
+        };
+        if (!this.approved.has(key) && this.approved.size >= MAX_APPROVED_PROFILES) {
+          throw new Error("The host has reached the approved character profile limit.");
+        }
+        this.approved.set(key, approved);
+        this.proposals.delete(proposalId);
+        return structuredClone(approved);
+      }
+      reject(proposalId) {
+        return this.proposals.delete(proposalId);
+      }
+      revoke(ownerPlayerId, characterId) {
+        let removed = this.approved.delete(PROFILE_KEY(ownerPlayerId, characterId));
+        for (const [id, proposal] of this.proposals) {
+          if (proposal.ownerPlayerId === ownerPlayerId && proposal.profile.characterId === characterId) {
+            this.proposals.delete(id);
+            removed = true;
+          }
+        }
+        return removed;
+      }
+      removePlayer(ownerPlayerId) {
+        this.challenges.clearPlayer(ownerPlayerId);
+        for (const [id, proposal] of this.proposals) if (proposal.ownerPlayerId === ownerPlayerId) this.proposals.delete(id);
+        for (const [key, profile] of this.approved) if (profile.ownerPlayerId === ownerPlayerId) this.approved.delete(key);
+      }
+      getProposal(proposalId) {
+        const proposal = this.proposals.get(proposalId);
+        return proposal ? structuredClone(proposal) : null;
+      }
+      listProposals() {
+        return [...this.proposals.values()].map((item) => structuredClone(item));
+      }
+      listApproved(ownerPlayerId) {
+        return [...this.approved.values()].filter((profile) => ownerPlayerId === void 0 || profile.ownerPlayerId === ownerPlayerId).map((item) => structuredClone(item));
+      }
+      getApproved(ownerPlayerId, characterId) {
+        const profile = this.approved.get(PROFILE_KEY(ownerPlayerId, characterId));
+        return profile ? structuredClone(profile) : null;
+      }
+      exportState() {
+        return { version: 7, trustedTemplates: this.listTrustedTemplates(), proposals: this.listProposals(), approved: this.listApproved() };
+      }
+      restoreState(value) {
+        if (!isPersistedVerifiedCharacterProfiles(value)) throw new Error("Persisted verified character profiles are invalid.");
+        this.proposals.clear();
+        this.approved.clear();
+        this.trustedTemplates.clear();
+        this.challenges.clear();
+        if (value.version !== 5 && value.version !== 6 && value.version !== 7) {
+          return;
+        }
+        const oldToNewFingerprints = /* @__PURE__ */ new Map();
+        for (const stored of value.trustedTemplates) {
+          const contract = isForgeTemplateRollContract(stored) ? stored : migrateLegacyForgeTemplateRollContract(stored);
+          if (!contract || contract.diceSetAvailable !== true) {
+            throw new Error("Persisted trusted Template catalog contains an invalid or unresolved Dice Set contract. Refresh the GM Template catalog.");
+          }
+          if (this.trustedTemplates.has(contract.templateId)) throw new Error("Persisted trusted Template IDs are duplicated.");
+          const oldFingerprint = isForgeTemplateRollContract(stored) ? contract.fingerprint : stored.fingerprint;
+          this.trustedTemplates.set(contract.templateId, structuredClone(contract));
+          oldToNewFingerprints.set(contract.templateId, { oldFingerprint, newFingerprint: contract.fingerprint });
+        }
+        const migrateFingerprint = (templateId, fingerprint) => {
+          const migration = oldToNewFingerprints.get(templateId);
+          if (!migration) return null;
+          if (fingerprint === migration.newFingerprint) return fingerprint;
+          return fingerprint === migration.oldFingerprint ? migration.newFingerprint : null;
+        };
+        if (value.version === 6 || value.version === 7) {
+          for (const proposal of value.proposals) {
+            if (this.proposals.has(proposal.proposalId)) throw new Error("Persisted Template-match proposals are duplicated.");
+            const nextFingerprint = migrateFingerprint(proposal.profile.templateId, proposal.profile.templateFingerprint);
+            if (!nextFingerprint) continue;
+            this.proposals.set(proposal.proposalId, {
+              ...structuredClone(proposal),
+              profile: { ...structuredClone(proposal.profile), templateFingerprint: nextFingerprint }
+            });
+          }
+        }
+        for (const legacyProfile of value.approved) {
+          const profile = value.version === 5 ? { ...legacyProfile, sourceEvidence: null } : legacyProfile;
+          const nextFingerprint = migrateFingerprint(profile.templateId, profile.templateFingerprint);
+          if (!nextFingerprint) continue;
+          const key = PROFILE_KEY(profile.ownerPlayerId, profile.characterId);
+          if (this.approved.has(key)) throw new Error("Persisted Template-match approvals are duplicated.");
+          this.approved.set(key, { ...structuredClone(profile), templateFingerprint: nextFingerprint });
+        }
+      }
+      clear() {
+        this.proposals.clear();
+        this.approved.clear();
+        this.trustedTemplates.clear();
+        this.challenges.clear();
+      }
+    };
+  }
+});
+
+// src/security/ephemeralTlsIdentity.ts
+var ephemeralTlsIdentity_exports = {};
+__export(ephemeralTlsIdentity_exports, {
+  createEphemeralTlsIdentity: () => createEphemeralTlsIdentity,
+  isCertificateFingerprint: () => isCertificateFingerprint,
+  normalizeCertificateFingerprint: () => normalizeCertificateFingerprint
+});
+function lengthBytes(length) {
+  if (length < 128) return Buffer.from([length]);
+  const bytes = [];
+  let remaining = length;
+  while (remaining > 0) {
+    bytes.unshift(remaining & 255);
+    remaining >>>= 8;
+  }
+  return Buffer.from([128 | bytes.length, ...bytes]);
+}
+function tlv(tag, content) {
+  return Buffer.concat([Buffer.from([tag]), lengthBytes(content.length), content]);
+}
+function sequence(...parts) {
+  return tlv(48, Buffer.concat(parts));
+}
+function set(...parts) {
+  return tlv(49, Buffer.concat(parts));
+}
+function octetString(value) {
+  return tlv(4, value);
+}
+function bitString(value, unusedBits = 0) {
+  return tlv(3, Buffer.concat([Buffer.from([unusedBits]), value]));
+}
+function utf8(value) {
+  return tlv(12, Buffer.from(value, "utf8"));
+}
+function boolean(value) {
+  return tlv(1, Buffer.from([value ? 255 : 0]));
+}
+function encodeBase128(value) {
+  const bytes = [value & 127];
+  let rest = Math.floor(value / 128);
+  while (rest > 0) {
+    bytes.unshift(rest & 127 | 128);
+    rest = Math.floor(rest / 128);
+  }
+  return Buffer.from(bytes);
+}
+function oid(value) {
+  const arcs = value.split(".").map(Number);
+  if (arcs.length < 2 || arcs.some((part) => !Number.isSafeInteger(part) || part < 0)) throw new Error("Invalid object identifier.");
+  const first = arcs[0];
+  const second = arcs[1];
+  if (first > 2 || first < 2 && second > 39) throw new Error("Invalid object identifier.");
+  const encoded = [encodeBase128(first * 40 + second), ...arcs.slice(2).map(encodeBase128)];
+  return tlv(6, Buffer.concat(encoded));
+}
+function integer(value) {
+  let content = value;
+  while (content.length > 1 && content[0] === 0 && (content[1] & 128) === 0) content = content.subarray(1);
+  if ((content[0] & 128) !== 0) content = Buffer.concat([Buffer.from([0]), content]);
+  return tlv(2, content);
+}
+function utcTime(date) {
+  const year = date.getUTCFullYear();
+  if (year < 1950 || year >= 2050) throw new Error("TLS certificate validity is outside the UTCTime range.");
+  const two = (value2) => String(value2).padStart(2, "0");
+  const value = `${two(year % 100)}${two(date.getUTCMonth() + 1)}${two(date.getUTCDate())}${two(date.getUTCHours())}${two(date.getUTCMinutes())}${two(date.getUTCSeconds())}Z`;
+  return tlv(23, Buffer.from(value, "ascii"));
+}
+function extension(identifier, valueDer, critical = false) {
+  return sequence(oid(identifier), ...critical ? [boolean(true)] : [], octetString(valueDer));
+}
+function pem(label, der) {
+  const base64 = der.toString("base64");
+  const lines = base64.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN ${label}-----
+${lines.join("\n")}
+-----END ${label}-----
+`;
+}
+function createEphemeralTlsIdentity(now = Date.now()) {
+  const { privateKey, publicKey } = (0, import_node_crypto.generateKeyPairSync)("ec", { namedCurve: "prime256v1" });
+  const key = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const publicKeyDer = publicKey.export({ format: "der", type: "spki" });
+  const signatureAlgorithm = sequence(oid("1.2.840.10045.4.3.2"));
+  const commonName = sequence(set(sequence(oid("2.5.4.3"), utf8("Dice Roll Together Local Host"))));
+  const createdAt = now;
+  const notBefore = new Date(now - 5 * 6e4);
+  const notAfter = new Date(now + 365 * 24 * 60 * 6e4);
+  const subjectAltNames = sequence(
+    tlv(130, Buffer.from("localhost", "ascii")),
+    tlv(135, Buffer.from([127, 0, 0, 1])),
+    tlv(135, Buffer.from("00000000000000000000000000000001", "hex"))
+  );
+  const extensions = sequence(
+    extension("2.5.29.19", sequence(), true),
+    // CA: false
+    extension("2.5.29.15", bitString(Buffer.from([128]), 7), true),
+    // digitalSignature
+    extension("2.5.29.37", sequence(oid("1.3.6.1.5.5.7.3.1"))),
+    // serverAuth
+    extension("2.5.29.17", subjectAltNames)
+  );
+  const serial = (0, import_node_crypto.randomBytes)(16);
+  serial[0] = serial[0] & 127;
+  if (serial.every((byte) => byte === 0)) serial[15] = 1;
+  const tbs = sequence(
+    tlv(160, integer(Buffer.from([2]))),
+    integer(serial),
+    signatureAlgorithm,
+    commonName,
+    sequence(utcTime(notBefore), utcTime(notAfter)),
+    commonName,
+    publicKeyDer,
+    tlv(163, extensions)
+  );
+  const signature = (0, import_node_crypto.sign)("sha256", tbs, privateKey);
+  const certificateDer = sequence(tbs, signatureAlgorithm, bitString(signature));
+  const cert = pem("CERTIFICATE", certificateDer);
+  return {
+    key,
+    cert,
+    fingerprint: `sha256:${(0, import_node_crypto.createHash)("sha256").update(certificateDer).digest("hex")}`,
+    createdAt,
+    expiresAt: notAfter.getTime()
+  };
+}
+function normalizeCertificateFingerprint(value) {
+  const normalized = value.trim().toLowerCase().replace(/^sha256:/, "").replace(/:/g, "");
+  if (!/^[a-f0-9]{64}$/.test(normalized)) throw new Error("Enter the full SHA-256 certificate fingerprint supplied by the GM.");
+  return `sha256:${normalized}`;
+}
+function isCertificateFingerprint(value) {
+  if (typeof value !== "string") return false;
+  try {
+    normalizeCertificateFingerprint(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+var import_node_crypto;
+var init_ephemeralTlsIdentity = __esm({
+  "src/security/ephemeralTlsIdentity.ts"() {
+    "use strict";
+    import_node_crypto = require("node:crypto");
+  }
+});
+
+// src/client/pinnedTlsWebSocket.ts
+var pinnedTlsWebSocket_exports = {};
+__export(pinnedTlsWebSocket_exports, {
+  PinnedTlsWebSocketClient: () => PinnedTlsWebSocketClient
+});
+var import_node_crypto2, import_node_net, import_node_tls, import_node_buffer, WEBSOCKET_GUID, MAX_MESSAGE_BYTES, PinnedTlsWebSocketClient;
+var init_pinnedTlsWebSocket = __esm({
+  "src/client/pinnedTlsWebSocket.ts"() {
+    "use strict";
+    import_node_crypto2 = require("node:crypto");
+    import_node_net = require("node:net");
+    import_node_tls = require("node:tls");
+    import_node_buffer = require("node:buffer");
+    init_ephemeralTlsIdentity();
+    WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    MAX_MESSAGE_BYTES = 128 * 1024;
+    PinnedTlsWebSocketClient = class _PinnedTlsWebSocketClient {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      static CLOSING = 2;
+      static CLOSED = 3;
+      readyState = _PinnedTlsWebSocketClient.CONNECTING;
+      listeners = /* @__PURE__ */ new Map();
+      socket;
+      expectedFingerprint;
+      buffer = import_node_buffer.Buffer.alloc(0);
+      handshakeComplete = false;
+      expectedAccept = "";
+      fragmented = [];
+      fragmentedBytes = 0;
+      closeNotified = false;
+      connectSettled = false;
+      constructor(urlValue, expectedFingerprint, connectTimeoutMs = 1e4, transport) {
+        const url = new URL(urlValue);
+        if (url.protocol !== "wss:" || !url.hostname) throw new Error("Secure WebSocket requires a wss:// URL.");
+        if (!url.port && !transport) url.port = "443";
+        if (!Number.isInteger(connectTimeoutMs) || connectTimeoutMs < 50 || connectTimeoutMs > 6e4) {
+          throw new Error("TLS connection timeout must be between 50 ms and 60 seconds.");
+        }
+        this.expectedFingerprint = expectedFingerprint === null ? null : import_node_buffer.Buffer.from(normalizeCertificateFingerprint(expectedFingerprint).slice("sha256:".length), "hex");
+        const tlsOptions = {
+          ...transport ? { socket: transport } : { host: url.hostname, port: Number(url.port) },
+          ...(0, import_node_net.isIP)(url.hostname) ? {} : { servername: url.hostname },
+          rejectUnauthorized: this.expectedFingerprint === null,
+          minVersion: "TLSv1.2"
+        };
+        this.socket = (0, import_node_tls.connect)(tlsOptions);
+        this.socket.setTimeout(connectTimeoutMs);
+        this.socket.on("secureConnect", () => {
+          try {
+            const certificate = this.socket.getPeerCertificate(true);
+            if (!certificate.raw) throw new Error("The TLS peer did not present a certificate.");
+            if (this.expectedFingerprint) {
+              const actual = (0, import_node_crypto2.createHash)("sha256").update(certificate.raw).digest();
+              if (!(0, import_node_crypto2.timingSafeEqual)(actual, this.expectedFingerprint)) throw new Error("The GM host certificate fingerprint does not match. Verify the fingerprint with the GM; the connection was rejected.");
+            } else if (!this.socket.authorized) {
+              throw new Error(`The relay TLS certificate is not trusted: ${this.socket.authorizationError ?? "unknown certificate error"}.`);
+            }
+            this.beginWebSocketHandshake(url);
+          } catch (error) {
+            this.fail(error instanceof Error ? error : new Error("Could not verify the GM host certificate."));
+          }
+        });
+        this.socket.on("data", (chunk) => this.consume(chunk));
+        this.socket.on("timeout", () => this.fail(new Error("The secure connection timed out.")));
+        this.socket.on("error", (error) => this.fail(error));
+        this.socket.on("close", () => this.finishClose());
+      }
+      addEventListener(type, callback, options) {
+        const entries = this.listeners.get(type) ?? [];
+        entries.push({ callback, once: options?.once === true });
+        this.listeners.set(type, entries);
+      }
+      removeEventListener(type, callback) {
+        const entries = this.listeners.get(type) ?? [];
+        this.listeners.set(type, entries.filter((entry) => entry.callback !== callback));
+      }
+      get bufferedAmount() {
+        return this.socket.writableLength;
+      }
+      send(data) {
+        if (this.readyState !== _PinnedTlsWebSocketClient.OPEN) throw new Error("The secure WebSocket is not open.");
+        const payload = import_node_buffer.Buffer.from(data, "utf8");
+        if (payload.length > MAX_MESSAGE_BYTES) throw new Error("WebSocket message exceeds the size limit.");
+        this.writeClientFrame(1, payload);
+      }
+      close(code = 1e3, reason = "") {
+        if (this.readyState >= _PinnedTlsWebSocketClient.CLOSING) return;
+        this.readyState = _PinnedTlsWebSocketClient.CLOSING;
+        if (this.handshakeComplete && !this.socket.destroyed) {
+          const reasonBytes = import_node_buffer.Buffer.from(reason, "utf8").subarray(0, 100);
+          const payload = import_node_buffer.Buffer.allocUnsafe(2 + reasonBytes.length);
+          payload.writeUInt16BE(code, 0);
+          reasonBytes.copy(payload, 2);
+          this.writeClientFrame(8, payload);
+          this.socket.end();
+        } else this.socket.destroy();
+        this.finishClose();
+      }
+      beginWebSocketHandshake(url) {
+        const key = (0, import_node_crypto2.randomBytes)(16).toString("base64");
+        this.expectedAccept = (0, import_node_crypto2.createHash)("sha1").update(key + WEBSOCKET_GUID).digest("base64");
+        const host = url.port ? `${url.hostname.includes(":") ? `[${url.hostname}]` : url.hostname}:${url.port}` : url.hostname;
+        const path = `${url.pathname || "/"}${url.search}`;
+        this.socket.write([
+          `GET ${path} HTTP/1.1`,
+          `Host: ${host}`,
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Key: ${key}`,
+          "Sec-WebSocket-Version: 13",
+          "\r\n"
+        ].join("\r\n"));
+      }
+      consume(chunk) {
+        if (this.readyState === _PinnedTlsWebSocketClient.CLOSED) return;
+        this.buffer = this.buffer.length === 0 ? chunk : import_node_buffer.Buffer.concat([this.buffer, chunk]);
+        if (!this.handshakeComplete) {
+          const boundary = this.buffer.indexOf("\r\n\r\n");
+          if (boundary < 0) {
+            if (this.buffer.length > 8192) this.fail(new Error("The GM host sent oversized TLS handshake headers."));
+            return;
+          }
+          const rawHeaders = this.buffer.subarray(0, boundary).toString("latin1");
+          this.buffer = this.buffer.subarray(boundary + 4);
+          const lines = rawHeaders.split("\r\n");
+          const status = lines.shift() ?? "";
+          const headers = /* @__PURE__ */ new Map();
+          for (const line of lines) {
+            const separator = line.indexOf(":");
+            if (separator > 0) headers.set(line.slice(0, separator).trim().toLowerCase(), line.slice(separator + 1).trim());
+          }
+          if (!/^HTTP\/1\.1 101\b/.test(status) || headers.get("upgrade")?.toLowerCase() !== "websocket" || !headers.get("connection")?.toLowerCase().split(/\s*,\s*/).includes("upgrade") || headers.get("sec-websocket-accept") !== this.expectedAccept) {
+            this.fail(new Error("The GM host rejected the secure WebSocket handshake."));
+            return;
+          }
+          this.handshakeComplete = true;
+          this.socket.setTimeout(0);
+          this.readyState = _PinnedTlsWebSocketClient.OPEN;
+          this.settleConnect();
+          this.dispatch("open", {});
+        }
+        this.consumeFrames();
+      }
+      consumeFrames() {
+        while (this.buffer.length >= 2 && this.readyState === _PinnedTlsWebSocketClient.OPEN) {
+          const first = this.buffer[0];
+          const second = this.buffer[1];
+          const fin = (first & 128) !== 0;
+          const reserved = first & 112;
+          const opcode = first & 15;
+          const masked = (second & 128) !== 0;
+          let length = second & 127;
+          let offset = 2;
+          if (reserved !== 0 || masked) {
+            this.fail(new Error("Invalid server WebSocket frame."));
+            return;
+          }
+          if (length === 126) {
+            if (this.buffer.length < 4) return;
+            length = this.buffer.readUInt16BE(2);
+            offset = 4;
+          } else if (length === 127) {
+            if (this.buffer.length < 10) return;
+            const wide = this.buffer.readBigUInt64BE(2);
+            if (wide > BigInt(MAX_MESSAGE_BYTES)) {
+              this.fail(new Error("The GM host message exceeds the size limit."));
+              return;
+            }
+            length = Number(wide);
+            offset = 10;
+          }
+          if (length > MAX_MESSAGE_BYTES || opcode >= 8 && (!fin || length > 125)) {
+            this.fail(new Error("Invalid or oversized server WebSocket frame."));
+            return;
+          }
+          const frameLength = offset + length;
+          if (this.buffer.length < frameLength) return;
+          const payload = import_node_buffer.Buffer.from(this.buffer.subarray(offset, frameLength));
+          this.buffer = this.buffer.subarray(frameLength);
+          if (opcode === 8) {
+            this.readyState = _PinnedTlsWebSocketClient.CLOSING;
+            if (!this.socket.destroyed) {
+              this.writeClientFrame(8, payload.subarray(0, 125));
+              this.socket.end();
+            }
+            this.finishClose();
+            return;
+          }
+          if (opcode === 9) {
+            this.writeClientFrame(10, payload);
+            continue;
+          }
+          if (opcode === 10) continue;
+          if (opcode === 2) {
+            this.fail(new Error("Binary WebSocket messages are not supported."));
+            return;
+          }
+          if (opcode === 1) {
+            if (this.fragmented.length > 0) {
+              this.fail(new Error("Unexpected WebSocket data frame."));
+              return;
+            }
+            if (fin) this.deliver(payload);
+            else {
+              this.fragmented = [payload];
+              this.fragmentedBytes = payload.length;
+            }
+            continue;
+          }
+          if (opcode === 0) {
+            if (this.fragmented.length === 0) {
+              this.fail(new Error("Unexpected WebSocket continuation frame."));
+              return;
+            }
+            this.fragmentedBytes += payload.length;
+            if (this.fragmentedBytes > MAX_MESSAGE_BYTES) {
+              this.fail(new Error("Fragmented WebSocket message exceeds the size limit."));
+              return;
+            }
+            this.fragmented.push(payload);
+            if (fin) {
+              const complete = import_node_buffer.Buffer.concat(this.fragmented, this.fragmentedBytes);
+              this.fragmented = [];
+              this.fragmentedBytes = 0;
+              this.deliver(complete);
+            }
+            continue;
+          }
+          this.fail(new Error("Unsupported server WebSocket opcode."));
+          return;
+        }
+      }
+      deliver(payload) {
+        try {
+          this.dispatch("message", { data: new TextDecoder("utf-8", { fatal: true }).decode(payload) });
+        } catch {
+          this.fail(new Error("The GM host sent invalid UTF-8."));
+        }
+      }
+      writeClientFrame(opcode, payload) {
+        if (this.socket.destroyed || !this.socket.writable) return;
+        const mask = (0, import_node_crypto2.randomBytes)(4);
+        let header;
+        if (payload.length < 126) {
+          header = import_node_buffer.Buffer.from([128 | opcode, 128 | payload.length]);
+        } else if (payload.length <= 65535) {
+          header = import_node_buffer.Buffer.allocUnsafe(4);
+          header[0] = 128 | opcode;
+          header[1] = 128 | 126;
+          header.writeUInt16BE(payload.length, 2);
+        } else {
+          header = import_node_buffer.Buffer.allocUnsafe(10);
+          header[0] = 128 | opcode;
+          header[1] = 128 | 127;
+          header.writeBigUInt64BE(BigInt(payload.length), 2);
+        }
+        const masked = import_node_buffer.Buffer.from(payload);
+        for (let index = 0; index < masked.length; index += 1) masked[index] ^= mask[index % 4];
+        this.socket.write(import_node_buffer.Buffer.concat([header, mask, masked]));
+      }
+      fail(error) {
+        if (this.readyState === _PinnedTlsWebSocketClient.CLOSED) return;
+        this.dispatch("error", { error, message: error.message });
+        this.readyState = _PinnedTlsWebSocketClient.CLOSING;
+        this.socket.destroy();
+        this.finishClose();
+      }
+      settleConnect() {
+        this.connectSettled = true;
+      }
+      finishClose() {
+        if (this.closeNotified) return;
+        this.closeNotified = true;
+        this.readyState = _PinnedTlsWebSocketClient.CLOSED;
+        if (!this.connectSettled) this.dispatch("error", { error: new Error("The TLS WebSocket connection closed before opening.") });
+        this.dispatch("close", {});
+      }
+      dispatch(type, event) {
+        const entries = this.listeners.get(type) ?? [];
+        for (const entry of [...entries]) {
+          try {
+            entry.callback(event);
+          } catch {
+          }
+          if (entry.once) {
+            const current = this.listeners.get(type) ?? [];
+            const index = current.indexOf(entry);
+            if (index >= 0) current.splice(index, 1);
+            this.listeners.set(type, current);
+          }
+        }
+      }
+    };
+  }
+});
+
+// src/security/resumeCredentialVault.ts
+var resumeCredentialVault_exports = {};
+__export(resumeCredentialVault_exports, {
+  decryptResumeCredential: () => decryptResumeCredential,
+  encryptResumeCredential: () => encryptResumeCredential,
+  isEncryptedResumeCredential: () => isEncryptedResumeCredential
+});
+function isRecord12(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isBase64Url(value, min, max) {
+  return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
+}
+function isEncryptedResumeCredential(value) {
+  return isRecord12(value) && value.version === 1 && isBase64Url(value.salt, 20, 32) && isBase64Url(value.iv, 16, 24) && isBase64Url(value.tag, 20, 24) && isBase64Url(value.ciphertext, 40, 4096);
+}
+function validatePayload(value) {
+  if (!isRecord12(value) || typeof value.hostUrl !== "string" || value.hostUrl.length > 300 || typeof value.playerId !== "string" || value.playerId.length < 1 || value.playerId.length > 128 || typeof value.resumeToken !== "string" || value.resumeToken.length < 32 || value.resumeToken.length > 256 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
+  let url;
+  try {
+    url = new URL(value.hostUrl);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password || url.search || url.hash) return false;
+  if (url.protocol === "wss:") return isCertificateFingerprint(value.certificateFingerprint);
+  return url.protocol === "ws:" && (value.certificateFingerprint === void 0 || isCertificateFingerprint(value.certificateFingerprint));
+}
+function deriveKey(passphrase, salt) {
+  return new Promise((resolve, reject) => {
+    (0, import_node_crypto3.scrypt)(passphrase, salt, KEY_BYTES, SCRYPT_OPTIONS, (error, key) => {
+      if (error) reject(error);
+      else resolve(key);
     });
+  });
+}
+function validatePassphrase(passphrase) {
+  if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 256 || passphrase.trim().length < 12 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
+    throw new Error("Use a local unlock passphrase with at least 12 characters. This passphrase is never sent to the GM.");
   }
-  receiptMatchesRequest(receipt, request) {
-    const picks = [...request.picks ?? []];
-    return receipt.characterId === request.characterId && receipt.event.actorId === request.actorId && receipt.event.buttonId === request.buttonId && JSON.stringify(receipt.event.picks) === JSON.stringify(picks) && JSON.stringify(canonicalSpends(receipt.event.spends)) === JSON.stringify(canonicalSpends(request.spends));
-  }
-  calculationFromEvent(event) {
+}
+async function encryptResumeCredential(payload, passphrase) {
+  validatePassphrase(passphrase);
+  const normalized = { ...payload, ...payload.certificateFingerprint ? { certificateFingerprint: normalizeCertificateFingerprint(payload.certificateFingerprint) } : {}, savedAt: payload.savedAt ?? Date.now() };
+  if (!validatePayload(normalized)) throw new Error("The player reconnection credential is invalid.");
+  const salt = (0, import_node_crypto3.randomBytes)(SALT_BYTES);
+  const iv = (0, import_node_crypto3.randomBytes)(IV_BYTES);
+  const key = await deriveKey(passphrase, salt);
+  try {
+    const cipher = (0, import_node_crypto3.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
+    cipher.setAAD(AAD);
+    const encrypted = Buffer.concat([cipher.update(JSON.stringify(normalized), "utf8"), cipher.final()]);
     return {
-      counterChanges: clone(event.counterChanges),
-      resourceChanges: clone(event.resourceChanges),
-      formulaRolls: clone(event.formulaRolls),
-      skipped: clone(event.skipped)
+      version: 1,
+      salt: salt.toString("base64url"),
+      iv: iv.toString("base64url"),
+      tag: cipher.getAuthTag().toString("base64url"),
+      ciphertext: encrypted.toString("base64url")
+    };
+  } finally {
+    key.fill(0);
+  }
+}
+async function decryptResumeCredential(encrypted, passphrase) {
+  validatePassphrase(passphrase);
+  if (!isEncryptedResumeCredential(encrypted)) throw new Error("The saved reconnection credential is malformed.");
+  const salt = Buffer.from(encrypted.salt, "base64url");
+  const iv = Buffer.from(encrypted.iv, "base64url");
+  const tag = Buffer.from(encrypted.tag, "base64url");
+  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
+  if (salt.length !== SALT_BYTES || iv.length !== IV_BYTES || tag.length !== TAG_BYTES || ciphertext.length > 3072) {
+    throw new Error("The saved reconnection credential has invalid cryptographic fields.");
+  }
+  const key = await deriveKey(passphrase, salt);
+  try {
+    const decipher = (0, import_node_crypto3.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
+    decipher.setAAD(AAD);
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(plaintext);
+    if (!validatePayload(parsed)) throw new Error("The decrypted reconnection credential contains invalid data.");
+    return structuredClone(parsed);
+  } catch {
+    throw new Error("Could not unlock the saved connection. Check the local passphrase or clear the damaged credential.");
+  } finally {
+    key.fill(0);
+  }
+}
+var import_node_crypto3, AAD, KEY_BYTES, SALT_BYTES, IV_BYTES, TAG_BYTES, SCRYPT_OPTIONS;
+var init_resumeCredentialVault = __esm({
+  "src/security/resumeCredentialVault.ts"() {
+    "use strict";
+    import_node_crypto3 = require("node:crypto");
+    init_ephemeralTlsIdentity();
+    AAD = Buffer.from("dice-roll-together:player-resume:v1", "utf8");
+    KEY_BYTES = 32;
+    SALT_BYTES = 16;
+    IV_BYTES = 12;
+    TAG_BYTES = 16;
+    SCRYPT_OPTIONS = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+  }
+});
+
+// src/security/supabaseAuthSessionVault.ts
+var supabaseAuthSessionVault_exports = {};
+__export(supabaseAuthSessionVault_exports, {
+  decryptSupabaseAuthSession: () => decryptSupabaseAuthSession,
+  decryptSupabaseVaultValue: () => decryptSupabaseVaultValue,
+  encryptSupabaseAuthSession: () => encryptSupabaseAuthSession,
+  encryptSupabaseVaultValue: () => encryptSupabaseVaultValue,
+  isEncryptedSupabaseAuthSession: () => isEncryptedSupabaseAuthSession
+});
+function isRecord13(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isB64Url(value, min, max) {
+  return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
+}
+function isEncryptedSupabaseAuthSession(value) {
+  return isRecord13(value) && value.version === 1 && isB64Url(value.salt, 20, 32) && isB64Url(value.iv, 16, 24) && isB64Url(value.tag, 20, 24) && isB64Url(value.ciphertext, 80, 22e3);
+}
+function validateProjectUrl(projectUrl) {
+  let url;
+  try {
+    url = new URL(projectUrl);
+  } catch {
+    throw new Error("The saved Supabase project URL is invalid.");
+  }
+  const localHttp = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !localHttp) throw new Error("Saved Supabase sessions require HTTPS.");
+  if (url.username || url.password || url.search || url.hash || url.pathname !== "/" && url.pathname !== "") throw new Error("The saved Supabase project URL must contain only the project origin.");
+  url.pathname = "";
+  return url.origin;
+}
+function validatePassphrase2(passphrase) {
+  if (typeof passphrase !== "string" || passphrase.trim().length < 12 || passphrase.length > 256 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
+    throw new Error("Use a local vault passphrase with at least 12 characters. It is never sent to Supabase.");
+  }
+}
+function validatePayload2(value) {
+  if (!isRecord13(value) || typeof value.projectUrl !== "string" || typeof value.accessToken !== "string" || value.accessToken.length < 20 || value.accessToken.length > 8192 || typeof value.refreshToken !== "string" || value.refreshToken.length < 20 || value.refreshToken.length > 8192 || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt) || typeof value.userId !== "string" || !/^[0-9a-f-]{36}$/i.test(value.userId) || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
+  try {
+    return validateProjectUrl(value.projectUrl) === value.projectUrl;
+  } catch {
+    return false;
+  }
+}
+function aad(projectUrl) {
+  return Buffer.from(`dice-roll-together:supabase-auth-session:v1:${validateProjectUrl(projectUrl)}`, "utf8");
+}
+function deriveKey2(passphrase, salt) {
+  return new Promise((resolve, reject) => {
+    (0, import_node_crypto4.scrypt)(passphrase, salt, KEY_BYTES2, SCRYPT_OPTIONS2, (error, key) => error ? reject(error) : resolve(key));
+  });
+}
+async function encryptSupabaseAuthSession(payload, passphrase) {
+  validatePassphrase2(passphrase);
+  const normalized = {
+    ...payload,
+    projectUrl: validateProjectUrl(payload.projectUrl),
+    savedAt: payload.savedAt ?? Date.now()
+  };
+  if (!validatePayload2(normalized)) throw new Error("The Supabase Auth session is invalid and cannot be saved.");
+  const salt = (0, import_node_crypto4.randomBytes)(SALT_BYTES2);
+  const iv = (0, import_node_crypto4.randomBytes)(IV_BYTES2);
+  const key = await deriveKey2(passphrase, salt);
+  try {
+    const cipher = (0, import_node_crypto4.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES2 });
+    cipher.setAAD(aad(normalized.projectUrl));
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(normalized), "utf8"), cipher.final()]);
+    return { version: 1, salt: salt.toString("base64url"), iv: iv.toString("base64url"), tag: cipher.getAuthTag().toString("base64url"), ciphertext: ciphertext.toString("base64url") };
+  } finally {
+    key.fill(0);
+  }
+}
+async function decryptSupabaseAuthSession(encrypted, projectUrl, passphrase) {
+  validatePassphrase2(passphrase);
+  const normalizedProjectUrl = validateProjectUrl(projectUrl);
+  if (!isEncryptedSupabaseAuthSession(encrypted)) throw new Error("The saved Supabase identity is malformed.");
+  const salt = Buffer.from(encrypted.salt, "base64url");
+  const iv = Buffer.from(encrypted.iv, "base64url");
+  const tag = Buffer.from(encrypted.tag, "base64url");
+  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
+  if (salt.length !== SALT_BYTES2 || iv.length !== IV_BYTES2 || tag.length !== TAG_BYTES2 || ciphertext.length > 16 * 1024) throw new Error("The saved Supabase identity contains invalid cryptographic fields.");
+  const key = await deriveKey2(passphrase, salt);
+  try {
+    const decipher = (0, import_node_crypto4.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES2 });
+    decipher.setAAD(aad(normalizedProjectUrl));
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(plaintext);
+    if (!validatePayload2(parsed) || parsed.projectUrl !== normalizedProjectUrl) throw new Error("Saved Supabase identity does not match this project.");
+    return structuredClone(parsed);
+  } catch {
+    throw new Error("Could not unlock the saved Supabase identity. Check the local passphrase and project URL.");
+  } finally {
+    key.fill(0);
+  }
+}
+async function encryptSupabaseVaultValue(projectUrl, purpose, value, passphrase) {
+  validatePassphrase2(passphrase);
+  const normalizedProjectUrl = validateProjectUrl(projectUrl);
+  if (!/^[a-z0-9-]{1,40}$/i.test(purpose)) throw new Error("Invalid local Supabase vault purpose.");
+  const plaintext = Buffer.from(JSON.stringify(value), "utf8");
+  if (plaintext.length < 2 || plaintext.length > 16 * 1024) throw new Error("The local Supabase vault item is empty or too large.");
+  const salt = (0, import_node_crypto4.randomBytes)(SALT_BYTES2);
+  const iv = (0, import_node_crypto4.randomBytes)(IV_BYTES2);
+  const key = await deriveKey2(passphrase, salt);
+  try {
+    const cipher = (0, import_node_crypto4.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES2 });
+    cipher.setAAD(Buffer.from(`dice-roll-together:supabase-vault:v1:${purpose}:${normalizedProjectUrl}`, "utf8"));
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    return { version: 1, salt: salt.toString("base64url"), iv: iv.toString("base64url"), tag: cipher.getAuthTag().toString("base64url"), ciphertext: ciphertext.toString("base64url") };
+  } finally {
+    key.fill(0);
+    plaintext.fill(0);
+  }
+}
+async function decryptSupabaseVaultValue(encrypted, projectUrl, purpose, passphrase) {
+  validatePassphrase2(passphrase);
+  const normalizedProjectUrl = validateProjectUrl(projectUrl);
+  if (!/^[a-z0-9-]{1,40}$/i.test(purpose) || !isEncryptedSupabaseAuthSession(encrypted)) throw new Error("The saved local Supabase vault item is malformed.");
+  const salt = Buffer.from(encrypted.salt, "base64url");
+  const iv = Buffer.from(encrypted.iv, "base64url");
+  const tag = Buffer.from(encrypted.tag, "base64url");
+  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
+  if (salt.length !== SALT_BYTES2 || iv.length !== IV_BYTES2 || tag.length !== TAG_BYTES2 || ciphertext.length > 16 * 1024) throw new Error("The saved local Supabase vault item has invalid cryptographic fields.");
+  const key = await deriveKey2(passphrase, salt);
+  try {
+    const decipher = (0, import_node_crypto4.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES2 });
+    decipher.setAAD(Buffer.from(`dice-roll-together:supabase-vault:v1:${purpose}:${normalizedProjectUrl}`, "utf8"));
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    return JSON.parse(plaintext);
+  } catch {
+    throw new Error("Could not unlock this saved Supabase item. Check the local passphrase and project URL.");
+  } finally {
+    key.fill(0);
+  }
+}
+var import_node_crypto4, KEY_BYTES2, SALT_BYTES2, IV_BYTES2, TAG_BYTES2, SCRYPT_OPTIONS2;
+var init_supabaseAuthSessionVault = __esm({
+  "src/security/supabaseAuthSessionVault.ts"() {
+    "use strict";
+    import_node_crypto4 = require("node:crypto");
+    KEY_BYTES2 = 32;
+    SALT_BYTES2 = 16;
+    IV_BYTES2 = 12;
+    TAG_BYTES2 = 16;
+    SCRYPT_OPTIONS2 = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+  }
+});
+
+// src/security/hostTlsIdentityVault.ts
+var hostTlsIdentityVault_exports = {};
+__export(hostTlsIdentityVault_exports, {
+  decryptHostTlsIdentity: () => decryptHostTlsIdentity,
+  encryptHostTlsIdentity: () => encryptHostTlsIdentity,
+  isEncryptedHostTlsIdentity: () => isEncryptedHostTlsIdentity,
+  isValidHostTlsIdentity: () => isValidHostTlsIdentity
+});
+function isRecord14(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isBase64Url2(value, min, max) {
+  return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
+}
+function isEncryptedHostTlsIdentity(value) {
+  return isRecord14(value) && value.version === 1 && isBase64Url2(value.salt, 20, 32) && isBase64Url2(value.iv, 16, 24) && isBase64Url2(value.tag, 20, 24) && isBase64Url2(value.ciphertext, 40, 32768);
+}
+function validatePassphrase3(passphrase) {
+  if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 256 || passphrase.trim().length < 12 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
+    throw new Error("Use a host TLS unlock passphrase with at least 12 characters. It is used only on the GM computer and is never sent to players.");
+  }
+}
+function deriveKey3(passphrase, salt) {
+  return new Promise((resolve, reject) => {
+    (0, import_node_crypto5.scrypt)(passphrase, salt, KEY_BYTES3, SCRYPT_OPTIONS3, (error, key) => {
+      if (error) reject(error);
+      else resolve(key);
+    });
+  });
+}
+function isValidHostTlsIdentity(value) {
+  if (!isRecord14(value) || typeof value.key !== "string" || value.key.length < 100 || value.key.length > 16384 || typeof value.cert !== "string" || value.cert.length < 100 || value.cert.length > 16384 || typeof value.fingerprint !== "string" || typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt) || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt)) return false;
+  try {
+    const certificate = new import_node_crypto5.X509Certificate(value.cert);
+    const privateKey = (0, import_node_crypto5.createPrivateKey)(value.key);
+    if (privateKey.asymmetricKeyType !== "ec" || certificate.publicKey.asymmetricKeyType !== "ec") return false;
+    if (certificate.subject !== certificate.issuer || !certificate.verify(certificate.publicKey)) return false;
+    const privatePublic = (0, import_node_crypto5.createPublicKey)(privateKey).export({ type: "spki", format: "der" });
+    const certificatePublic = certificate.publicKey.export({ type: "spki", format: "der" });
+    if (privatePublic.length !== certificatePublic.length || !(0, import_node_crypto5.timingSafeEqual)(privatePublic, certificatePublic)) return false;
+    const actualFingerprint = `sha256:${(0, import_node_crypto5.createHash)("sha256").update(certificate.raw).digest("hex")}`;
+    if (normalizeCertificateFingerprint(value.fingerprint) !== actualFingerprint) return false;
+    const notBefore = Date.parse(certificate.validFrom);
+    const notAfter = Date.parse(certificate.validTo);
+    if (!Number.isFinite(notBefore) || !Number.isFinite(notAfter) || notAfter <= notBefore) return false;
+    if (Math.abs(value.expiresAt - notAfter) > 2e3) return false;
+    if (value.createdAt > notAfter || value.createdAt < notBefore - 10 * 6e4) return false;
+    if (!certificate.subjectAltName?.includes("DNS:localhost")) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function encryptHostTlsIdentity(identity, passphrase) {
+  validatePassphrase3(passphrase);
+  if (!isValidHostTlsIdentity(identity)) throw new Error("The host TLS certificate and private key are invalid or do not match.");
+  const salt = (0, import_node_crypto5.randomBytes)(SALT_BYTES3);
+  const iv = (0, import_node_crypto5.randomBytes)(IV_BYTES3);
+  const key = await deriveKey3(passphrase, salt);
+  try {
+    const cipher = (0, import_node_crypto5.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES3 });
+    cipher.setAAD(AAD2);
+    const serialized = JSON.stringify(identity);
+    const ciphertext = Buffer.concat([cipher.update(serialized, "utf8"), cipher.final()]);
+    if (ciphertext.length > MAX_CIPHERTEXT_BYTES) throw new Error("The host TLS identity exceeds the encrypted storage limit.");
+    return {
+      version: 1,
+      salt: salt.toString("base64url"),
+      iv: iv.toString("base64url"),
+      tag: cipher.getAuthTag().toString("base64url"),
+      ciphertext: ciphertext.toString("base64url")
+    };
+  } finally {
+    key.fill(0);
+  }
+}
+async function decryptHostTlsIdentity(encrypted, passphrase) {
+  validatePassphrase3(passphrase);
+  if (!isEncryptedHostTlsIdentity(encrypted)) throw new Error("The saved host TLS identity is malformed.");
+  const salt = Buffer.from(encrypted.salt, "base64url");
+  const iv = Buffer.from(encrypted.iv, "base64url");
+  const tag = Buffer.from(encrypted.tag, "base64url");
+  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
+  if (salt.length !== SALT_BYTES3 || iv.length !== IV_BYTES3 || tag.length !== TAG_BYTES3 || ciphertext.length > MAX_CIPHERTEXT_BYTES) {
+    throw new Error("The saved host TLS identity has invalid cryptographic fields.");
+  }
+  const key = await deriveKey3(passphrase, salt);
+  try {
+    const decipher = (0, import_node_crypto5.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES3 });
+    decipher.setAAD(AAD2);
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(plaintext);
+    if (!isValidHostTlsIdentity(parsed)) throw new Error("The decrypted host TLS identity is invalid.");
+    return structuredClone(parsed);
+  } catch {
+    throw new Error("Could not unlock the saved host TLS identity. Check the local passphrase or rotate the saved identity.");
+  } finally {
+    key.fill(0);
+  }
+}
+var import_node_crypto5, AAD2, KEY_BYTES3, SALT_BYTES3, IV_BYTES3, TAG_BYTES3, SCRYPT_OPTIONS3, MAX_CIPHERTEXT_BYTES;
+var init_hostTlsIdentityVault = __esm({
+  "src/security/hostTlsIdentityVault.ts"() {
+    "use strict";
+    import_node_crypto5 = require("node:crypto");
+    init_ephemeralTlsIdentity();
+    AAD2 = Buffer.from("dice-roll-together:host-tls-identity:v1", "utf8");
+    KEY_BYTES3 = 32;
+    SALT_BYTES3 = 16;
+    IV_BYTES3 = 12;
+    TAG_BYTES3 = 16;
+    SCRYPT_OPTIONS3 = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+    MAX_CIPHERTEXT_BYTES = 24 * 1024;
+  }
+});
+
+// src/server/network/webSocketPeer.ts
+var import_node_buffer2, MAX_MESSAGE_BYTES2, textDecoder, WebSocketPeer;
+var init_webSocketPeer = __esm({
+  "src/server/network/webSocketPeer.ts"() {
+    "use strict";
+    import_node_buffer2 = require("node:buffer");
+    MAX_MESSAGE_BYTES2 = 128 * 1024;
+    textDecoder = new TextDecoder("utf-8", { fatal: true });
+    WebSocketPeer = class {
+      buffer = import_node_buffer2.Buffer.alloc(0);
+      fragmented = [];
+      fragmentedBytes = 0;
+      isClosed = false;
+      closeNotified = false;
+      messageHandler = null;
+      closeHandler = null;
+      socket;
+      constructor(socket) {
+        this.socket = socket;
+        socket.on("data", (chunk) => this.consume(chunk));
+        socket.on("close", () => this.notifyClose());
+        socket.on("end", () => this.notifyClose());
+        socket.on("error", () => this.notifyClose());
+      }
+      onMessage(handler) {
+        this.messageHandler = handler;
+      }
+      acceptInitialData(data) {
+        if (data.length > 0) this.consume(data);
+      }
+      onClose(handler) {
+        this.closeHandler = handler;
+        if (this.isClosed) this.notifyClose();
+      }
+      get closed() {
+        return this.isClosed || this.socket.destroyed;
+      }
+      sendJson(value) {
+        if (this.closed) return false;
+        try {
+          return this.sendFrame(1, import_node_buffer2.Buffer.from(JSON.stringify(value), "utf8"));
+        } catch {
+          return false;
+        }
+      }
+      close(code = 1e3, reason = "") {
+        if (this.isClosed) return;
+        const reasonBytes = import_node_buffer2.Buffer.from(reason, "utf8").subarray(0, 100);
+        const payload = import_node_buffer2.Buffer.allocUnsafe(2 + reasonBytes.length);
+        payload.writeUInt16BE(code, 0);
+        reasonBytes.copy(payload, 2);
+        this.sendFrame(8, payload);
+        this.isClosed = true;
+        this.socket.end();
+        this.notifyClose();
+      }
+      destroy() {
+        if (this.isClosed) return;
+        this.isClosed = true;
+        this.socket.destroy();
+        this.notifyClose();
+      }
+      consume(chunk) {
+        if (this.isClosed) return;
+        this.buffer = this.buffer.length === 0 ? chunk : import_node_buffer2.Buffer.concat([this.buffer, chunk]);
+        while (this.buffer.length >= 2 && !this.isClosed) {
+          const first = this.buffer[0];
+          const second = this.buffer[1];
+          const fin = (first & 128) !== 0;
+          const reserved = first & 112;
+          const opcode = first & 15;
+          const masked = (second & 128) !== 0;
+          let length = second & 127;
+          let offset = 2;
+          if (reserved !== 0 || !masked) {
+            this.close(1002, "Invalid WebSocket frame");
+            return;
+          }
+          if (opcode >= 8 && !fin) {
+            this.close(1002, "Fragmented control frame");
+            return;
+          }
+          if (length === 126) {
+            if (this.buffer.length < 4) return;
+            length = this.buffer.readUInt16BE(2);
+            offset = 4;
+          } else if (length === 127) {
+            if (this.buffer.length < 10) return;
+            const wideLength = this.buffer.readBigUInt64BE(2);
+            if (wideLength > BigInt(MAX_MESSAGE_BYTES2)) {
+              this.close(1009, "Message too large");
+              return;
+            }
+            length = Number(wideLength);
+            offset = 10;
+          }
+          if (length > MAX_MESSAGE_BYTES2 || opcode >= 8 && length > 125) {
+            this.close(1009, "Message too large");
+            return;
+          }
+          const frameLength = offset + 4 + length;
+          if (this.buffer.length < frameLength) {
+            if (this.buffer.length > MAX_MESSAGE_BYTES2 + 14) this.close(1009, "Message too large");
+            return;
+          }
+          const mask = this.buffer.subarray(offset, offset + 4);
+          const payload = import_node_buffer2.Buffer.from(this.buffer.subarray(offset + 4, frameLength));
+          this.buffer = this.buffer.subarray(frameLength);
+          for (let index = 0; index < payload.length; index += 1) payload[index] ^= mask[index % 4];
+          this.processFrame(opcode, fin, payload);
+        }
+      }
+      processFrame(opcode, fin, payload) {
+        if (opcode === 8) {
+          if (!this.isClosed) {
+            this.sendFrame(8, payload.subarray(0, 125));
+            this.isClosed = true;
+            this.socket.end();
+          }
+          this.notifyClose();
+          return;
+        }
+        if (opcode === 9) {
+          this.sendFrame(10, payload);
+          return;
+        }
+        if (opcode === 10) return;
+        if (opcode === 2) {
+          this.close(1003, "JSON text frames only");
+          return;
+        }
+        if (opcode === 1) {
+          if (this.fragmented.length > 0) {
+            this.close(1002, "Unexpected data frame");
+            return;
+          }
+          if (fin) this.deliver(payload);
+          else {
+            this.fragmented = [payload];
+            this.fragmentedBytes = payload.length;
+          }
+          return;
+        }
+        if (opcode === 0) {
+          if (this.fragmented.length === 0) {
+            this.close(1002, "Unexpected continuation frame");
+            return;
+          }
+          this.fragmentedBytes += payload.length;
+          if (this.fragmentedBytes > MAX_MESSAGE_BYTES2) {
+            this.close(1009, "Message too large");
+            return;
+          }
+          this.fragmented.push(payload);
+          if (fin) {
+            const complete = import_node_buffer2.Buffer.concat(this.fragmented, this.fragmentedBytes);
+            this.fragmented = [];
+            this.fragmentedBytes = 0;
+            this.deliver(complete);
+          }
+          return;
+        }
+        this.close(1002, "Unsupported WebSocket opcode");
+      }
+      deliver(payload) {
+        try {
+          this.messageHandler?.(textDecoder.decode(payload));
+        } catch {
+          this.close(1007, "Invalid UTF-8 or message handler error");
+        }
+      }
+      sendFrame(opcode, payload) {
+        if (this.socket.destroyed || !this.socket.writable) return false;
+        let header;
+        if (payload.length < 126) {
+          header = import_node_buffer2.Buffer.from([128 | opcode, payload.length]);
+        } else if (payload.length <= 65535) {
+          header = import_node_buffer2.Buffer.allocUnsafe(4);
+          header[0] = 128 | opcode;
+          header[1] = 126;
+          header.writeUInt16BE(payload.length, 2);
+        } else {
+          header = import_node_buffer2.Buffer.allocUnsafe(10);
+          header[0] = 128 | opcode;
+          header[1] = 127;
+          header.writeBigUInt64BE(BigInt(payload.length), 2);
+        }
+        return this.socket.write(import_node_buffer2.Buffer.concat([header, payload]));
+      }
+      notifyClose() {
+        if (this.closeNotified) return;
+        this.closeNotified = true;
+        this.isClosed = true;
+        this.closeHandler?.();
+      }
     };
   }
-  async withCharacterLock(characterId, action) {
-    const previous = this.characterTails.get(characterId) ?? Promise.resolve();
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    const tail = previous.then(() => gate);
-    this.characterTails.set(characterId, tail);
-    await previous;
+});
+
+// src/core/formula/advantage.ts
+function applyRequestedAdvantage(formula, requested) {
+  const parsed = splitWrittenAdvantage(formula.trim());
+  const written = parsed.requestedAdvantage;
+  const side = written && requested ? written === requested ? written : null : requested ?? written;
+  const suffix = side === "advantage" ? " adv" : side === "disadvantage" ? " dis" : "";
+  return `${parsed.formula.trimEnd()}${suffix}`;
+}
+function isRequestedAdvantage(value) {
+  return value === "advantage" || value === "disadvantage";
+}
+var init_advantage = __esm({
+  "src/core/formula/advantage.ts"() {
+    "use strict";
+    init_parser();
+  }
+});
+
+// src/server/rest/restSessionAuthority.ts
+function clone4(value) {
+  return structuredClone(value);
+}
+function profileKey(playerId, characterId) {
+  return `${playerId}\0${characterId}`;
+}
+function forOthersGrantKey(sourcePlayerId, sourceCharacterId, targetPlayerId, targetCharacterId) {
+  return `${sourcePlayerId}\0${sourceCharacterId}\0${targetPlayerId}\0${targetCharacterId}`;
+}
+function isForOthersGrant(value) {
+  if (!isRecord20(value)) return false;
+  return validText(value.grantId, 128) && validText(value.sourcePlayerId, 128) && isOpaqueCharacterId(value.sourceCharacterId) && validText(value.targetPlayerId, 128) && isOpaqueCharacterId(value.targetCharacterId) && value.sourcePlayerId !== value.targetPlayerId && value.sourceCharacterId !== value.targetCharacterId && validText(value.templateId, 128) && typeof value.templateFingerprint === "string" && /^[a-f0-9]{64}$/i.test(value.templateFingerprint) && typeof value.grantedAt === "number" && Number.isFinite(value.grantedAt);
+}
+function validText(value, maximum) {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
+}
+function requestFingerprint(request) {
+  return JSON.stringify({
+    characterId: request.characterId,
+    restButtonId: request.restButtonId,
+    picks: request.picks,
+    spends: Object.fromEntries(Object.entries(request.spends).sort(([a], [b]) => a.localeCompare(b))),
+    expectedRevision: request.expectedRevision
+  });
+}
+function isRecord20(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isRemoteRestRequest(value) {
+  if (!isRecord20(value) || !validText(value.characterId, 2048) || !validText(value.restButtonId, 128) || !validText(value.expectedRevision, 128) || !validText(value.idempotencyKey, 128) || !Array.isArray(value.picks) || value.picks.length > 48 || !isRecord20(value.spends)) return false;
+  if (Object.keys(value.spends).length > 128 || Object.entries(value.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) return false;
+  return value.picks.every((pick) => isRecord20(pick) && typeof pick.choice === "string" && pick.choice.length > 0 && pick.choice.length <= 100 && typeof pick.action === "string" && pick.action.length > 0 && pick.action.length <= 100 && (pick.forOther === void 0 || pick.forOther === true) && (pick.targetCharacterName === void 0 && pick.targetPlayerName === void 0) && (pick.targetCharacterId === void 0 || pick.forOther === true && isOpaqueCharacterId(pick.targetCharacterId)) && (pick.forOther === true || pick.targetCharacterId === void 0));
+}
+function isCalculation(value) {
+  return isRecord20(value) && Array.isArray(value.resourceChanges) && Array.isArray(value.counterChanges) && Array.isArray(value.formulaRolls) && Array.isArray(value.skipped);
+}
+function isPreparedRemoteRest(value) {
+  if (!isRecord20(value) || !validText(value.requestId, 100) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.characterName, 80) || typeof value.replayed !== "boolean" || !isCalculation(value.calculation) || !isRecord20(value.commitRequest)) return false;
+  const commit = value.commitRequest;
+  return commit.idempotencyKey === value.idempotencyKey && commit.characterId === value.characterId && typeof commit.expectedRevision === "string" && isRecord20(commit.nextData) && isRecord20(commit.event);
+}
+function isForOthersDelivery(value, role) {
+  return isRecord20(value) && validText(value.transactionId, 128) && validText(value.parentIdempotencyKey, 128) && value.participantRole === role && validText(value.participantPlayerId, 128) && validText(value.otherCharacterName, 80) && isPreparedRemoteRest(value.prepared);
+}
+function isPendingForOthersRest(value) {
+  if (!isRecord20(value) || !validText(value.transactionId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.targetPlayerId, 128) || value.ownerPlayerId === value.targetPlayerId || !validText(value.requestId, 100) || !isRemoteRestRequest(value.request) || !isForOthersDelivery(value.source, "source") || !isForOthersDelivery(value.target, "target") || !isRecord20(value.sourceResult) || !isRestTransactionReceipt(value.sourceResult.receipt) || !isCalculation(value.sourceResult.calculation) || typeof value.sourceResult.replayed !== "boolean" || value.sourceAcknowledgement !== null && !isRemoteRestProfile(value.sourceAcknowledgement) || value.targetAcknowledgement !== null && !isRemoteRestProfile(value.targetAcknowledgement) || value.targetRequired !== true || !Array.isArray(value.targetActionNames) || value.targetActionNames.length > 8 || value.targetActionNames.some((name) => typeof name !== "string" || name.length > 100) || value.sourceFailure !== void 0 && (typeof value.sourceFailure !== "string" || value.sourceFailure.length > 240) || value.targetFailure !== void 0 && (typeof value.targetFailure !== "string" || value.targetFailure.length > 240)) return false;
+  const request = value.request;
+  const source = value.source;
+  const target = value.target;
+  return source.transactionId === value.transactionId && target.transactionId === value.transactionId && source.parentIdempotencyKey === request.idempotencyKey && target.parentIdempotencyKey === request.idempotencyKey && source.participantPlayerId === value.ownerPlayerId && target.participantPlayerId === value.targetPlayerId && source.prepared.idempotencyKey === request.idempotencyKey && source.prepared.characterId === request.characterId && target.prepared.idempotencyKey !== request.idempotencyKey && target.prepared.characterId !== request.characterId && request.picks.some((pick) => pick.forOther === true && pick.targetCharacterId === target.prepared.characterId) && value.sourceResult.receipt.idempotencyKey === request.idempotencyKey && value.sourceResult.receipt.characterId === request.characterId;
+}
+function isRestTransactionReceipt(value) {
+  if (!isRecord20(value) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.revision, 128) || typeof value.committedAt !== "string" || !Number.isFinite(Date.parse(value.committedAt)) || !isRecord20(value.event)) return false;
+  const event = value.event;
+  return event.id === value.idempotencyKey && event.type === "rest.completed" && event.characterId === value.characterId && validText(event.actorId, 128) && validText(event.buttonId, 128) && validText(event.buttonName, 100) && Array.isArray(event.picks) && event.picks.length <= 48 && isRecord20(event.spends) && Array.isArray(event.resourceChanges) && Array.isArray(event.counterChanges) && Array.isArray(event.formulaRolls) && Array.isArray(event.skipped) && typeof event.createdAt === "string" && Number.isFinite(Date.parse(event.createdAt));
+}
+function isCommittedRemoteRest(value) {
+  if (!isRecord20(value) || !isSharedRestLogEntry(value.entry) || !isRecord20(value.result) || !isRestTransactionReceipt(value.result.receipt) || !isCalculation(value.result.calculation) || typeof value.result.replayed !== "boolean") return false;
+  return value.result.receipt.idempotencyKey === value.entry.idempotencyKey;
+}
+function stableJson3(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson3).join(",")}]`;
+  if (isRecord20(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson3(value[key])}`).join(",")}}`;
+  return JSON.stringify(value) ?? "null";
+}
+function sameJson(left, right) {
+  return stableJson3(left) === stableJson3(right);
+}
+function sameRestState(left, right) {
+  return left.version === 2 && left.templateId === right.templateId && left.templateFingerprint === right.templateFingerprint && (left.restFingerprint === void 0 || left.restFingerprint === right.restFingerprint) && sameJson(left.snapshot.data, right.snapshot.data) && sameJson(left.numericFields, right.numericFields);
+}
+function isRestStateApprovalProposal(value) {
+  if (!isRecord20(value) || !validText(value.proposalId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || value.reason !== "initial-approval" && value.reason !== "state-changed" || !isRemoteRestProfile(value.profile)) return false;
+  return true;
+}
+var import_node_crypto6, RestStateApprovalRequiredError, RestSessionAuthority;
+var init_restSessionAuthority = __esm({
+  "src/server/rest/restSessionAuthority.ts"() {
+    "use strict";
+    import_node_crypto6 = require("node:crypto");
+    init_opaqueCharacterId();
+    init_parser();
+    init_roller();
+    init_transaction();
+    init_engine();
+    init_remoteProfile();
+    init_model();
+    init_restModel();
+    RestStateApprovalRequiredError = class extends Error {
+      proposalId;
+      constructor(proposalId, message = "The GM must approve this character's initial Rest Resources and Counters before network Rest can be used.") {
+        super(message);
+        this.name = "RestStateApprovalRequiredError";
+        this.proposalId = proposalId;
+      }
+    };
+    RestSessionAuthority = class {
+      profiles = /* @__PURE__ */ new Map();
+      stateProposals = /* @__PURE__ */ new Map();
+      pending = /* @__PURE__ */ new Map();
+      forOthersPending = /* @__PURE__ */ new Map();
+      completed = /* @__PURE__ */ new Map();
+      activeByProfile = /* @__PURE__ */ new Map();
+      forOthersGrants = /* @__PURE__ */ new Map();
+      log = new RestLogStore();
+      /** Returns only minimal metadata for GM permission management; no Field values or Vault paths. */
+      getCharacterDirectory() {
+        return [...this.profiles.values()].flatMap((owned) => {
+          if (owned.profile.version !== 2) return [];
+          const parsed = readRestButtons(owned.profile.snapshot.template.recovery);
+          const hasForOthersActions = parsed.buttons.some((button2) => button2.choices?.some((choice) => choice.actions.some((action) => action.forOthers === true)));
+          return [{
+            ownerPlayerId: owned.ownerPlayerId,
+            characterId: owned.profile.characterId,
+            characterName: owned.profile.characterName,
+            templateId: owned.profile.templateId,
+            templateFingerprint: owned.profile.templateFingerprint,
+            stateApproved: owned.stateApproved,
+            hasForOthersActions
+          }];
+        }).sort((a, b) => a.characterName.localeCompare(b.characterName));
+      }
+      /** Opaque aliases for this player's characters whose current Rest state was approved by the GM. */
+      getApprovedCharacterIds(playerId) {
+        if (!validText(playerId, 128)) return [];
+        return [...this.profiles.entries()].filter(([, owned]) => owned.ownerPlayerId === playerId && owned.profile.version === 2 && owned.stateApproved).map(([, owned]) => owned.profile.characterId).sort();
+      }
+      /**
+       * Campaign entry codes restore roster identity, not approval of the current character sheet.
+       * Require fresh GM review for all idle Rest profiles when a campaign player joins a new host
+       * session. Profiles participating in a prepared transaction stay approved until that exact
+       * transaction can be recovered and acknowledged.
+       */
+      requireFreshApprovalForPlayer(playerId) {
+        if (!validText(playerId, 128)) throw new Error("The campaign player identity is invalid.");
+        for (const [key, owned] of this.profiles) {
+          if (owned.ownerPlayerId === playerId && !this.activeByProfile.has(key)) owned.stateApproved = false;
+        }
+        for (const [proposalId, proposal] of this.stateProposals) {
+          if (proposal.ownerPlayerId === playerId) this.stateProposals.delete(proposalId);
+        }
+        for (const [grantId, grant] of this.forOthersGrants) {
+          if (grant.sourcePlayerId === playerId || grant.targetPlayerId === playerId) this.forOthersGrants.delete(grantId);
+        }
+      }
+      listForOthersGrants() {
+        return [...this.forOthersGrants.values()].map((grant) => clone4(grant));
+      }
+      /** GM-only API: grant or revoke one source-character -> beneficiary-character relationship. */
+      setForOthersGrant(sourcePlayerId, sourceCharacterId, targetCharacterId, enabled) {
+        if (!validText(sourcePlayerId, 128) || !isOpaqueCharacterId(sourceCharacterId) || !isOpaqueCharacterId(targetCharacterId) || sourceCharacterId === targetCharacterId || typeof enabled !== "boolean") {
+          throw new Error("The For Others permission request is invalid.");
+        }
+        if (!enabled) {
+          for (const [key2, grant2] of this.forOthersGrants) {
+            if (grant2.sourcePlayerId === sourcePlayerId && grant2.sourceCharacterId === sourceCharacterId && grant2.targetCharacterId === targetCharacterId) {
+              this.forOthersGrants.delete(key2);
+            }
+          }
+          return null;
+        }
+        const source = this.profiles.get(profileKey(sourcePlayerId, sourceCharacterId));
+        const targetEntry = [...this.profiles.values()].find((owned) => owned.profile.characterId === targetCharacterId);
+        if (!source || !source.stateApproved || source.profile.version !== 2) throw new Error("The source character must have an approved Rest state.");
+        if (!targetEntry || !targetEntry.stateApproved || targetEntry.profile.version !== 2) throw new Error("The target character must have an approved Rest state.");
+        if (targetEntry.ownerPlayerId === sourcePlayerId) throw new Error("For Others permissions must target a character owned by another player.");
+        if (source.profile.templateId !== targetEntry.profile.templateId || source.profile.templateFingerprint !== targetEntry.profile.templateFingerprint) {
+          throw new Error("For Others currently requires both characters to use the same GM-matched Template and execution fingerprint.");
+        }
+        const parsed = readRestButtons(source.profile.snapshot.template.recovery);
+        if (parsed.issues.length || !parsed.buttons.some((button2) => button2.choices?.some((choice) => choice.actions.some((action) => action.forOthers === true)))) {
+          throw new Error("The source Template has no valid Rest action marked May be taken for another character.");
+        }
+        const key = forOthersGrantKey(sourcePlayerId, sourceCharacterId, targetEntry.ownerPlayerId, targetCharacterId);
+        const grant = {
+          grantId: (0, import_node_crypto6.randomUUID)(),
+          sourcePlayerId,
+          sourceCharacterId,
+          targetPlayerId: targetEntry.ownerPlayerId,
+          targetCharacterId,
+          templateId: source.profile.templateId,
+          templateFingerprint: source.profile.templateFingerprint,
+          grantedAt: Date.now()
+        };
+        this.forOthersGrants.set(key, grant);
+        return clone4(grant);
+      }
+      /** Only explicitly granted, GM-approved, other-player characters are disclosed to the client. */
+      listForOthersTargets(sourcePlayerId, sourceCharacterId) {
+        const source = this.profiles.get(profileKey(sourcePlayerId, sourceCharacterId));
+        if (!source || !source.stateApproved || source.profile.version !== 2) return [];
+        const targets = [];
+        for (const grant of this.forOthersGrants.values()) {
+          if (grant.sourcePlayerId !== sourcePlayerId || grant.sourceCharacterId !== sourceCharacterId) continue;
+          const target = this.profiles.get(profileKey(grant.targetPlayerId, grant.targetCharacterId));
+          if (!target || !target.stateApproved || target.profile.version !== 2 || target.profile.templateId !== source.profile.templateId || target.profile.templateFingerprint !== source.profile.templateFingerprint || grant.templateId !== source.profile.templateId || grant.templateFingerprint !== source.profile.templateFingerprint) continue;
+          targets.push({ characterId: grant.targetCharacterId, characterName: target.profile.characterName, ownerPlayerId: grant.targetPlayerId });
+        }
+        return targets.sort((a, b) => a.characterName.localeCompare(b.characterName));
+      }
+      /** Removes stale profiles when the GM's trusted Template catalog changes. Pending Rest commits block removal. */
+      pruneProfilesAgainstTemplates(restFingerprints, executionFingerprints = restFingerprints) {
+        const matchesCurrentTemplate = (profile) => {
+          if (profile.version !== 2) return false;
+          const expected = profile.restFingerprint === void 0 ? executionFingerprints.get(profile.templateId) : restFingerprints.get(profile.templateId);
+          const actual = profile.restFingerprint ?? profile.templateFingerprint;
+          return expected !== void 0 && expected === actual;
+        };
+        const stale = [];
+        for (const [key, proposal] of this.stateProposals) {
+          if (!matchesCurrentTemplate(proposal.profile)) this.stateProposals.delete(key);
+        }
+        for (const [key, owned] of this.profiles) {
+          if (matchesCurrentTemplate(owned.profile)) continue;
+          if (this.activeByProfile.has(key)) continue;
+          stale.push(key);
+        }
+        for (const key of stale) this.profiles.delete(key);
+        this.pruneForOthersGrants();
+        return stale.length;
+      }
+      pruneForOthersGrants() {
+        for (const [key, grant] of this.forOthersGrants) {
+          const source = this.profiles.get(profileKey(grant.sourcePlayerId, grant.sourceCharacterId));
+          const target = this.profiles.get(profileKey(grant.targetPlayerId, grant.targetCharacterId));
+          if (!source?.stateApproved || source.profile.version !== 2 || !target?.stateApproved || target.profile.version !== 2 || source.profile.templateId !== grant.templateId || target.profile.templateId !== grant.templateId || source.profile.templateFingerprint !== grant.templateFingerprint || target.profile.templateFingerprint !== grant.templateFingerprint) this.forOthersGrants.delete(key);
+        }
+      }
+      syncProfile(playerId, profile, playerName = "Player") {
+        if (!validText(playerId, 128) || !isRemoteRestProfile(profile) || typeof profile.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(profile.restFingerprint)) {
+          throw new Error("The Rest profile is invalid or exceeds the supported privacy/size limits.");
+        }
+        const key = profileKey(playerId, profile.characterId);
+        if (this.activeByProfile.has(key)) throw new Error("This character has a Rest awaiting local confirmation. Finish or recover it before syncing another profile revision.");
+        const profileAliasCollision = [...this.profiles.entries()].some(([otherKey, owned]) => otherKey !== key && owned.profile.characterId === profile.characterId);
+        const proposalAliasCollision = [...this.stateProposals.entries()].some(([otherKey, proposal]) => otherKey !== key && proposal.profile.characterId === profile.characterId);
+        if (profileAliasCollision || proposalAliasCollision) throw new Error("This opaque character ID is already claimed by another player profile or pending proposal. Refresh the local character alias before syncing.");
+        const existing = this.profiles.get(key);
+        if (!existing || !existing.stateApproved) {
+          const proposal = this.queueStateProposal(playerId, playerName, profile, existing ? "state-changed" : "initial-approval");
+          throw new RestStateApprovalRequiredError(proposal.proposalId);
+        }
+        if (existing.profile.version !== 2 || existing.profile.templateId !== profile.templateId || existing.profile.templateFingerprint !== profile.templateFingerprint || existing.profile.restFingerprint !== void 0 && existing.profile.restFingerprint !== profile.restFingerprint) {
+          const proposal = this.queueStateProposal(playerId, playerName, profile, "state-changed");
+          existing.stateApproved = false;
+          this.pruneForOthersGrants();
+          throw new RestStateApprovalRequiredError(proposal.proposalId, "The Rest Template or character state changed. The GM must review the new state before further Rest actions.");
+        }
+        if (!sameRestState(existing.profile, profile)) {
+          const proposal = this.queueStateProposal(playerId, playerName, profile, "state-changed");
+          existing.stateApproved = false;
+          this.pruneForOthersGrants();
+          throw new RestStateApprovalRequiredError(proposal.proposalId, "The character's Resources, Counters or Rest reference values differ from the GM-approved state. The GM must review the changes.");
+        }
+        const updatedProfile = {
+          ...clone4(existing.profile),
+          characterName: profile.characterName,
+          restFingerprint: profile.restFingerprint,
+          snapshot: { ...clone4(existing.profile.snapshot), revision: profile.snapshot.revision }
+        };
+        existing.profile = updatedProfile;
+        this.stateProposals.delete(key);
+        return clone4(updatedProfile);
+      }
+      queueStateProposal(playerId, playerName, profile, reason) {
+        const key = profileKey(playerId, profile.characterId);
+        const current = this.stateProposals.get(key);
+        if (current && current.profile.snapshot.revision === profile.snapshot.revision && current.profile.templateFingerprint === profile.templateFingerprint && (current.profile.restFingerprint === void 0 || current.profile.restFingerprint === profile.restFingerprint) && sameJson(current.profile.snapshot.data, profile.snapshot.data) && sameJson(current.profile.numericFields, profile.numericFields)) return clone4(current);
+        const proposal = {
+          proposalId: `rest-state-${(0, import_node_crypto6.randomUUID)()}`,
+          ownerPlayerId: playerId,
+          playerName: playerName.slice(0, 40),
+          submittedAt: Date.now(),
+          reason,
+          profile: clone4(profile)
+        };
+        this.stateProposals.set(key, proposal);
+        return clone4(proposal);
+      }
+      listStateProposals() {
+        return [...this.stateProposals.values()].map((proposal) => clone4(proposal));
+      }
+      approveStateProposal(proposalId) {
+        const match = [...this.stateProposals.entries()].find(([, proposal2]) => proposal2.proposalId === proposalId);
+        if (!match) throw new Error("This Rest state proposal is no longer pending.");
+        const [key, proposal] = match;
+        if (this.activeByProfile.has(key)) throw new Error("This character has a Rest awaiting confirmation and cannot change its approved state yet.");
+        const aliasCollision = [...this.profiles.entries()].some(([otherKey, owned2]) => otherKey !== key && owned2.profile.characterId === proposal.profile.characterId) || [...this.stateProposals.entries()].some(([otherKey, other]) => otherKey !== key && other.profile.characterId === proposal.profile.characterId);
+        if (aliasCollision) throw new Error("This opaque character ID is already claimed by another player profile or pending proposal. The GM must ask the player to refresh the local character alias.");
+        const owned = this.createOwnedProfile(proposal.ownerPlayerId, proposal.profile, void 0, true);
+        this.profiles.set(key, owned);
+        this.stateProposals.delete(key);
+        this.pruneForOthersGrants();
+        return clone4(owned.profile);
+      }
+      rejectStateProposal(proposalId) {
+        const match = [...this.stateProposals.entries()].find(([, proposal]) => proposal.proposalId === proposalId);
+        if (!match) return false;
+        this.stateProposals.delete(match[0]);
+        return true;
+      }
+      createOwnedProfile(playerId, profile, data, stateApproved = false) {
+        const repository = new InMemoryRestStateRepository();
+        repository.seed({ ...clone4(profile.snapshot), data: clone4(data ?? profile.snapshot.data) });
+        const coordinator = new RestTransactionCoordinator(repository, {
+          authorize: async (actorId, characterId) => actorId === playerId && characterId === profile.characterId,
+          resolveNumericField: (fieldKey) => {
+            const value = profile.numericFields[fieldKey];
+            return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9 ? value : null;
+          },
+          roll: (formula) => {
+            const parsed = parseForgeRawFormula(formula);
+            if (!parsed.ok) return null;
+            try {
+              return rollParsedFormula(parsed).total;
+            } catch {
+              return null;
+            }
+          }
+        });
+        return { ownerPlayerId: playerId, profile: clone4(profile), repository, coordinator, stateApproved };
+      }
+      async prepare(playerId, requestId, request) {
+        if (!validText(playerId, 128) || !validText(requestId, 100) || !validText(request.characterId, 2048) || !validText(request.restButtonId, 128) || !validText(request.expectedRevision, 128) || !validText(request.idempotencyKey, 128) || !Array.isArray(request.picks) || request.picks.length > 48 || !request.spends || typeof request.spends !== "object" || Array.isArray(request.spends)) {
+          throw new Error("The Rest request is invalid.");
+        }
+        const fingerprint = requestFingerprint(request);
+        const completed = this.completed.get(request.idempotencyKey);
+        if (completed) {
+          if (completed.ownerPlayerId !== playerId || completed.fingerprint !== fingerprint) throw new Error("This Rest idempotency key was already used for a different request.");
+          return clone4(completed.committed);
+        }
+        const waiting = this.pending.get(request.idempotencyKey);
+        if (waiting) {
+          if (waiting.ownerPlayerId !== playerId || requestFingerprint(waiting.request) !== fingerprint) throw new Error("This Rest idempotency key is already awaiting a different operation.");
+          waiting.requestId = requestId;
+          waiting.prepared = { ...waiting.prepared, requestId };
+          return { pending: true, prepared: clone4(waiting.prepared) };
+        }
+        const waitingForOthers = this.forOthersPending.get(request.idempotencyKey);
+        if (waitingForOthers) {
+          if (waitingForOthers.ownerPlayerId !== playerId || requestFingerprint(waitingForOthers.request) !== fingerprint) {
+            throw new Error("This Rest idempotency key is already awaiting a different coordinated For Others operation.");
+          }
+          waitingForOthers.requestId = requestId;
+          waitingForOthers.source.prepared = { ...waitingForOthers.source.prepared, requestId };
+          return this.toPreparedForOthers(waitingForOthers);
+        }
+        if (request.picks.some((pick) => pick.forOther === true)) {
+          return this.prepareForOthers(playerId, requestId, request);
+        }
+        const key = profileKey(playerId, request.characterId);
+        const owned = this.profiles.get(key);
+        if (!owned && this.stateProposals.has(key)) {
+          throw new Error("The GM must approve this character's initial Resources and Counters before network Rest can be used.");
+        }
+        if (!owned || owned.ownerPlayerId !== playerId) throw new Error("Sync your own Forge character before requesting its Rest.");
+        if (!owned.stateApproved) throw new Error("The GM must approve this character's current Resources and Counters before network Rest can be used.");
+        if (owned.profile.version !== 2) throw new Error("This Rest profile predates Template matching. Sync the character again before starting a new Rest.");
+        const sourceProfile = owned.profile;
+        if (sourceProfile.snapshot.revision !== request.expectedRevision) throw new Error("The character changed after its Rest profile was synced. Reload the Rest screen and try again.");
+        if (this.activeByProfile.has(key)) throw new Error("A Rest transaction for this character is already awaiting confirmation.");
+        const parsedButtons = readRestButtons(owned.profile.snapshot.template.recovery);
+        const selectedButton = parsedButtons.buttons.find((button2) => button2.id === request.restButtonId);
+        if (!selectedButton || parsedButtons.issues.length) throw new Error("The selected Rest button is not valid in the approved GM Template.");
+        const resolvedPicks = request.picks.map((pick) => {
+          if (pick.forOther !== true) return clone4(pick);
+          if (!pick.targetCharacterId) throw new Error("Choose a GM-authorized target character for every For Others action.");
+          const choice = selectedButton.choices?.find((item) => item.id === pick.choice);
+          const action = choice?.actions.find((item) => item.id === pick.action);
+          if (!action?.forOthers) throw new Error("The selected action is not marked May be taken for another character in the trusted Template.");
+          const target = [...this.profiles.values()].find((item) => item.profile.characterId === pick.targetCharacterId);
+          if (!target || !target.stateApproved || target.profile.version !== 2 || target.ownerPlayerId === playerId) throw new Error("The selected target is not another player\u2019s GM-approved character.");
+          if (target.profile.templateId !== sourceProfile.templateId || target.profile.templateFingerprint !== sourceProfile.templateFingerprint) {
+            throw new Error("The target character no longer matches the source character\u2019s GM-approved Template.");
+          }
+          const grantKey = forOthersGrantKey(playerId, request.characterId, target.ownerPlayerId, pick.targetCharacterId);
+          const grant = this.forOthersGrants.get(grantKey);
+          if (!grant || grant.templateFingerprint !== sourceProfile.templateFingerprint) throw new Error("The GM has not authorized this character to receive this For Others action.");
+          return { ...clone4(pick), targetCharacterName: target.profile.characterName };
+        });
+        const result = await owned.coordinator.execute({
+          actorId: playerId,
+          characterId: request.characterId,
+          buttonId: request.restButtonId,
+          idempotencyKey: request.idempotencyKey,
+          picks: resolvedPicks,
+          spends: request.spends
+        });
+        const after = await owned.repository.readCharacter(request.characterId);
+        if (!after) throw new Error("The host could not read the prepared Rest state.");
+        const commitRequest = {
+          idempotencyKey: request.idempotencyKey,
+          characterId: request.characterId,
+          expectedRevision: request.expectedRevision,
+          nextData: after.data,
+          event: result.receipt.event
+        };
+        const prepared = {
+          requestId,
+          idempotencyKey: request.idempotencyKey,
+          characterId: request.characterId,
+          characterName: owned.profile.characterName,
+          commitRequest,
+          calculation: result.calculation,
+          replayed: result.replayed
+        };
+        if (new TextEncoder().encode(JSON.stringify(prepared)).length > 13 * 1024) {
+          throw new Error("The prepared Rest changes are too large to transmit. Reduce the number of affected Resources or Counters.");
+        }
+        this.pending.set(request.idempotencyKey, {
+          ownerPlayerId: playerId,
+          requestId,
+          request: clone4(request),
+          prepared,
+          result: { receipt: result.receipt, calculation: result.calculation, replayed: result.replayed }
+        });
+        this.activeByProfile.set(key, request.idempotencyKey);
+        return clone4(prepared);
+      }
+      toPreparedForOthers(pending) {
+        return {
+          kind: "for-others",
+          transactionId: pending.transactionId,
+          requestId: pending.requestId,
+          idempotencyKey: pending.request.idempotencyKey,
+          source: clone4(pending.source),
+          target: clone4(pending.target)
+        };
+      }
+      /**
+       * Prepares a two-character Rest operation. The source button's direct rules and ordinary
+       * picks run against the source. Each For Others action runs against the recipient's own
+       * approved state. Spend rules inside a target action are rejected for now: Forge does not
+       * declare a payer policy, so this implementation never guesses which character pays.
+       */
+      async prepareForOthers(playerId, requestId, request) {
+        const sourceKey = profileKey(playerId, request.characterId);
+        const source = this.profiles.get(sourceKey);
+        if (!source || !source.stateApproved || source.profile.version !== 2) {
+          throw new Error("Sync and obtain GM approval for the source character before using For Others.");
+        }
+        const sourceProfile = source.profile;
+        if (sourceProfile.snapshot.revision !== request.expectedRevision) {
+          throw new Error("The source character changed after its Rest profile was synchronized. Reload Rest and try again.");
+        }
+        if (this.activeByProfile.has(sourceKey)) throw new Error("The source character already has a Rest transaction awaiting confirmation.");
+        const targetIds = [...new Set(request.picks.filter((pick) => pick.forOther === true).map((pick) => pick.targetCharacterId ?? ""))];
+        if (targetIds.length !== 1 || !isOpaqueCharacterId(targetIds[0])) {
+          throw new Error("A coordinated For Others Rest must target exactly one approved recipient character. Select one recipient for all For Others actions in this Rest.");
+        }
+        const targetCharacterId = targetIds[0];
+        const targetEntry = [...this.profiles.values()].find((owned) => owned.profile.characterId === targetCharacterId);
+        if (!targetEntry || !targetEntry.stateApproved || targetEntry.profile.version !== 2 || targetEntry.ownerPlayerId === playerId) {
+          throw new Error("The selected recipient must be another player\u2019s GM-approved character.");
+        }
+        const targetProfile = targetEntry.profile;
+        const targetKey = profileKey(targetEntry.ownerPlayerId, targetCharacterId);
+        if (this.activeByProfile.has(targetKey)) throw new Error("The recipient character already has another Rest transaction awaiting confirmation.");
+        if (targetProfile.snapshot.revision.length === 0) throw new Error("The recipient character has no valid Forge revision.");
+        if (targetProfile.templateId !== sourceProfile.templateId || targetProfile.templateFingerprint !== sourceProfile.templateFingerprint) {
+          throw new Error("The recipient no longer matches the source character\u2019s GM-approved Template and execution fingerprint.");
+        }
+        const sourceParsed = readRestButtons(sourceProfile.snapshot.template.recovery);
+        const targetParsed = readRestButtons(targetProfile.snapshot.template.recovery);
+        const sourceButton = sourceParsed.buttons.find((button2) => button2.id === request.restButtonId);
+        const targetButton = targetParsed.buttons.find((button2) => button2.id === request.restButtonId);
+        if (sourceParsed.issues.length || targetParsed.issues.length || !sourceButton || !targetButton) {
+          throw new Error("The Rest button is not valid in both GM-matched Templates.");
+        }
+        const targetPicks = request.picks.filter((pick) => pick.forOther === true);
+        const sourcePicks = request.picks.map((pick) => {
+          if (pick.forOther !== true) return clone4(pick);
+          const choice = sourceButton.choices?.find((item) => item.id === pick.choice);
+          const action = choice?.actions.find((item) => item.id === pick.action);
+          if (!action?.forOthers) throw new Error("The selected action is not marked May be taken for another character in the trusted Template.");
+          const grantKey = forOthersGrantKey(playerId, request.characterId, targetEntry.ownerPlayerId, targetCharacterId);
+          const grant = this.forOthersGrants.get(grantKey);
+          if (!grant || grant.templateId !== sourceProfile.templateId || grant.templateFingerprint !== sourceProfile.templateFingerprint) {
+            throw new Error("The GM has not authorized this character (source/recipient pair).");
+          }
+          return { ...clone4(pick), targetCharacterName: targetProfile.characterName };
+        });
+        const selectedTargetActions = targetPicks.map((pick) => {
+          const choice = targetButton.choices?.find((item) => item.id === pick.choice);
+          const action = choice?.actions.find((item) => item.id === pick.action);
+          if (!action?.forOthers) throw new Error("A selected recipient action no longer exists or is not marked For Others in the GM Template.");
+          if (action.rules.some((rule) => rule.does === "spend")) {
+            throw new Error(`The For Others action \u201C${action.name}\u201D contains Spend rules. Cross-character Spend is disabled until the Template defines an explicit payer; no character was charged.`);
+          }
+          return { pick, action };
+        });
+        if (targetPicks.length === 0 || selectedTargetActions.length !== targetPicks.length) {
+          throw new Error("Select at least one valid For Others action.");
+        }
+        const targetActionsByChoice = /* @__PURE__ */ new Map();
+        const targetCountsByChoice = /* @__PURE__ */ new Map();
+        for (const { pick, action } of selectedTargetActions) {
+          const actions = targetActionsByChoice.get(pick.choice) ?? /* @__PURE__ */ new Map();
+          actions.set(action.id, clone4(action));
+          targetActionsByChoice.set(pick.choice, actions);
+          targetCountsByChoice.set(pick.choice, (targetCountsByChoice.get(pick.choice) ?? 0) + 1);
+        }
+        const syntheticChoices = (targetButton.choices ?? []).flatMap((choice) => {
+          const actions = targetActionsByChoice.get(choice.id);
+          if (!actions) return [];
+          const count = targetCountsByChoice.get(choice.id) ?? 0;
+          return [{ ...clone4(choice), min: 0, max: count, repeat: true, actions: [...actions.values()] }];
+        });
+        const targetOnlyButton = { ...clone4(targetButton), rules: [], choices: syntheticChoices };
+        const targetOnlyPicks = targetPicks.map(({ choice, action }) => ({ choice, action }));
+        const sourceResult = await source.coordinator.execute({
+          actorId: playerId,
+          characterId: request.characterId,
+          buttonId: request.restButtonId,
+          idempotencyKey: request.idempotencyKey,
+          picks: sourcePicks,
+          spends: request.spends
+        });
+        try {
+          const targetSnapshot = await targetEntry.repository.readCharacter(targetCharacterId);
+          if (!targetSnapshot) throw new Error("The host could not load the approved recipient Rest state.");
+          const targetCalculation = calculateForgeRest({
+            template: targetSnapshot.template,
+            data: targetSnapshot.data,
+            button: targetOnlyButton,
+            picks: targetOnlyPicks,
+            spends: {},
+            resolveNumericField: (fieldKey) => {
+              const value = targetProfile.numericFields[fieldKey];
+              return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9 ? value : null;
+            },
+            roll: (formula) => {
+              const parsed = parseForgeRawFormula(formula);
+              if (!parsed.ok) return null;
+              try {
+                return rollParsedFormula(parsed).total;
+              } catch {
+                return null;
+              }
+            }
+          });
+          if (restCalculationHasBlockingSkips(targetCalculation)) {
+            const reasons = [...new Set(targetCalculation.skipped.map((skip) => `${skip.field || skip.ref}: ${skip.reason}${skip.reference ? ` (${skip.reference})` : ""}`))];
+            throw new Error(`The recipient\u2019s Rest action could not be calculated: ${reasons.join("; ")}.`);
+          }
+          const targetIdempotencyKey = (0, import_node_crypto6.randomUUID)();
+          const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+          const targetEvent = {
+            id: targetIdempotencyKey,
+            type: "rest.completed",
+            characterId: targetCharacterId,
+            actorId: playerId,
+            buttonId: targetButton.id,
+            buttonName: targetButton.name,
+            picks: clone4(targetOnlyPicks),
+            spends: {},
+            counterChanges: clone4(targetCalculation.counterChanges),
+            resourceChanges: clone4(targetCalculation.resourceChanges),
+            formulaRolls: clone4(targetCalculation.formulaRolls),
+            skipped: clone4(targetCalculation.skipped),
+            createdAt
+          };
+          const targetPrepared = {
+            requestId: (0, import_node_crypto6.randomUUID)(),
+            idempotencyKey: targetIdempotencyKey,
+            characterId: targetCharacterId,
+            characterName: targetProfile.characterName,
+            commitRequest: {
+              idempotencyKey: targetIdempotencyKey,
+              characterId: targetCharacterId,
+              expectedRevision: targetSnapshot.revision,
+              nextData: clone4(targetCalculation.data),
+              event: targetEvent
+            },
+            calculation: {
+              resourceChanges: clone4(targetCalculation.resourceChanges),
+              counterChanges: clone4(targetCalculation.counterChanges),
+              formulaRolls: clone4(targetCalculation.formulaRolls),
+              skipped: clone4(targetCalculation.skipped)
+            },
+            replayed: false
+          };
+          const sourceAfter = await source.repository.readCharacter(request.characterId);
+          if (!sourceAfter) throw new Error("The host could not read the prepared source Rest state.");
+          const sourcePrepared = {
+            requestId,
+            idempotencyKey: request.idempotencyKey,
+            characterId: request.characterId,
+            characterName: sourceProfile.characterName,
+            commitRequest: {
+              idempotencyKey: request.idempotencyKey,
+              characterId: request.characterId,
+              expectedRevision: request.expectedRevision,
+              nextData: clone4(sourceAfter.data),
+              event: sourceResult.receipt.event
+            },
+            calculation: clone4(sourceResult.calculation),
+            replayed: sourceResult.replayed
+          };
+          const transactionId = (0, import_node_crypto6.randomUUID)();
+          const sourceDelivery = {
+            transactionId,
+            parentIdempotencyKey: request.idempotencyKey,
+            participantRole: "source",
+            participantPlayerId: playerId,
+            otherCharacterName: targetProfile.characterName,
+            prepared: sourcePrepared
+          };
+          const targetDelivery = {
+            transactionId,
+            parentIdempotencyKey: request.idempotencyKey,
+            participantRole: "target",
+            participantPlayerId: targetEntry.ownerPlayerId,
+            otherCharacterName: sourceProfile.characterName,
+            prepared: targetPrepared
+          };
+          const actionNames = [...new Set(selectedTargetActions.map(({ action }) => action.name))];
+          const pending = {
+            transactionId,
+            ownerPlayerId: playerId,
+            targetPlayerId: targetEntry.ownerPlayerId,
+            requestId,
+            request: clone4(request),
+            source: sourceDelivery,
+            target: targetDelivery,
+            sourceResult: clone4(sourceResult),
+            sourceAcknowledgement: null,
+            targetAcknowledgement: null,
+            targetRequired: true,
+            targetActionNames: actionNames
+          };
+          this.forOthersPending.set(request.idempotencyKey, pending);
+          this.activeByProfile.set(sourceKey, request.idempotencyKey);
+          this.activeByProfile.set(targetKey, request.idempotencyKey);
+          targetEntry.repository.seed({ ...clone4(targetSnapshot), data: clone4(targetCalculation.data) });
+          return this.toPreparedForOthers(pending);
+        } catch (error) {
+          this.resetProfileState(source);
+          throw error;
+        }
+      }
+      pendingForOthersDeliveries(playerId) {
+        const result = [];
+        for (const pending of this.forOthersPending.values()) {
+          if (!pending.sourceAcknowledgement && pending.source.participantPlayerId === playerId) result.push(clone4(pending.source));
+          if (!pending.targetAcknowledgement && pending.target.participantPlayerId === playerId) result.push(clone4(pending.target));
+        }
+        return result;
+      }
+      /** Returns the original request correlation for a still-pending coordinated transaction. */
+      getForOthersPendingRequest(parentIdempotencyKey) {
+        const pending = this.forOthersPending.get(parentIdempotencyKey);
+        return pending ? {
+          requestId: pending.requestId,
+          ownerPlayerId: pending.ownerPlayerId,
+          targetPlayerId: pending.targetPlayerId
+        } : null;
+      }
+      acknowledgeForOthers(playerId, playerName, transactionId, parentIdempotencyKey, participantRole, characterId, success, updatedProfile, reason) {
+        const pending = this.forOthersPending.get(parentIdempotencyKey);
+        if (!pending || pending.transactionId !== transactionId) throw new Error("The coordinated For Others transaction is no longer pending.");
+        const delivery = participantRole === "source" ? pending.source : pending.target;
+        if (!delivery || delivery.participantPlayerId !== playerId || delivery.prepared.characterId !== characterId) {
+          throw new Error("This For Others acknowledgement does not belong to the connected player and character.");
+        }
+        if (!success) {
+          if (participantRole === "source") pending.sourceFailure = (reason || "The source character could not commit its Rest patch.").slice(0, 240);
+          else pending.targetFailure = (reason || "The recipient character could not commit its Rest patch.").slice(0, 240);
+          return null;
+        }
+        const ownedForAcknowledgement = this.profiles.get(profileKey(playerId, characterId));
+        const approvedForAcknowledgement = ownedForAcknowledgement?.profile.version === 2 ? ownedForAcknowledgement.profile : null;
+        if (!isRemoteRestProfile(updatedProfile) || updatedProfile.characterId !== characterId || updatedProfile.snapshot.revision === delivery.prepared.commitRequest.expectedRevision || !approvedForAcknowledgement || updatedProfile.templateId !== approvedForAcknowledgement.templateId || updatedProfile.templateFingerprint !== approvedForAcknowledgement.templateFingerprint || !sameJson(updatedProfile.snapshot.data, delivery.prepared.commitRequest.nextData)) {
+          throw new Error("The player acknowledgement does not match the prepared For Others character patch or a fresh Forge revision.");
+        }
+        if (participantRole === "source") {
+          pending.sourceAcknowledgement = clone4(updatedProfile);
+          pending.sourceFailure = void 0;
+        } else {
+          pending.targetAcknowledgement = clone4(updatedProfile);
+          pending.targetFailure = void 0;
+        }
+        if (!pending.sourceAcknowledgement || !pending.targetAcknowledgement) return null;
+        const source = this.profiles.get(profileKey(pending.ownerPlayerId, pending.source.prepared.characterId));
+        const target = this.profiles.get(profileKey(pending.targetPlayerId, pending.target.prepared.characterId));
+        if (!source || !target || !source.stateApproved || !target.stateApproved) {
+          throw new Error("A coordinated For Others participant lost its approved host profile before commit completion. The transaction remains locked for GM recovery.");
+        }
+        this.installAcknowledgedProfile(source, pending.source.prepared, pending.sourceAcknowledgement);
+        this.installAcknowledgedProfile(target, pending.target.prepared, pending.targetAcknowledgement);
+        const sourceReceipt = {
+          ...clone4(pending.sourceResult.receipt),
+          revision: pending.sourceAcknowledgement.snapshot.revision
+        };
+        const targetReceipt = {
+          idempotencyKey: pending.target.prepared.idempotencyKey,
+          characterId: pending.target.prepared.characterId,
+          revision: pending.targetAcknowledgement.snapshot.revision,
+          event: clone4(pending.target.prepared.commitRequest.event),
+          committedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        const entry = {
+          eventId: sourceReceipt.event.id,
+          requestId: pending.requestId,
+          idempotencyKey: pending.request.idempotencyKey,
+          playerId: pending.ownerPlayerId,
+          playerName: playerName.slice(0, 40),
+          characterId: pending.source.prepared.characterId,
+          characterName: pending.source.prepared.characterName,
+          buttonId: sourceReceipt.event.buttonId,
+          buttonName: sourceReceipt.event.buttonName,
+          receipt: sourceReceipt,
+          calculation: clone4(pending.sourceResult.calculation),
+          forOthers: {
+            targetPlayerId: pending.targetPlayerId,
+            targetCharacterId: pending.target.prepared.characterId,
+            targetCharacterName: pending.target.prepared.characterName,
+            actionNames: clone4(pending.targetActionNames),
+            targetReceipt,
+            calculation: clone4(pending.target.prepared.calculation)
+          },
+          createdAt: Date.parse(sourceReceipt.event.createdAt)
+        };
+        const committed = {
+          entry,
+          result: {
+            receipt: sourceReceipt,
+            calculation: clone4(pending.sourceResult.calculation),
+            replayed: pending.source.prepared.replayed
+          }
+        };
+        this.forOthersPending.delete(parentIdempotencyKey);
+        this.activeByProfile.delete(profileKey(pending.ownerPlayerId, pending.source.prepared.characterId));
+        this.activeByProfile.delete(profileKey(pending.targetPlayerId, pending.target.prepared.characterId));
+        this.completed.set(parentIdempotencyKey, {
+          ownerPlayerId: pending.ownerPlayerId,
+          fingerprint: requestFingerprint(pending.request),
+          committed: clone4(committed)
+        });
+        while (this.completed.size > 500) {
+          const oldest = this.completed.keys().next().value;
+          if (!oldest) break;
+          this.completed.delete(oldest);
+        }
+        this.log.add(entry);
+        return clone4(committed);
+      }
+      installAcknowledgedProfile(owned, prepared, updated) {
+        const canonicalProfile = clone4(owned.profile);
+        canonicalProfile.snapshot.revision = updated.snapshot.revision;
+        canonicalProfile.snapshot.data = clone4(prepared.commitRequest.nextData);
+        if (canonicalProfile.version === 2) {
+          for (const change of prepared.calculation.resourceChanges) {
+            const field = canonicalProfile.snapshot.template.fields.find((item) => item.key === change.field);
+            if ((field?.type === "number" || field?.type === "rating") && Object.prototype.hasOwnProperty.call(canonicalProfile.numericFields, change.field)) {
+              const tracked = isRecord20(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
+              const raw = tracked ?? canonicalProfile.snapshot.data[change.field];
+              if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 1e9) canonicalProfile.numericFields[change.field] = raw;
+            }
+          }
+        }
+        const refreshed = this.createOwnedProfile(owned.ownerPlayerId, canonicalProfile, canonicalProfile.snapshot.data, true);
+        owned.profile = refreshed.profile;
+        owned.repository = refreshed.repository;
+        owned.coordinator = refreshed.coordinator;
+        owned.stateApproved = true;
+      }
+      acknowledge(playerId, playerName, characterId, idempotencyKey, success, updatedProfile, failureReason) {
+        const completed = this.completed.get(idempotencyKey);
+        if (completed) {
+          if (completed.ownerPlayerId !== playerId || completed.committed.entry.characterId !== characterId) {
+            throw new Error("This completed Rest transaction belongs to another player or character.");
+          }
+          if (!success) throw new Error("This Rest transaction was already committed and cannot be rolled back by a repeated acknowledgement.");
+          return clone4(completed.committed);
+        }
+        const pending = this.pending.get(idempotencyKey);
+        if (!pending || pending.ownerPlayerId !== playerId || pending.request.characterId !== characterId) {
+          throw new Error("No matching Rest transaction is awaiting this player and character confirmation.");
+        }
+        const profile = this.profiles.get(profileKey(playerId, pending.request.characterId));
+        const key = profileKey(playerId, pending.request.characterId);
+        if (!success) {
+          pending.lastFailure = (failureReason?.trim() || "The player could not persist the Rest changes in its local Statblock Forge.").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 240);
+          throw new Error(`${pending.lastFailure} The prepared Rest remains pending; no shared Rest event was published.`);
+        }
+        if (!isRemoteRestProfile(updatedProfile) || updatedProfile.characterId !== pending.request.characterId || updatedProfile.snapshot.revision === pending.request.expectedRevision || profile?.profile.version === 2 && (updatedProfile.templateId !== profile.profile.templateId || updatedProfile.templateFingerprint !== profile.profile.templateFingerprint) || !sameJson(updatedProfile.snapshot.data, pending.prepared.commitRequest.nextData)) {
+          throw new Error("The player acknowledgement does not match the host-prepared Rest state or a fresh Forge revision.");
+        }
+        this.pending.delete(idempotencyKey);
+        this.activeByProfile.delete(key);
+        if (profile) {
+          const canonicalProfile = clone4(profile.profile);
+          canonicalProfile.snapshot.revision = updatedProfile.snapshot.revision;
+          canonicalProfile.snapshot.data = clone4(pending.prepared.commitRequest.nextData);
+          canonicalProfile.characterName = updatedProfile.characterName;
+          if (canonicalProfile.version === 2) {
+            for (const change of pending.result.receipt.event.resourceChanges) {
+              const field = canonicalProfile.snapshot.template.fields.find((item) => item.key === change.field);
+              if ((field?.type === "number" || field?.type === "rating") && Object.prototype.hasOwnProperty.call(canonicalProfile.numericFields, change.field)) {
+                const tracked = isRecord20(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
+                const raw = tracked ?? canonicalProfile.snapshot.data[change.field];
+                if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 1e9) canonicalProfile.numericFields[change.field] = raw;
+              }
+            }
+          }
+          const remainedApproved = profile.stateApproved;
+          const refreshed = this.createOwnedProfile(playerId, canonicalProfile, canonicalProfile.snapshot.data, remainedApproved);
+          profile.profile = refreshed.profile;
+          profile.repository = refreshed.repository;
+          profile.coordinator = refreshed.coordinator;
+          profile.stateApproved = remainedApproved;
+        }
+        const receipt = {
+          ...pending.result.receipt,
+          revision: updatedProfile.snapshot.revision
+        };
+        const entry = {
+          eventId: receipt.event.id,
+          requestId: pending.requestId,
+          idempotencyKey,
+          playerId,
+          playerName: playerName.slice(0, 40),
+          characterId: pending.request.characterId,
+          characterName: pending.prepared.characterName,
+          buttonId: receipt.event.buttonId,
+          buttonName: receipt.event.buttonName,
+          receipt,
+          calculation: pending.result.calculation,
+          createdAt: Date.parse(receipt.event.createdAt)
+        };
+        const committed = {
+          entry,
+          result: { ...pending.result, receipt, replayed: pending.prepared.replayed }
+        };
+        this.completed.set(idempotencyKey, { ownerPlayerId: playerId, fingerprint: requestFingerprint(pending.request), committed: clone4(committed) });
+        while (this.completed.size > 500) {
+          const oldest = this.completed.keys().next().value;
+          if (!oldest) break;
+          this.completed.delete(oldest);
+        }
+        this.log.add(entry);
+        return clone4(committed);
+      }
+      setPlayerName(playerId, displayName) {
+        for (const [idempotencyKey, value] of this.completed) {
+          if (value.ownerPlayerId !== playerId || value.committed.entry.playerName === displayName) continue;
+          value.committed.entry.playerName = displayName;
+          this.completed.set(idempotencyKey, value);
+        }
+      }
+      pendingForPlayer(playerId) {
+        return [...this.pending.values()].filter((item) => item.ownerPlayerId === playerId).map((item) => clone4(item.prepared));
+      }
+      /** Summarizes unresolved prepared operations without exposing patches or character data. */
+      listPendingOperations() {
+        const result = [];
+        for (const pending of this.pending.values()) {
+          result.push({
+            kind: "rest",
+            requestId: pending.requestId,
+            idempotencyKey: pending.prepared.idempotencyKey,
+            transactionId: null,
+            createdAt: Date.parse(pending.prepared.commitRequest.event.createdAt) || 0,
+            sourcePlayerId: pending.ownerPlayerId,
+            sourceCharacterId: pending.prepared.characterId,
+            sourceCharacterName: pending.prepared.characterName,
+            sourceAcknowledged: false,
+            sourceFailure: pending.lastFailure ?? null,
+            targetPlayerId: null,
+            targetCharacterId: null,
+            targetCharacterName: null,
+            targetAcknowledged: null,
+            targetFailure: null
+          });
+        }
+        for (const pending of this.forOthersPending.values()) {
+          result.push({
+            kind: "for-others",
+            requestId: pending.requestId,
+            idempotencyKey: pending.request.idempotencyKey,
+            transactionId: pending.transactionId,
+            createdAt: Date.parse(pending.source.prepared.commitRequest.event.createdAt) || 0,
+            sourcePlayerId: pending.ownerPlayerId,
+            sourceCharacterId: pending.source.prepared.characterId,
+            sourceCharacterName: pending.source.prepared.characterName,
+            sourceAcknowledged: pending.sourceAcknowledgement !== null,
+            sourceFailure: pending.sourceFailure ?? null,
+            targetPlayerId: pending.targetPlayerId,
+            targetCharacterId: pending.target.prepared.characterId,
+            targetCharacterName: pending.target.prepared.characterName,
+            targetAcknowledged: pending.targetAcknowledgement !== null,
+            targetFailure: pending.targetFailure ?? null
+          });
+        }
+        return result.sort((left, right) => left.createdAt - right.createdAt).map((item) => clone4(item));
+      }
+      getLog() {
+        return this.log.list();
+      }
+      exportState() {
+        return {
+          version: 4,
+          profiles: [...this.profiles.values()].map((owned) => ({ playerId: owned.ownerPlayerId, profile: clone4(owned.profile), stateApproved: owned.stateApproved })),
+          stateProposals: [...this.stateProposals.values()].map((proposal) => clone4(proposal)),
+          forOthersGrants: this.listForOthersGrants(),
+          pending: [...this.pending.values()].map((item) => clone4(item)),
+          completed: [...this.completed.entries()].map(([idempotencyKey, value]) => ({ idempotencyKey, ...clone4(value) })),
+          forOthersPending: [...this.forOthersPending.values()].map((item) => clone4(item)),
+          log: this.log.list()
+        };
+      }
+      restoreState(value) {
+        if (!isRecord20(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 || !Array.isArray(value.profiles) || value.version >= 2 && !Array.isArray(value.stateProposals) || value.version >= 3 && !Array.isArray(value.forOthersGrants) || value.version === 4 && !Array.isArray(value.forOthersPending) || !Array.isArray(value.pending) || !Array.isArray(value.completed) || !Array.isArray(value.log) || value.profiles.length > 256 || Array.isArray(value.stateProposals) && value.stateProposals.length > 256 || value.pending.length > 64 || value.completed.length > 500 || Array.isArray(value.forOthersPending) && value.forOthersPending.length > 64 || value.log.length > 500) {
+          throw new Error("Persisted Rest authority data is invalid or uses an unsupported schema. It was not discarded.");
+        }
+        const profiles = /* @__PURE__ */ new Map();
+        for (const item of value.profiles) {
+          if (!isRecord20(item) || !validText(item.playerId, 128) || !isPersistedRemoteRestProfile(item.profile)) {
+            throw new Error("Persisted Rest profile data is invalid. Host recovery was stopped to avoid losing pending operations.");
+          }
+          const persistedProfile = item.profile;
+          const key = profileKey(item.playerId, persistedProfile.characterId);
+          const characterAlias = persistedProfile.characterId;
+          const aliasCollision = [...profiles.entries()].some(([profileEntryKey, owned]) => profileEntryKey !== key && owned.profile.characterId === characterAlias);
+          if (profiles.has(key)) throw new Error("Persisted Rest profiles contain a duplicate player/character pair.");
+          if (aliasCollision) throw new Error("Persisted Rest profiles contain a duplicate opaque character alias across players.");
+          const stateApproved = value.version >= 2 && item.stateApproved === true;
+          profiles.set(key, this.createOwnedProfile(item.playerId, persistedProfile, void 0, stateApproved));
+        }
+        const stateProposals = /* @__PURE__ */ new Map();
+        if (value.version >= 2) {
+          for (const proposal of value.stateProposals) {
+            if (!isRestStateApprovalProposal(proposal)) throw new Error("Persisted Rest state approval proposal is invalid.");
+            const key = profileKey(proposal.ownerPlayerId, proposal.profile.characterId);
+            const aliasCollision = [...profiles.entries()].some(([profileEntryKey, owned]) => profileEntryKey !== key && owned.profile.characterId === proposal.profile.characterId) || [...stateProposals.entries()].some(([proposalEntryKey, existing]) => proposalEntryKey !== key && existing.profile.characterId === proposal.profile.characterId);
+            if (stateProposals.has(key) || aliasCollision) throw new Error("Persisted Rest state proposals contain a duplicate character alias.");
+            stateProposals.set(key, clone4(proposal));
+          }
+        }
+        const grants = /* @__PURE__ */ new Map();
+        if (value.version >= 3) {
+          for (const rawGrant of value.forOthersGrants) {
+            if (!isForOthersGrant(rawGrant)) throw new Error("Persisted For Others grant is invalid.");
+            const source = profiles.get(profileKey(rawGrant.sourcePlayerId, rawGrant.sourceCharacterId));
+            const target = profiles.get(profileKey(rawGrant.targetPlayerId, rawGrant.targetCharacterId));
+            const sourceButtons = source?.profile.version === 2 ? readRestButtons(source.profile.snapshot.template.recovery) : { buttons: [], issues: [{ path: "recovery", code: "missing-source", message: "missing" }] };
+            const sourceAllowsForOthers = sourceButtons.issues.length === 0 && sourceButtons.buttons.some((button2) => button2.choices?.some((choice) => choice.actions.some((action) => action.forOthers === true)));
+            if (!source?.stateApproved || source.profile.version !== 2 || !target?.stateApproved || target.profile.version !== 2 || source.ownerPlayerId === target.ownerPlayerId || rawGrant.sourceCharacterId === rawGrant.targetCharacterId || !sourceAllowsForOthers || source.profile.templateId !== rawGrant.templateId || target.profile.templateId !== rawGrant.templateId || source.profile.templateFingerprint !== rawGrant.templateFingerprint || target.profile.templateFingerprint !== rawGrant.templateFingerprint) {
+              throw new Error("Persisted For Others grant no longer matches its approved character profiles or source Template action.");
+            }
+            const key = forOthersGrantKey(rawGrant.sourcePlayerId, rawGrant.sourceCharacterId, rawGrant.targetPlayerId, rawGrant.targetCharacterId);
+            if (grants.has(key)) throw new Error("Persisted For Others grants contain a duplicate permission.");
+            grants.set(key, clone4(rawGrant));
+          }
+        }
+        const pending = /* @__PURE__ */ new Map();
+        const activeByProfile = /* @__PURE__ */ new Map();
+        for (const item of value.pending) {
+          if (!isRecord20(item) || !validText(item.ownerPlayerId, 128) || !validText(item.requestId, 100) || !isRemoteRestRequest(item.request) || !isPreparedRemoteRest(item.prepared) || !isRecord20(item.result) || !isRestTransactionReceipt(item.result.receipt) || !isCalculation(item.result.calculation) || typeof item.result.replayed !== "boolean" || item.lastFailure !== void 0 && (typeof item.lastFailure !== "string" || item.lastFailure.length > 240)) {
+            throw new Error("Persisted pending Rest data is invalid. Host recovery was stopped to avoid rerolling a prepared Rest.");
+          }
+          const request = item.request;
+          const prepared = item.prepared;
+          if (prepared.idempotencyKey !== request.idempotencyKey || prepared.requestId !== item.requestId || prepared.characterId !== request.characterId || prepared.commitRequest.expectedRevision !== request.expectedRevision || item.result.receipt.idempotencyKey !== request.idempotencyKey) {
+            throw new Error("Persisted pending Rest data failed its consistency checks.");
+          }
+          const key = profileKey(item.ownerPlayerId, request.characterId);
+          const owned = profiles.get(key);
+          if (!owned || activeByProfile.has(key)) throw new Error("Persisted pending Rest data has no unique matching player profile.");
+          owned.repository.seed({ ...clone4(owned.profile.snapshot), data: clone4(prepared.commitRequest.nextData) });
+          pending.set(request.idempotencyKey, {
+            ownerPlayerId: item.ownerPlayerId,
+            requestId: item.requestId,
+            request: clone4(request),
+            prepared: clone4(prepared),
+            result: clone4(item.result),
+            ...typeof item.lastFailure === "string" ? { lastFailure: item.lastFailure } : {}
+          });
+          activeByProfile.set(key, request.idempotencyKey);
+        }
+        const forOthersPending = /* @__PURE__ */ new Map();
+        if (value.version === 4) {
+          for (const raw of value.forOthersPending) {
+            if (!isPendingForOthersRest(raw)) {
+              throw new Error("Persisted coordinated For Others transaction is invalid. Host recovery was stopped to avoid applying only one character patch.");
+            }
+            const item = clone4(raw);
+            const sourceKey = profileKey(item.ownerPlayerId, item.source.prepared.characterId);
+            const targetKey = profileKey(item.targetPlayerId, item.target.prepared.characterId);
+            const source = profiles.get(sourceKey);
+            const target = profiles.get(targetKey);
+            const sourceProfile = source?.profile.version === 2 ? source.profile : null;
+            const targetProfile = target?.profile.version === 2 ? target.profile : null;
+            if (!source?.stateApproved || !target?.stateApproved || !sourceProfile || !targetProfile || sourceKey === targetKey || item.source.prepared.commitRequest.expectedRevision !== item.request.expectedRevision || item.target.prepared.commitRequest.expectedRevision !== targetProfile.snapshot.revision || sourceProfile.templateId !== targetProfile.templateId || sourceProfile.templateFingerprint !== targetProfile.templateFingerprint || activeByProfile.has(sourceKey) || activeByProfile.has(targetKey) || pending.has(item.request.idempotencyKey) || forOthersPending.has(item.request.idempotencyKey)) {
+              throw new Error("Persisted coordinated For Others transaction no longer matches two unique approved profiles. Recovery was stopped to prevent a split character state.");
+            }
+            source.repository.seed({ ...clone4(sourceProfile.snapshot), data: clone4(item.source.prepared.commitRequest.nextData) });
+            target.repository.seed({ ...clone4(targetProfile.snapshot), data: clone4(item.target.prepared.commitRequest.nextData) });
+            forOthersPending.set(item.request.idempotencyKey, item);
+            activeByProfile.set(sourceKey, item.request.idempotencyKey);
+            activeByProfile.set(targetKey, item.request.idempotencyKey);
+          }
+        }
+        const completed = /* @__PURE__ */ new Map();
+        for (const item of value.completed) {
+          if (!isRecord20(item) || !validText(item.idempotencyKey, 128) || !validText(item.ownerPlayerId, 128) || typeof item.fingerprint !== "string" || item.fingerprint.length > 2e4 || !isCommittedRemoteRest(item.committed) || item.committed.entry.idempotencyKey !== item.idempotencyKey) {
+            throw new Error("Persisted completed Rest data is invalid.");
+          }
+          if (completed.has(item.idempotencyKey)) throw new Error("Persisted completed Rest data contains duplicate transaction IDs.");
+          completed.set(item.idempotencyKey, {
+            ownerPlayerId: item.ownerPlayerId,
+            fingerprint: item.fingerprint,
+            committed: clone4(item.committed)
+          });
+        }
+        const logEntries = [];
+        for (const entry of value.log) {
+          if (!isSharedRestLogEntry(entry)) throw new Error("Persisted Rest Log contains an invalid entry.");
+          logEntries.push(clone4(entry));
+        }
+        this.profiles.clear();
+        this.stateProposals.clear();
+        this.pending.clear();
+        this.forOthersPending.clear();
+        this.completed.clear();
+        this.activeByProfile.clear();
+        this.forOthersGrants.clear();
+        this.log.clear();
+        for (const [key, owned] of profiles) this.profiles.set(key, owned);
+        for (const [key, proposal] of stateProposals) this.stateProposals.set(key, proposal);
+        for (const [key, operation] of pending) this.pending.set(key, operation);
+        for (const [key, operation] of forOthersPending) this.forOthersPending.set(key, operation);
+        for (const [key, operation] of completed) this.completed.set(key, operation);
+        for (const [key, idempotencyKey] of activeByProfile) this.activeByProfile.set(key, idempotencyKey);
+        for (const [key, grant] of grants) this.forOthersGrants.set(key, grant);
+        for (const entry of logEntries) this.log.add(entry);
+      }
+      removePlayer(playerId) {
+        if ([...this.forOthersPending.values()].some((item) => item.ownerPlayerId === playerId || item.targetPlayerId === playerId)) {
+          throw new Error("This player participates in a coordinated For Others Rest that is not fully committed. Resolve the pending two-character transaction before removing the player.");
+        }
+        for (const [key, proposal] of this.stateProposals) if (proposal.ownerPlayerId === playerId) this.stateProposals.delete(key);
+        for (const [key, owned] of this.profiles) {
+          if (owned.ownerPlayerId === playerId) this.profiles.delete(key);
+        }
+        for (const [idempotencyKey, item] of this.pending) {
+          if (item.ownerPlayerId !== playerId) continue;
+          this.pending.delete(idempotencyKey);
+          this.activeByProfile.delete(profileKey(playerId, item.request.characterId));
+        }
+        for (const [key, grant] of this.forOthersGrants) {
+          if (grant.sourcePlayerId === playerId || grant.targetPlayerId === playerId) this.forOthersGrants.delete(key);
+        }
+      }
+      clearActiveState() {
+        this.profiles.clear();
+        this.stateProposals.clear();
+        this.pending.clear();
+        this.forOthersPending.clear();
+        this.completed.clear();
+        this.activeByProfile.clear();
+        this.forOthersGrants.clear();
+      }
+      clear() {
+        this.profiles.clear();
+        this.stateProposals.clear();
+        this.pending.clear();
+        this.forOthersPending.clear();
+        this.completed.clear();
+        this.activeByProfile.clear();
+        this.forOthersGrants.clear();
+        this.log.clear();
+      }
+      resetProfileState(owned) {
+        const repository = new InMemoryRestStateRepository();
+        repository.seed(clone4(owned.profile.snapshot));
+        owned.repository = repository;
+        owned.coordinator = new RestTransactionCoordinator(repository, {
+          authorize: async (actorId, characterId) => actorId === owned.ownerPlayerId && characterId === owned.profile.characterId,
+          resolveNumericField: (fieldKey) => {
+            const value = owned.profile.numericFields[fieldKey];
+            return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9 ? value : null;
+          },
+          roll: (formula) => {
+            const parsed = parseForgeRawFormula(formula);
+            if (!parsed.ok) return null;
+            try {
+              return rollParsedFormula(parsed).total;
+            } catch {
+              return null;
+            }
+          }
+        });
+      }
+    };
+  }
+});
+
+// src/server/persistence.ts
+function isRecord21(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isPersistedHostStateV1(value) {
+  if (!isRecord21(value) || value.schemaVersion !== 1 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt) || typeof value.resumeAvailable !== "boolean" || !Array.isArray(value.players) || value.players.length > 32 || !Array.isArray(value.rollLog) || value.rollLog.length > 500 || !isRecord21(value.restAuthority)) return false;
+  const playerIds = /* @__PURE__ */ new Set();
+  const playersValid = value.players.every((item) => {
+    if (!isRecord21(item) || typeof item.playerId !== "string" || item.playerId.length < 1 || item.playerId.length > 128 || playerIds.has(item.playerId) || typeof item.displayName !== "string" || item.displayName.length < 1 || item.displayName.length > 40 || typeof item.connectedAt !== "number" || !Number.isFinite(item.connectedAt) || typeof item.lastSeenAt !== "number" || !Number.isFinite(item.lastSeenAt) || typeof item.tokenHash !== "string" || !/^[a-f0-9]{64}$/i.test(item.tokenHash) || !Array.isArray(item.processedRollRequestIds) || item.processedRollRequestIds.length > 500 || item.processedRollRequestIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 100) || item.campaignRosterId !== void 0 && (typeof item.campaignRosterId !== "string" || !/^[0-9a-f-]{36}$/i.test(item.campaignRosterId))) return false;
+    playerIds.add(item.playerId);
+    return new Set(item.processedRollRequestIds).size === item.processedRollRequestIds.length;
+  });
+  const authority = value.restAuthority;
+  const authorityShapeValid = (authority.version === 1 || authority.version === 2 || authority.version === 3 || authority.version === 4) && Array.isArray(authority.profiles) && authority.profiles.length <= 256 && (authority.version === 1 || Array.isArray(authority.stateProposals) && authority.stateProposals.length <= 256) && (authority.version < 3 || Array.isArray(authority.forOthersGrants) && authority.forOthersGrants.length <= 512) && (authority.version !== 4 || Array.isArray(authority.forOthersPending) && authority.forOthersPending.length <= 64) && Array.isArray(authority.pending) && authority.pending.length <= 64 && Array.isArray(authority.completed) && authority.completed.length <= 500 && Array.isArray(authority.log) && authority.log.length <= 500;
+  const verifiedValid = value.verifiedCharacters === void 0 || isPersistedVerifiedCharacterProfiles(value.verifiedCharacters);
+  return playersValid && authorityShapeValid && verifiedValid && value.rollLog.every(isSharedRollLogEntry);
+}
+var init_persistence = __esm({
+  "src/server/persistence.ts"() {
+    "use strict";
+    init_model2();
+    init_verifiedCharacterProfiles();
+  }
+});
+
+// src/integration/statblock-forge/queuedRollFormula.ts
+function prependTemplateDefaultDiceToQueuedFormula(source, diceSet) {
+  const formula = typeof source === "string" ? source.trim() : "";
+  if (!formula || !Array.isArray(diceSet?.dice) || diceSet.dice.length === 0) {
+    throw new Error("The GM-selected Template Dice Set does not define default dice for this queued roll.");
+  }
+  const defaultDice = diceSet.dice.map((group) => {
+    if (!Number.isSafeInteger(group.count) || group.count < 1 || !Number.isSafeInteger(group.sides) || group.sides < 2) {
+      throw new Error("The GM-selected Template Dice Set contains an invalid default dice group.");
+    }
+    return `${group.count}d${group.sides}`;
+  }).join("+");
+  const modifierExpression = /^[+-]/.test(formula) ? formula : `+${formula}`;
+  return `${defaultDice}${modifierExpression}`;
+}
+var init_queuedRollFormula = __esm({
+  "src/integration/statblock-forge/queuedRollFormula.ts"() {
+    "use strict";
+  }
+});
+
+// src/campaigns/approvalPolicy.ts
+function campaignSheetApprovalRequired(input) {
+  return input.isCampaignMember && (input.isFirstCampaignEntry || input.approvedProfileCount === 0);
+}
+var init_approvalPolicy = __esm({
+  "src/campaigns/approvalPolicy.ts"() {
+    "use strict";
+  }
+});
+
+// src/server/localSessionServer.ts
+var localSessionServer_exports = {};
+__export(localSessionServer_exports, {
+  DEFAULT_MAX_PLAYERS: () => DEFAULT_MAX_PLAYERS,
+  DEFAULT_PORT: () => DEFAULT_PORT,
+  LocalSessionServer: () => LocalSessionServer
+});
+function isRecord22(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isProtocolInput(value) {
+  if (!isRecord22(value) || !isRecord22(value.payload)) return false;
+  return value.protocol === PROTOCOL_VERSION && typeof value.type === "string" && typeof value.messageId === "string" && value.messageId.length >= 1 && value.messageId.length <= 100 && typeof value.sentAt === "number" && Number.isFinite(value.sentAt);
+}
+function envelope(type, payload) {
+  return { protocol: PROTOCOL_VERSION, type, messageId: (0, import_node_crypto7.randomUUID)(), sentAt: Date.now(), payload };
+}
+function cleanDisplayName(value) {
+  if (typeof value !== "string") return null;
+  const name = value.trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
+  return name.length > 0 ? name : null;
+}
+function hashToken(token) {
+  return (0, import_node_crypto7.createHash)("sha256").update(token, "utf8").digest("hex");
+}
+function equalSecret(left, right) {
+  const a = import_node_buffer3.Buffer.from(left, "utf8");
+  const b = import_node_buffer3.Buffer.from(right, "utf8");
+  return a.length === b.length && (0, import_node_crypto7.timingSafeEqual)(a, b);
+}
+function createSessionCode() {
+  return (0, import_node_crypto7.randomBytes)(4).toString("hex").toUpperCase();
+}
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (origin === "app://obsidian.md") return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+function getLanAddresses() {
+  const result = [];
+  const interfaces = (0, import_node_os.networkInterfaces)();
+  for (const [interfaceName, entries] of Object.entries(interfaces)) {
+    for (const entry of entries ?? []) {
+      if (entry.internal) continue;
+      if (entry.family !== "IPv4" && entry.family !== "IPv6") continue;
+      result.push({ address: entry.address, family: entry.family, interfaceName });
+    }
+  }
+  return result;
+}
+function jsonResponse(response, status, value) {
+  const body = import_node_buffer3.Buffer.from(JSON.stringify(value), "utf8");
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": body.length,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff"
+  });
+  response.end(body);
+}
+var import_node_crypto7, import_node_buffer3, import_node_https, import_node_os, WEBSOCKET_GUID2, DEFAULT_PORT, DEFAULT_MAX_PLAYERS, DEFAULT_JOIN_TIMEOUT_MS, MESSAGE_WINDOW_MS, MESSAGE_LIMIT_PER_WINDOW, GLOBAL_JOIN_LIMIT_PER_MINUTE, MAX_OPEN_PEERS, FIRST_MESSAGE_TIMEOUT_MS, ROLL_WINDOW_MS, ROLL_LIMIT_PER_WINDOW, PROFILE_PROPOSAL_WINDOW_MS, PROFILE_PROPOSAL_LIMIT_PER_WINDOW, MAX_SESSION_TEMPLATE_PACKAGE_BYTES, SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS, LocalSessionServer;
+var init_localSessionServer = __esm({
+  "src/server/localSessionServer.ts"() {
+    "use strict";
+    import_node_crypto7 = require("node:crypto");
+    import_node_buffer3 = require("node:buffer");
+    import_node_https = require("node:https");
+    import_node_os = require("node:os");
+    init_webSocketPeer();
+    init_parser();
+    init_advantage();
+    init_roller();
+    init_dicePool();
+    init_model2();
+    init_messages();
+    init_restSessionAuthority();
+    init_remoteProfile();
+    init_persistence();
+    init_verifiedCharacterProfiles();
+    init_opaqueCharacterId();
+    init_ephemeralTlsIdentity();
+    init_hostTlsIdentityVault();
+    init_templateContracts();
+    init_queuedRollFormula();
+    init_approvalPolicy();
+    WEBSOCKET_GUID2 = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    DEFAULT_PORT = 8765;
+    DEFAULT_MAX_PLAYERS = 8;
+    DEFAULT_JOIN_TIMEOUT_MS = 6e4;
+    MESSAGE_WINDOW_MS = 1e4;
+    MESSAGE_LIMIT_PER_WINDOW = 30;
+    GLOBAL_JOIN_LIMIT_PER_MINUTE = 12;
+    MAX_OPEN_PEERS = 48;
+    FIRST_MESSAGE_TIMEOUT_MS = 1e4;
+    ROLL_WINDOW_MS = 1e4;
+    ROLL_LIMIT_PER_WINDOW = 10;
+    PROFILE_PROPOSAL_WINDOW_MS = 6e4;
+    PROFILE_PROPOSAL_LIMIT_PER_WINDOW = 3;
+    MAX_SESSION_TEMPLATE_PACKAGE_BYTES = 512 * 1024;
+    SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS = 9e3;
+    LocalSessionServer = class {
+      httpServer = null;
+      tlsIdentity = null;
+      tlsIdentityPersistent = false;
+      peers = /* @__PURE__ */ new Set();
+      pending = /* @__PURE__ */ new Map();
+      players = /* @__PURE__ */ new Map();
+      rollLog = new RollLogStore();
+      restAuthority = new RestSessionAuthority();
+      verifiedCharacters = new VerifiedCharacterProfileRegistry();
+      messageTimes = /* @__PURE__ */ new WeakMap();
+      firstMessageTimers = /* @__PURE__ */ new WeakMap();
+      joinAttemptTimes = [];
+      profileProposalTimes = /* @__PURE__ */ new Map();
+      profileChallengeTimes = /* @__PURE__ */ new Map();
+      sessionId = null;
+      sessionCode = null;
+      listenPort = null;
+      bindAddress = null;
+      maxPlayers = DEFAULT_MAX_PLAYERS;
+      joinTimeoutMs = DEFAULT_JOIN_TIMEOUT_MS;
+      stopping = false;
+      onEvent;
+      persistence;
+      atlasRollExecutor;
+      campaignReturnCodeHandler = null;
+      campaignCharacterApprovalHandler = null;
+      sessionTemplatePackageProvider = null;
+      templatePackageRequestTimes = /* @__PURE__ */ new Map();
+      campaignRosterJoinLocks = /* @__PURE__ */ new Set();
+      campaignReturnAttemptTimes = /* @__PURE__ */ new Map();
+      initialized = false;
+      initializationPromise = null;
+      recoveredState = false;
+      recoveredFromDisk = false;
+      persistenceError = null;
+      persistenceQueue = Promise.resolve();
+      constructor(onEvent = () => void 0, persistence = null, atlasRollExecutor = null) {
+        this.onEvent = onEvent;
+        this.persistence = persistence;
+        this.atlasRollExecutor = atlasRollExecutor;
+      }
+      setCampaignReturnCodeHandler(handler) {
+        this.campaignReturnCodeHandler = handler;
+      }
+      setCampaignCharacterApprovalHandler(handler) {
+        this.campaignCharacterApprovalHandler = handler;
+      }
+      setSessionTemplatePackageProvider(handler) {
+        this.sessionTemplatePackageProvider = handler;
+      }
+      async initialize() {
+        if (this.initialized) return;
+        if (this.initializationPromise) return this.initializationPromise;
+        this.initializationPromise = (async () => {
+          if (!this.persistence) {
+            this.initialized = true;
+            return;
+          }
+          const stored = await this.persistence.loadHostState();
+          if (stored !== null && stored !== void 0) {
+            if (!isPersistedHostStateV1(stored)) {
+              throw new Error("Saved Dice Roll Together host data is invalid or uses an unsupported schema. It was not overwritten.");
+            }
+            const restoredRollLog = new RollLogStore();
+            restoredRollLog.restore(stored.rollLog);
+            const restoredRestAuthority = new RestSessionAuthority();
+            restoredRestAuthority.restoreState(stored.restAuthority);
+            const restoredVerifiedCharacters = new VerifiedCharacterProfileRegistry();
+            if (stored.verifiedCharacters) restoredVerifiedCharacters.restoreState(stored.verifiedCharacters);
+            this.rollLog = restoredRollLog;
+            this.restAuthority = restoredRestAuthority;
+            this.verifiedCharacters = restoredVerifiedCharacters;
+            this.players.clear();
+            if (stored.resumeAvailable) {
+              for (const record of stored.players) {
+                this.players.set(record.playerId, {
+                  playerId: record.playerId,
+                  displayName: record.displayName,
+                  online: false,
+                  connectedAt: record.connectedAt,
+                  lastSeenAt: record.lastSeenAt,
+                  tokenHash: record.tokenHash,
+                  peer: null,
+                  rollTimes: [],
+                  processedRollRequestIds: new Set(record.processedRollRequestIds),
+                  restTimes: [],
+                  ...record.campaignRosterId ? { campaignRosterId: record.campaignRosterId } : {}
+                });
+              }
+              this.recoveredState = true;
+              this.recoveredFromDisk = true;
+            } else {
+              this.restAuthority.clearActiveState();
+              this.recoveredState = false;
+              this.recoveredFromDisk = false;
+            }
+          }
+          this.initialized = true;
+          this.persistenceError = null;
+        })().catch((error) => {
+          this.persistenceError = error instanceof Error ? error.message : String(error);
+          this.emit({ type: "server-error", message: this.persistenceError });
+          throw error;
+        });
+        try {
+          await this.initializationPromise;
+        } finally {
+          this.initializationPromise = null;
+        }
+      }
+      exportPersistentState() {
+        return {
+          schemaVersion: 1,
+          savedAt: Date.now(),
+          resumeAvailable: this.recoveredState || this.running,
+          players: [...this.players.values()].map((player) => ({
+            playerId: player.playerId,
+            displayName: player.displayName,
+            connectedAt: player.connectedAt,
+            lastSeenAt: player.lastSeenAt,
+            tokenHash: player.tokenHash,
+            processedRollRequestIds: [...player.processedRollRequestIds].slice(-500),
+            ...player.campaignRosterId ? { campaignRosterId: player.campaignRosterId } : {}
+          })),
+          rollLog: this.rollLog.list(),
+          restAuthority: this.restAuthority.exportState(),
+          verifiedCharacters: this.verifiedCharacters.exportState()
+        };
+      }
+      async persistNow() {
+        if (!this.persistence || !this.initialized) return;
+        const operation = this.persistenceQueue.then(async () => {
+          await this.persistence.saveHostState(this.exportPersistentState());
+          this.persistenceError = null;
+        });
+        this.persistenceQueue = operation.catch((error) => {
+          this.persistenceError = error instanceof Error ? error.message : String(error);
+          this.emit({ type: "server-error", message: `Could not persist host state: ${this.persistenceError}` });
+        });
+        await operation;
+      }
+      schedulePersist() {
+        void this.persistNow().catch(() => void 0);
+      }
+      async flushPersistence() {
+        await this.persistenceQueue;
+      }
+      get running() {
+        return this.httpServer?.listening === true;
+      }
+      async start(options = {}) {
+        await this.initialize();
+        if (this.running) return this.getSnapshot();
+        if (this.httpServer) throw new Error("The previous host server is still stopping.");
+        const wasRecovering = this.recoveredState || this.recoveredFromDisk;
+        if (options.tlsIdentityPersistent === true && !options.tlsIdentity) {
+          throw new Error("A persistent TLS identity must be explicitly unlocked and supplied by the GM plugin repository.");
+        }
+        const tlsIdentity = options.tlsIdentity ?? createEphemeralTlsIdentity();
+        if (!isValidHostTlsIdentity(tlsIdentity)) throw new Error("The supplied host TLS identity is invalid or its certificate does not match the private key.");
+        const port = options.port ?? DEFAULT_PORT;
+        const bindAddress = options.bindAddress ?? "0.0.0.0";
+        const maxPlayers = options.maxPlayers ?? DEFAULT_MAX_PLAYERS;
+        const joinTimeoutMs = options.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
+        if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Port must be an integer from 0 to 65535.");
+        if (!Number.isInteger(maxPlayers) || maxPlayers < 1 || maxPlayers > 32) throw new Error("Maximum players must be between 1 and 32.");
+        if (!Number.isInteger(joinTimeoutMs) || joinTimeoutMs < 5e3 || joinTimeoutMs > 10 * 6e4) throw new Error("Join timeout must be between 5 seconds and 10 minutes.");
+        if (!bindAddress || bindAddress.length > 100) throw new Error("Invalid bind address.");
+        this.maxPlayers = maxPlayers;
+        this.joinTimeoutMs = joinTimeoutMs;
+        if (!this.recoveredState) {
+          this.profileProposalTimes.clear();
+          this.players.clear();
+          this.rollLog.clear();
+          this.restAuthority.clear();
+          this.verifiedCharacters.clear();
+        }
+        this.sessionId = (0, import_node_crypto7.randomUUID)();
+        this.sessionCode = createSessionCode();
+        this.bindAddress = bindAddress;
+        this.stopping = false;
+        this.tlsIdentity = tlsIdentity;
+        this.tlsIdentityPersistent = options.tlsIdentityPersistent === true;
+        const server = (0, import_node_https.createServer)({
+          key: tlsIdentity.key,
+          cert: tlsIdentity.cert,
+          minVersion: "TLSv1.2",
+          maxVersion: "TLSv1.3"
+        }, (request, response) => this.handleHttp(request, response));
+        this.httpServer = server;
+        server.on("upgrade", (request, socket, head) => this.handleUpgrade(request, socket, head));
+        server.on("error", (error) => this.emit({ type: "server-error", message: error.message }));
+        try {
+          await new Promise((resolve, reject) => {
+            const onError = (error) => {
+              server.off("listening", onListening);
+              reject(error);
+            };
+            const onListening = () => {
+              server.off("error", onError);
+              resolve();
+            };
+            server.once("error", onError);
+            server.once("listening", onListening);
+            server.listen(port, bindAddress);
+          });
+          const address = server.address();
+          if (!address) throw new Error("Could not read the local server address.");
+          this.listenPort = address.port;
+          this.recoveredFromDisk = wasRecovering;
+          this.recoveredState = false;
+          await this.persistNow();
+          const snapshot = this.getSnapshot();
+          this.emit({ type: "started", snapshot });
+          return snapshot;
+        } catch (error) {
+          if (server.listening) await new Promise((resolve) => server.close(() => resolve()));
+          this.httpServer = null;
+          this.sessionId = null;
+          this.sessionCode = null;
+          this.listenPort = null;
+          this.bindAddress = null;
+          this.tlsIdentity = null;
+          this.tlsIdentityPersistent = false;
+          this.recoveredState = wasRecovering;
+          this.recoveredFromDisk = wasRecovering;
+          throw error;
+        }
+      }
+      async stop(options = {}) {
+        const server = this.httpServer;
+        if (!server) {
+          await this.persistNow();
+          return;
+        }
+        this.stopping = true;
+        for (const pending of this.pending.values()) {
+          clearTimeout(pending.timeout);
+          pending.peer.close(1001, "Host stopped");
+        }
+        this.pending.clear();
+        for (const peer of this.peers) peer.close(1001, "Host stopped");
+        this.peers.clear();
+        for (const player of this.players.values()) {
+          player.peer = null;
+          player.online = false;
+          player.lastSeenAt = Date.now();
+        }
+        this.joinAttemptTimes = [];
+        await new Promise((resolve) => {
+          if (!server.listening) return resolve();
+          server.close(() => resolve());
+        });
+        this.httpServer = null;
+        this.sessionId = null;
+        this.sessionCode = null;
+        this.listenPort = null;
+        this.bindAddress = null;
+        this.tlsIdentity = null;
+        this.tlsIdentityPersistent = false;
+        this.stopping = false;
+        const preservedPlayers = [...this.players.values()].map((player) => ({
+          ...player,
+          online: false,
+          peer: null,
+          rollTimes: [],
+          restTimes: [],
+          processedRollRequestIds: new Set(player.processedRollRequestIds)
+        }));
+        const preservedRestState = this.restAuthority.exportState();
+        if (options.preserveSessionState) {
+          this.recoveredState = true;
+        } else {
+          this.players.clear();
+          this.restAuthority.clearActiveState();
+          this.recoveredState = false;
+          this.recoveredFromDisk = false;
+        }
+        try {
+          await this.persistNow();
+        } catch (error) {
+          if (!options.preserveSessionState) {
+            this.players.clear();
+            for (const player of preservedPlayers) this.players.set(player.playerId, player);
+            this.restAuthority.restoreState(preservedRestState);
+            this.recoveredState = true;
+            this.recoveredFromDisk = false;
+          }
+          this.emit({ type: "stopped" });
+          throw error;
+        }
+        this.emit({ type: "stopped" });
+      }
+      getRollLog() {
+        return this.rollLog.list();
+      }
+      getRestLog() {
+        return this.restAuthority.getLog();
+      }
+      /** Read-only summaries for the GM recovery panel; never returns prepared character patches. */
+      getPendingRestOperations() {
+        return this.restAuthority.listPendingOperations().map((operation) => {
+          const source = this.players.get(operation.sourcePlayerId);
+          const target = operation.targetPlayerId ? this.players.get(operation.targetPlayerId) : null;
+          return {
+            ...operation,
+            sourcePlayerName: source?.displayName ?? "Disconnected player",
+            sourceOnline: Boolean(source?.online && source.peer && !source.peer.closed),
+            targetPlayerName: operation.targetPlayerId ? target?.displayName ?? "Disconnected player" : null,
+            targetOnline: operation.targetPlayerId ? Boolean(target?.online && target.peer && !target.peer.closed) : null
+          };
+        });
+      }
+      /** Re-sends already prepared Rest patches to connected owners; calculations are never rerun. */
+      retryPendingRestDeliveries() {
+        if (!this.running || this.stopping) throw new Error("The GM host must be running to retry pending Rest deliveries.");
+        let sent = 0;
+        let waiting = 0;
+        let blocked = 0;
+        for (const player of this.players.values()) {
+          const regular = this.restAuthority.pendingForPlayer(player.playerId);
+          const coordinated = this.restAuthority.pendingForOthersDeliveries(player.playerId);
+          const total = regular.length + coordinated.length;
+          if (total === 0) continue;
+          if (!player.online || !player.peer || player.peer.closed) {
+            waiting += total;
+            continue;
+          }
+          for (const prepared of regular) {
+            const delivered = player.peer.sendJson(envelope("rest.prepared", { prepared }));
+            if (delivered) sent += 1;
+            else waiting += 1;
+          }
+          for (const delivery of coordinated) {
+            const message = envelope("rest.for-others.prepared", { delivery });
+            if (import_node_buffer3.Buffer.byteLength(JSON.stringify(message), "utf8") > 14 * 1024) {
+              player.peer.sendJson(envelope("request.rejected", {
+                requestId: delivery.prepared.requestId,
+                code: "for-others-patch-too-large",
+                reason: "The prepared recipient patch is too large to transmit. Reduce the number of affected Resources or Counters."
+              }));
+              blocked += 1;
+              continue;
+            }
+            const delivered = player.peer.sendJson(message);
+            if (delivered) sent += 1;
+            else waiting += 1;
+          }
+        }
+        return { sent, waiting, blocked };
+      }
+      getRestStateProposals() {
+        return this.restAuthority.listStateProposals();
+      }
+      getRestCharacterDirectory() {
+        return this.restAuthority.getCharacterDirectory().map((entry) => ({
+          ...entry,
+          playerName: this.players.get(entry.ownerPlayerId)?.displayName ?? "Disconnected player"
+        }));
+      }
+      getForOthersGrants() {
+        return this.restAuthority.listForOthersGrants();
+      }
+      async setForOthersPermission(sourcePlayerId, sourceCharacterId, targetCharacterId, enabled) {
+        const before = this.restAuthority.exportState();
+        this.restAuthority.setForOthersGrant(sourcePlayerId, sourceCharacterId, targetCharacterId, enabled);
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.restAuthority.restoreState(before);
+          throw error;
+        }
+        this.emit({ type: "for-others-permissions-changed" });
+      }
+      async approveRestStateProposal(proposalId) {
+        const proposal = this.restAuthority.listStateProposals().find((item) => item.proposalId === proposalId);
+        if (!proposal) return false;
+        const before = this.restAuthority.exportState();
+        const profile = this.restAuthority.approveStateProposal(proposalId);
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.restAuthority.restoreState(before);
+          throw error;
+        }
+        const owner = this.players.get(proposal.ownerPlayerId);
+        if (owner?.online) owner.peer?.sendJson(envelope("rest.state.approved", {
+          characterId: profile.characterId,
+          revision: profile.snapshot.revision,
+          templateId: profile.templateId,
+          templateFingerprint: profile.templateFingerprint
+        }));
+        if (owner?.online && owner.peer) this.sendApprovedRestCharacterIds(owner.peer, proposal.ownerPlayerId);
+        this.emit({ type: "rest-state-approved", proposalId });
+        return true;
+      }
+      async rejectRestStateProposal(proposalId, reason = "The GM did not approve the initial Rest state.") {
+        const proposal = this.restAuthority.listStateProposals().find((item) => item.proposalId === proposalId);
+        if (!proposal) return false;
+        const before = this.restAuthority.exportState();
+        this.restAuthority.rejectStateProposal(proposalId);
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.restAuthority.restoreState(before);
+          throw error;
+        }
+        const owner = this.players.get(proposal.ownerPlayerId);
+        if (owner?.online) owner.peer?.sendJson(envelope("rest.state.rejected", {
+          characterId: proposal.profile.characterId,
+          reason: reason.slice(0, 200)
+        }));
+        if (owner?.online && owner.peer) this.sendApprovedRestCharacterIds(owner.peer, proposal.ownerPlayerId);
+        this.emit({ type: "rest-state-rejected", proposalId });
+        return true;
+      }
+      getSnapshot() {
+        return {
+          running: this.running,
+          sessionId: this.sessionId,
+          sessionCode: this.sessionCode,
+          port: this.listenPort,
+          bindAddress: this.bindAddress,
+          addresses: getLanAddresses(),
+          pending: [...this.pending.values()].map(({ requestId, displayName, remoteAddress, requestedAt }) => ({ requestId, displayName, remoteAddress, requestedAt })),
+          players: [...this.players.values()].map(({ playerId, displayName, online, connectedAt, lastSeenAt, campaignRosterId }) => ({ playerId, displayName, online, connectedAt, lastSeenAt, ...campaignRosterId ? { campaignRosterId } : {} })),
+          maxPlayers: this.maxPlayers,
+          recoveredFromDisk: this.recoveredFromDisk,
+          persistenceError: this.persistenceError,
+          tlsFingerprint: this.tlsIdentity?.fingerprint ?? null,
+          tlsIdentityPersistent: this.tlsIdentityPersistent
+        };
+      }
+      /** Attach an authenticated non-TCP transport (for example Supabase Realtime) to the same authoritative protocol. */
+      attachExternalPeer(peer, remoteAddress = "external") {
+        if (!this.running || this.stopping) {
+          peer.close(1001, "GM host is not accepting connections");
+          return;
+        }
+        if (peer.closed || this.peers.size >= MAX_OPEN_PEERS) {
+          peer.close(1008, "Host connection capacity reached");
+          return;
+        }
+        this.peers.add(peer);
+        this.firstMessageTimers.set(peer, setTimeout(() => peer.close(1008, "First message timeout"), FIRST_MESSAGE_TIMEOUT_MS));
+        peer.onMessage((raw) => this.handleMessage(peer, raw, remoteAddress.slice(0, 120)));
+        peer.onClose(() => this.handlePeerClose(peer));
+      }
+      async approveJoin(requestId) {
+        const pending = this.pending.get(requestId);
+        if (!pending || !this.running || pending.peer.closed) return false;
+        const playerId = pending.playerId ?? (0, import_node_crypto7.randomUUID)();
+        const existing = this.players.get(playerId);
+        if (this.players.size >= this.maxPlayers && !existing) {
+          this.rejectJoin(requestId, "The session is full.");
+          return false;
+        }
+        clearTimeout(pending.timeout);
+        this.pending.delete(requestId);
+        const resumeToken = (0, import_node_crypto7.randomBytes)(32).toString("base64url");
+        const now = Date.now();
+        if (existing) {
+          const previous = {
+            displayName: existing.displayName,
+            lastSeenAt: existing.lastSeenAt,
+            tokenHash: existing.tokenHash,
+            peer: existing.peer,
+            online: existing.online,
+            campaignRosterId: existing.campaignRosterId
+          };
+          const needsFirstCampaignSheetReview = pending.campaignRosterId !== void 0 && pending.campaignFirstEntry === true;
+          const previousVerified2 = needsFirstCampaignSheetReview ? this.verifiedCharacters.exportState() : null;
+          const previousRest2 = needsFirstCampaignSheetReview ? this.restAuthority.exportState() : null;
+          existing.displayName = pending.displayName;
+          existing.lastSeenAt = now;
+          existing.tokenHash = hashToken(resumeToken);
+          if (pending.campaignRosterId) existing.campaignRosterId = pending.campaignRosterId;
+          if (needsFirstCampaignSheetReview) {
+            this.verifiedCharacters.removePlayer(existing.playerId);
+            this.restAuthority.requireFreshApprovalForPlayer(existing.playerId);
+          }
+          try {
+            await this.persistNow();
+          } catch (error) {
+            existing.displayName = previous.displayName;
+            existing.lastSeenAt = previous.lastSeenAt;
+            existing.tokenHash = previous.tokenHash;
+            existing.peer = previous.peer;
+            existing.online = previous.online;
+            existing.campaignRosterId = previous.campaignRosterId;
+            if (previousVerified2) this.verifiedCharacters.restoreState(previousVerified2);
+            if (previousRest2) this.restAuthority.restoreState(previousRest2);
+            pending.peer.sendJson(envelope("session.rejected", {
+              requestId: pending.requestId,
+              reason: `The GM host could not save this campaign re-entry. Ask the GM to fix host storage and try again. ${error instanceof Error ? error.message.slice(0, 120) : ""}`
+            }));
+            pending.peer.close(1011, "Host could not persist campaign re-entry");
+            return false;
+          }
+          if (pending.peer.closed || !this.running) {
+            existing.displayName = previous.displayName;
+            existing.lastSeenAt = previous.lastSeenAt;
+            existing.tokenHash = previous.tokenHash;
+            existing.peer = previous.peer;
+            existing.online = previous.online;
+            existing.campaignRosterId = previous.campaignRosterId;
+            if (previousVerified2) this.verifiedCharacters.restoreState(previousVerified2);
+            if (previousRest2) this.restAuthority.restoreState(previousRest2);
+            await this.persistNow();
+            return false;
+          }
+          const previousPeer = existing.peer;
+          existing.peer = pending.peer;
+          existing.online = true;
+          if (previousPeer && previousPeer !== pending.peer && !previousPeer.closed) {
+            previousPeer.close(4001, "This campaign player reconnected with their campaign code.");
+          }
+          this.peers.add(pending.peer);
+          pending.peer.onClose(() => this.handlePeerClose(pending.peer));
+          pending.peer.sendJson(envelope("session.approved", { requestId, playerId, resumeToken, role: "player", campaignRosterMember: Boolean(existing.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(existing.campaignRosterId), isFirstCampaignEntry: needsFirstCampaignSheetReview, approvedProfileCount: this.verifiedCharacters.listApproved(existing.playerId).length }), availableTemplates: this.getAvailableSessionTemplateDescriptors() }));
+          this.sendApprovedRestCharacterIds(pending.peer, existing.playerId);
+          this.sendRollHistory(pending.peer, existing.playerId);
+          this.sendRestHistory(pending.peer);
+          this.sendVerifiedCharacterProfiles(pending.peer, existing.playerId);
+          for (const prepared of this.restAuthority.pendingForPlayer(existing.playerId)) pending.peer.sendJson(envelope("rest.prepared", { prepared }));
+          this.sendPendingForOthers(existing.playerId);
+          this.broadcast(envelope("player.connected", { playerId, displayName: existing.displayName }));
+          this.emit({ type: "player-connected", player: this.toPlayerSnapshot(existing) });
+          return true;
+        }
+        const previousVerified = this.verifiedCharacters.exportState();
+        const previousRest = this.restAuthority.exportState();
+        if (pending.campaignRosterId && pending.campaignFirstEntry) {
+          this.verifiedCharacters.removePlayer(playerId);
+          this.restAuthority.requireFreshApprovalForPlayer(playerId);
+        }
+        const player = {
+          playerId,
+          displayName: pending.displayName,
+          online: false,
+          connectedAt: now,
+          lastSeenAt: now,
+          tokenHash: hashToken(resumeToken),
+          peer: null,
+          rollTimes: [],
+          processedRollRequestIds: /* @__PURE__ */ new Set(),
+          restTimes: [],
+          ...pending.campaignRosterId ? { campaignRosterId: pending.campaignRosterId } : {}
+        };
+        this.players.set(playerId, player);
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.players.delete(playerId);
+          this.verifiedCharacters.restoreState(previousVerified);
+          this.restAuthority.restoreState(previousRest);
+          pending.peer.sendJson(envelope("session.rejected", {
+            requestId: pending.requestId,
+            reason: `The GM host could not save this admission. Ask the GM to fix host storage and approve again. ${error instanceof Error ? error.message.slice(0, 120) : ""}`
+          }));
+          pending.peer.close(1011, "Host could not persist player admission");
+          return false;
+        }
+        if (pending.peer.closed || !this.running) {
+          this.players.delete(playerId);
+          this.verifiedCharacters.restoreState(previousVerified);
+          this.restAuthority.restoreState(previousRest);
+          await this.persistNow();
+          return false;
+        }
+        player.online = true;
+        player.peer = pending.peer;
+        this.peers.add(pending.peer);
+        pending.peer.onClose(() => this.handlePeerClose(pending.peer));
+        pending.peer.sendJson(envelope("session.approved", { requestId, playerId, resumeToken, role: "player", campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(player.campaignRosterId), isFirstCampaignEntry: pending.campaignFirstEntry === true, approvedProfileCount: this.verifiedCharacters.listApproved(player.playerId).length }), availableTemplates: this.getAvailableSessionTemplateDescriptors() }));
+        this.sendApprovedRestCharacterIds(pending.peer, player.playerId);
+        this.sendRollHistory(pending.peer, player.playerId);
+        this.sendRestHistory(pending.peer);
+        this.sendVerifiedCharacterProfiles(pending.peer, player.playerId);
+        for (const prepared of this.restAuthority.pendingForPlayer(player.playerId)) pending.peer.sendJson(envelope("rest.prepared", { prepared }));
+        this.sendPendingForOthers(player.playerId);
+        this.broadcast(envelope("player.connected", { playerId, displayName: player.displayName }));
+        this.emit({ type: "player-connected", player: this.toPlayerSnapshot(player) });
+        return true;
+      }
+      async removePlayer(playerId) {
+        const player = this.players.get(playerId);
+        if (!player) return false;
+        const peer = player.peer;
+        const restStateBefore = this.restAuthority.exportState();
+        const verifiedStateBefore = this.verifiedCharacters.exportState();
+        const offlinePlayer = {
+          ...player,
+          online: false,
+          peer: null,
+          rollTimes: [],
+          restTimes: [],
+          processedRollRequestIds: new Set(player.processedRollRequestIds)
+        };
+        player.peer = null;
+        player.online = false;
+        this.players.delete(playerId);
+        this.campaignReturnAttemptTimes.delete(playerId);
+        this.restAuthority.removePlayer(playerId);
+        this.verifiedCharacters.removePlayer(playerId);
+        peer?.close(1008, "Removed by the GM");
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.players.set(playerId, offlinePlayer);
+          this.restAuthority.restoreState(restStateBefore);
+          this.verifiedCharacters.restoreState(verifiedStateBefore);
+          throw error;
+        }
+        this.profileProposalTimes.delete(playerId);
+        this.broadcast(envelope("player.removed", { playerId }));
+        return true;
+      }
+      rejectJoin(requestId, reason = "The GM rejected this connection.") {
+        const pending = this.pending.get(requestId);
+        if (!pending) return false;
+        clearTimeout(pending.timeout);
+        this.pending.delete(requestId);
+        pending.peer.sendJson(envelope("session.rejected", { requestId, reason: reason.slice(0, 200) }));
+        pending.peer.close(1008, "Connection rejected");
+        this.emit({ type: "join-expired", requestId, displayName: pending.displayName });
+        return true;
+      }
+      handleHttp(request, response) {
+        const path = (request.url ?? "/").split("?", 1)[0];
+        if (request.method === "GET" && path === "/health") {
+          jsonResponse(response, 200, { service: "dice-roll-together", protocol: PROTOCOL_VERSION, status: this.running ? "ready" : "stopped" });
+          return;
+        }
+        if (request.method === "GET" && path === "/") {
+          jsonResponse(response, 200, { service: "Dice Roll Together for Statblock Forge", protocol: PROTOCOL_VERSION, websocketPath: "/ws" });
+          return;
+        }
+        jsonResponse(response, 404, { error: "Not found" });
+      }
+      handleUpgrade(request, socket, head) {
+        if (this.stopping || !this.running || (request.url ?? "").split("?", 1)[0] !== "/ws") {
+          socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        if (this.peers.size >= MAX_OPEN_PEERS) {
+          socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        if (!isAllowedOrigin(request.headers.origin)) {
+          socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        const upgrade = request.headers.upgrade?.toLowerCase();
+        const connection = request.headers.connection?.toLowerCase().split(/\s*,\s*/);
+        const key = request.headers["sec-websocket-key"];
+        const version = request.headers["sec-websocket-version"];
+        if (upgrade !== "websocket" || !connection?.includes("upgrade") || version !== "13" || typeof key !== "string") {
+          socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        let decodedKey;
+        try {
+          decodedKey = import_node_buffer3.Buffer.from(key, "base64");
+        } catch {
+          decodedKey = import_node_buffer3.Buffer.alloc(0);
+        }
+        if (decodedKey.length !== 16) {
+          socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        const accept = (0, import_node_crypto7.createHash)("sha1").update(key + WEBSOCKET_GUID2).digest("base64");
+        socket.write([
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${accept}`,
+          "\r\n"
+        ].join("\r\n"));
+        const peer = new WebSocketPeer(socket);
+        this.peers.add(peer);
+        this.firstMessageTimers.set(peer, setTimeout(() => peer.close(1008, "First message timeout"), FIRST_MESSAGE_TIMEOUT_MS));
+        peer.onMessage((raw) => this.handleMessage(peer, raw, request.socket.remoteAddress ?? "unknown"));
+        peer.onClose(() => this.handlePeerClose(peer));
+        if (head.length > 0) {
+          peer.acceptInitialData(head);
+        }
+      }
+      handleMessage(peer, raw, remoteAddress) {
+        const now = Date.now();
+        const timestamps = (this.messageTimes.get(peer) ?? []).filter((timestamp) => now - timestamp < MESSAGE_WINDOW_MS);
+        timestamps.push(now);
+        this.messageTimes.set(peer, timestamps);
+        if (timestamps.length > MESSAGE_LIMIT_PER_WINDOW) {
+          peer.close(1008, "Message rate limit exceeded");
+          return;
+        }
+        let value;
+        try {
+          value = JSON.parse(raw);
+        } catch {
+          peer.sendJson(envelope("request.rejected", { requestId: "", reason: "Message must be valid JSON." }));
+          return;
+        }
+        if (!isProtocolInput(value)) {
+          peer.sendJson(envelope("request.rejected", { requestId: "", reason: "Unsupported protocol envelope." }));
+          return;
+        }
+        if (value.type === "session.join") {
+          void this.handleJoin(peer, value.messageId, value.payload, remoteAddress);
+          return;
+        }
+        if (value.type === "session.resume") {
+          void this.handleResume(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "dice.pool.request") {
+          void this.handleDicePoolRequest(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "template.dice-set.request") {
+          this.handleTemplateDiceSetRequest(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "template.package.request") {
+          void this.handleTemplatePackageRequest(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "campaign.return.request") {
+          void this.handleCampaignReturnRequest(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "dice.field.roll") {
+          void this.handleVerifiedDiceFieldRoll(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "character.profile.challenge.request") {
+          this.handleCharacterProfileChallengeRequest(peer, value.messageId);
+          return;
+        }
+        if (value.type === "character.profile.propose") {
+          void this.handleCharacterProfilePropose(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "rest.profile.sync") {
+          void this.handleRestProfileSync(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "rest.for-others.targets.request") {
+          this.handleForOthersTargetsRequest(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "rest.request") {
+          void this.handleRestRequest(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "rest.commit.ack") {
+          void this.handleRestCommitAck(peer, value.messageId, value.payload);
+          return;
+        }
+        if (value.type === "rest.for-others.commit.ack") {
+          void this.handleForOthersCommitAck(peer, value.messageId, value.payload);
+          return;
+        }
+        peer.sendJson(envelope("request.rejected", { requestId: value.messageId, reason: "This request type is not enabled by this server version." }));
+      }
+      async handleCampaignReturnRequest(peer, requestId, payload) {
+        const player = [...this.players.values()].find((item) => item.peer === peer);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "Join and receive GM approval before redeeming a campaign return code." }));
+          return;
+        }
+        const now = Date.now();
+        const attempts = (this.campaignReturnAttemptTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < 6e4);
+        if (attempts.length >= 5) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "Too many campaign return-code attempts. Try again in one minute." }));
+          return;
+        }
+        attempts.push(now);
+        this.campaignReturnAttemptTimes.set(player.playerId, attempts);
+        const code = typeof payload.code === "string" ? payload.code : "";
+        if (!this.campaignReturnCodeHandler || code.length > 32) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "Campaign return codes are not available in this session." }));
+          return;
+        }
+        const previousRosterId = player.campaignRosterId;
+        const previousVerified = this.verifiedCharacters.exportState();
+        const previousRest = this.restAuthority.exportState();
+        try {
+          const result = await this.campaignReturnCodeHandler(player.playerId, player.displayName, code);
+          if (!/^[0-9a-f-]{36}$/i.test(result.campaignPlayerId)) {
+            throw new Error("The campaign roster identity is invalid. Ask the GM to generate a fresh entry code.");
+          }
+          const firstCampaignEntry = result.firstCampaignEntry === true;
+          if (firstCampaignEntry) {
+            this.verifiedCharacters.removePlayer(player.playerId);
+            this.restAuthority.requireFreshApprovalForPlayer(player.playerId);
+          }
+          player.campaignRosterId = result.campaignPlayerId;
+          try {
+            await this.persistNow();
+          } catch (error) {
+            if (previousRosterId) player.campaignRosterId = previousRosterId;
+            else delete player.campaignRosterId;
+            this.verifiedCharacters.restoreState(previousVerified);
+            this.restAuthority.restoreState(previousRest);
+            throw error;
+          }
+          const campaignRequiresCharacterApproval = campaignSheetApprovalRequired({ isCampaignMember: true, isFirstCampaignEntry: firstCampaignEntry, approvedProfileCount: this.verifiedCharacters.listApproved(player.playerId).length });
+          const { firstCampaignEntry: _firstCampaignEntry, ...publicResult } = result;
+          peer.sendJson(envelope("campaign.return.accepted", {
+            requestId,
+            ...publicResult,
+            campaignRosterMember: true,
+            campaignRequiresCharacterApproval
+          }));
+          this.sendApprovedRestCharacterIds(peer, player.playerId);
+          this.sendVerifiedCharacterProfiles(peer, player.playerId);
+          if (previousRosterId !== result.campaignPlayerId) this.emit({ type: "player-connected", player: this.toPlayerSnapshot(player) });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "The campaign return code could not be redeemed.";
+          peer.sendJson(envelope("request.rejected", { requestId, reason: reason.slice(0, 240) }));
+        }
+      }
+      async handleJoin(peer, clientMessageId, payload, remoteAddress) {
+        const now = Date.now();
+        this.joinAttemptTimes = this.joinAttemptTimes.filter((timestamp) => now - timestamp < 6e4);
+        this.joinAttemptTimes.push(now);
+        if (this.joinAttemptTimes.length > GLOBAL_JOIN_LIMIT_PER_MINUTE) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "The host is temporarily limiting new join attempts. Try again in one minute." }));
+          peer.close(1008, "Join rate limited");
+          return;
+        }
+        const code = typeof payload.sessionCode === "string" ? payload.sessionCode.replace(/\s+/g, "").toUpperCase() : "";
+        let displayName = cleanDisplayName(payload.displayName);
+        const campaignReturnCode = typeof payload.campaignReturnCode === "string" ? payload.campaignReturnCode.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+        if (!this.sessionCode || !equalSecret(code, this.sessionCode)) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Invalid session code." }));
+          peer.close(1008, "Invalid session code");
+          return;
+        }
+        if ([...this.pending.values()].some((item) => item.peer === peer) || [...this.players.values()].some((item) => item.peer === peer)) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This connection already submitted a join request." }));
+          return;
+        }
+        let campaignPlayerId;
+        let campaignRosterId;
+        let claimCampaignFirstEntry = false;
+        if (campaignReturnCode) {
+          if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/.test(campaignReturnCode) || !this.campaignReturnCodeHandler) {
+            peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This campaign entry code is invalid or unavailable. Ask the GM to generate a fresh code." }));
+            peer.close(1008, "Invalid campaign entry code");
+            return;
+          }
+          const attempts = (this.campaignReturnAttemptTimes.get(remoteAddress) ?? []).filter((timestamp) => now - timestamp < 6e4);
+          if (attempts.length >= 5) {
+            peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Too many campaign entry-code attempts. Try again in one minute." }));
+            peer.close(1008, "Campaign entry rate limited");
+            return;
+          }
+          attempts.push(now);
+          this.campaignReturnAttemptTimes.set(remoteAddress, attempts);
+          const reservedPlayerId = (0, import_node_crypto7.randomUUID)();
+          try {
+            const claim = await this.campaignReturnCodeHandler(reservedPlayerId, displayName ?? "", campaignReturnCode);
+            displayName = cleanDisplayName(claim.playerName);
+            if (!displayName) throw new Error("The campaign roster entry has an invalid player name.");
+            if (!/^[0-9a-f-]{36}$/i.test(claim.campaignPlayerId)) throw new Error("The campaign roster identity is invalid. Ask the GM to regenerate the entry code.");
+            campaignRosterId = claim.campaignPlayerId;
+            claimCampaignFirstEntry = claim.firstCampaignEntry === true;
+            campaignPlayerId = claim.previousPlayerId && /^[0-9a-f-]{36}$/i.test(claim.previousPlayerId) ? claim.previousPlayerId : reservedPlayerId;
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : "The campaign entry code could not be verified.";
+            peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: reason.slice(0, 240) }));
+            peer.close(1008, "Campaign entry code rejected");
+            return;
+          }
+        } else if (!displayName) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Enter a valid display name or use a GM-issued campaign entry code." }));
+          peer.close(1008, "Invalid display name");
+          return;
+        }
+        if (peer.closed || !this.running) return;
+        if (this.pending.size + this.players.size >= this.maxPlayers && !(campaignPlayerId && this.players.has(campaignPlayerId))) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "The session is full." }));
+          peer.close(1008, "Session full");
+          return;
+        }
+        if (campaignRosterId && this.campaignRosterJoinLocks.has(campaignRosterId)) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This campaign player is already joining. Wait a moment and try again." }));
+          peer.close(1008, "Campaign player join already pending");
+          return;
+        }
+        if (campaignRosterId) this.campaignRosterJoinLocks.add(campaignRosterId);
+        const firstMessageTimer = this.firstMessageTimers.get(peer);
+        if (firstMessageTimer) clearTimeout(firstMessageTimer);
+        this.firstMessageTimers.delete(peer);
+        const requestId = (0, import_node_crypto7.randomUUID)();
+        const request = {
+          requestId,
+          displayName,
+          remoteAddress: remoteAddress.slice(0, 80),
+          requestedAt: Date.now(),
+          peer,
+          ...campaignPlayerId ? { playerId: campaignPlayerId } : {},
+          ...campaignRosterId ? { campaignRosterId, campaignFirstEntry: claimCampaignFirstEntry } : {},
+          timeout: setTimeout(() => {
+            if (!this.pending.has(requestId)) return;
+            this.pending.delete(requestId);
+            peer.sendJson(envelope("session.rejected", { requestId, reason: "The request expired. Ask the GM to approve a new connection." }));
+            peer.close(1008, "Join request expired");
+            this.emit({ type: "join-expired", requestId, displayName: request.displayName });
+          }, this.joinTimeoutMs)
+        };
+        this.pending.set(requestId, request);
+        peer.sendJson(envelope("session.pending", { requestId }));
+        if (campaignPlayerId) {
+          try {
+            await this.approveJoin(requestId);
+          } finally {
+            if (campaignRosterId) this.campaignRosterJoinLocks.delete(campaignRosterId);
+          }
+          return;
+        }
+        this.emit({ type: "join-request", request: { requestId, displayName: request.displayName, remoteAddress: request.remoteAddress, requestedAt: request.requestedAt } });
+      }
+      async handleResume(peer, clientMessageId, payload) {
+        const token = typeof payload.resumeToken === "string" ? payload.resumeToken : "";
+        if (token.length < 32 || token.length > 256) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Invalid resume token." }));
+          peer.close(1008, "Invalid resume token");
+          return;
+        }
+        const tokenHash = hashToken(token);
+        const player = [...this.players.values()].find((candidate) => equalSecret(candidate.tokenHash, tokenHash));
+        if (!player) {
+          peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This resume token is no longer valid." }));
+          peer.close(1008, "Invalid resume token");
+          return;
+        }
+        if (player.peer && player.peer !== peer) player.peer.close(4001, "Connection resumed elsewhere");
+        const firstMessageTimer = this.firstMessageTimers.get(peer);
+        if (firstMessageTimer) clearTimeout(firstMessageTimer);
+        this.firstMessageTimers.delete(peer);
+        const previousTokenHash = player.tokenHash;
+        const rotatedToken = (0, import_node_crypto7.randomBytes)(32).toString("base64url");
+        player.tokenHash = hashToken(rotatedToken);
+        player.peer = peer;
+        player.online = false;
+        player.lastSeenAt = Date.now();
+        try {
+          await this.persistNow();
+        } catch (error) {
+          player.tokenHash = previousTokenHash;
+          player.peer = null;
+          player.online = false;
+          peer.sendJson(envelope("session.rejected", {
+            requestId: clientMessageId,
+            reason: `The GM host could not save reconnection state. Retry after host storage is available. ${error instanceof Error ? error.message.slice(0, 120) : ""}`
+          }));
+          peer.close(1011, "Host could not persist reconnection");
+          return;
+        }
+        if (peer.closed || !this.running) {
+          player.tokenHash = previousTokenHash;
+          player.peer = null;
+          player.online = false;
+          await this.persistNow();
+          return;
+        }
+        player.online = true;
+        this.peers.add(peer);
+        peer.onClose(() => this.handlePeerClose(peer));
+        peer.sendJson(envelope("session.approved", { requestId: clientMessageId, playerId: player.playerId, resumeToken: rotatedToken, role: "player", campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: Boolean(player.campaignRosterId && this.verifiedCharacters.listApproved(player.playerId).length === 0), availableTemplates: this.getAvailableSessionTemplateDescriptors() }));
+        this.sendApprovedRestCharacterIds(peer, player.playerId);
+        this.sendRollHistory(peer, player.playerId);
+        this.sendRestHistory(peer);
+        this.sendVerifiedCharacterProfiles(peer, player.playerId);
+        for (const prepared of this.restAuthority.pendingForPlayer(player.playerId)) peer.sendJson(envelope("rest.prepared", { prepared }));
+        this.sendPendingForOthers(player.playerId);
+        this.broadcast(envelope("player.connected", { playerId: player.playerId, displayName: player.displayName }));
+        this.emit({ type: "player-connected", player: this.toPlayerSnapshot(player) });
+      }
+      getCharacterProfileProposals() {
+        return this.verifiedCharacters.listProposals();
+      }
+      getApprovedCharacterProfiles(playerId) {
+        return this.verifiedCharacters.listApproved(playerId);
+      }
+      getTrustedTemplateContracts() {
+        return this.verifiedCharacters.listTrustedTemplates();
+      }
+      async syncTrustedTemplateContracts(contracts) {
+        const previousVerified = this.verifiedCharacters.exportState();
+        const previousRest = this.restAuthority.exportState();
+        try {
+          const result = this.verifiedCharacters.syncTrustedTemplates(contracts);
+          const restFingerprints = new Map(contracts.map((contract) => [contract.templateId, contract.restFingerprint]));
+          const executionFingerprints = new Map(contracts.map((contract) => [contract.templateId, contract.fingerprint]));
+          const removedRestProfiles = this.restAuthority.pruneProfilesAgainstTemplates(restFingerprints, executionFingerprints);
+          await this.persistNow();
+          this.broadcast(envelope("template.catalog.updated", { templates: this.getAvailableSessionTemplateDescriptors() }));
+          return { ...result, removedRestProfiles };
+        } catch (error) {
+          this.verifiedCharacters.restoreState(previousVerified);
+          this.restAuthority.restoreState(previousRest);
+          throw error;
+        }
+      }
+      async approveCharacterProfile(proposalId, authoritativeValues = {}) {
+        const before = this.verifiedCharacters.exportState();
+        const approved = this.verifiedCharacters.approve(proposalId, authoritativeValues);
+        const owner = this.players.get(approved.ownerPlayerId);
+        try {
+          await this.persistNow();
+          if (owner?.campaignRosterId && this.campaignCharacterApprovalHandler) {
+            await this.campaignCharacterApprovalHandler(owner.campaignRosterId);
+          }
+        } catch (error) {
+          this.verifiedCharacters.restoreState(before);
+          try {
+            await this.persistNow();
+          } catch {
+          }
+          throw error;
+        }
+        if (owner?.online) owner.peer?.sendJson(envelope("character.profile.approved", { profile: toPublicApprovedCharacterProfile(approved) }));
+        this.emit({ type: "character-profile-approved", profileId: approved.profileId });
+        return true;
+      }
+      async rejectCharacterProfile(proposalId, reason = "The GM did not approve this character profile.") {
+        const proposal = this.verifiedCharacters.getProposal(proposalId);
+        if (!proposal) return false;
+        const before = this.verifiedCharacters.exportState();
+        this.verifiedCharacters.reject(proposalId);
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.verifiedCharacters.restoreState(before);
+          throw error;
+        }
+        const owner = this.players.get(proposal.ownerPlayerId);
+        if (owner?.online) owner.peer?.sendJson(envelope("character.profile.rejected", {
+          proposalId,
+          characterId: proposal.profile.characterId,
+          reason: reason.slice(0, 200)
+        }));
+        this.emit({ type: "character-profile-rejected", proposalId });
+        return true;
+      }
+      async revokeCharacterProfile(playerId, characterId) {
+        const before = this.verifiedCharacters.exportState();
+        const changed = this.verifiedCharacters.revoke(playerId, characterId);
+        if (!changed) return false;
+        try {
+          await this.persistNow();
+        } catch (error) {
+          this.verifiedCharacters.restoreState(before);
+          throw error;
+        }
+        const player = this.players.get(playerId);
+        if (player?.online) player.peer?.sendJson(envelope("character.profile.rejected", {
+          proposalId: "",
+          characterId,
+          reason: "The GM revoked this character verification."
+        }));
+        return true;
+      }
+      handleCharacterProfileChallengeRequest(peer, requestId) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "profile-challenge-rejected", reason: "You must be an approved, connected player to request a character-verification challenge." }));
+          return;
+        }
+        const now = Date.now();
+        const recent = (this.profileChallengeTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < 6e4);
+        if (recent.length >= 6) {
+          this.profileChallengeTimes.set(player.playerId, recent);
+          peer.sendJson(envelope("request.rejected", { requestId, code: "profile-challenge-rate-limited", reason: "Character-verification challenge requests are temporarily rate limited." }));
+          return;
+        }
+        recent.push(now);
+        this.profileChallengeTimes.set(player.playerId, recent);
+        try {
+          const challenge = this.verifiedCharacters.issueChallenge(player.playerId);
+          peer.sendJson(envelope("character.profile.challenge", { requestId, challenge }));
+        } catch (error) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "profile-challenge-rejected",
+            reason: error instanceof Error ? error.message.slice(0, 200) : "The host could not issue a verification challenge."
+          }));
+        }
+      }
+      async handleCharacterProfilePropose(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "profile-proposal-rejected", reason: "You must be an approved, connected player to submit a character profile." }));
+          return;
+        }
+        const now = Date.now();
+        const recent = (this.profileProposalTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < PROFILE_PROPOSAL_WINDOW_MS);
+        if (recent.length >= PROFILE_PROPOSAL_LIMIT_PER_WINDOW) {
+          this.profileProposalTimes.set(player.playerId, recent);
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "profile-proposal-rate-limited",
+            reason: "Character verification requests are limited to three per minute. Wait before submitting another profile."
+          }));
+          return;
+        }
+        recent.push(now);
+        this.profileProposalTimes.set(player.playerId, recent);
+        const previous = this.verifiedCharacters.exportState();
+        try {
+          const proposal = this.verifiedCharacters.propose(player.playerId, player.displayName, payload.profile);
+          await this.persistNow();
+          peer.sendJson(envelope("character.profile.pending", {
+            requestId,
+            proposalId: proposal.proposalId,
+            characterId: proposal.profile.characterId,
+            characterName: proposal.profile.characterName,
+            fieldCount: proposal.hostFields.length
+          }));
+          this.emit({ type: "character-profile-proposed", proposalId: proposal.proposalId });
+        } catch (error) {
+          this.verifiedCharacters.restoreState(previous);
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "profile-proposal-rejected",
+            reason: error instanceof Error ? error.message.slice(0, 240) : "The host rejected this character profile."
+          }));
+        }
+      }
+      sendVerifiedCharacterProfiles(peer, playerId) {
+        for (const profile of this.verifiedCharacters.listApproved(playerId)) {
+          peer.sendJson(envelope("character.profile.approved", { profile: toPublicApprovedCharacterProfile(profile) }));
+        }
+      }
+      sendApprovedRestCharacterIds(peer, playerId) {
+        peer.sendJson(envelope("rest.approved.characters", {
+          characterIds: this.restAuthority.getApprovedCharacterIds(playerId)
+        }));
+      }
+      async handleVerifiedDiceFieldRoll(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "You must be an approved, connected player to roll." }));
+          return;
+        }
+        const characterId = typeof payload.characterId === "string" ? payload.characterId : "";
+        const characterName = cleanDisplayName(payload.characterName);
+        const fieldKey = typeof payload.fieldKey === "string" ? payload.fieldKey.trim() : "";
+        const sourceRevision = typeof payload.sourceRevision === "string" ? payload.sourceRevision : "";
+        const templateId = typeof payload.templateId === "string" ? payload.templateId : "";
+        const templateFingerprint = typeof payload.templateFingerprint === "string" ? payload.templateFingerprint : "";
+        const visibility = payload.visibility;
+        const referenceValues = payload.referenceValues;
+        const linkFormula = typeof payload.linkFormula === "string" ? payload.linkFormula.trim() : "";
+        const linkLabel = typeof payload.linkLabel === "string" ? cleanDisplayName(payload.linkLabel)?.slice(0, 80) ?? "" : "";
+        const prependTemplateDefaultDice = payload.prependTemplateDefaultDice === true;
+        const requestedAdvantage = payload.requestedAdvantage;
+        if (payload.prependTemplateDefaultDice !== void 0 && typeof payload.prependTemplateDefaultDice !== "boolean" || prependTemplateDefaultDice && !linkFormula || requestedAdvantage !== void 0 && !isRequestedAdvantage(requestedAdvantage)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The queued roll modifier request is invalid." }));
+          return;
+        }
+        if (!isOpaqueCharacterId(characterId) || !characterName || !fieldKey || fieldKey.length > 100 || !sourceRevision || sourceRevision.length > 128 || !templateId || templateId.length > 128 || templateFingerprint !== "" && !/^[a-f0-9]{64}$/.test(templateFingerprint) || !isRollVisibility(visibility) || !isRecord22(referenceValues) || Object.keys(referenceValues).length > 80 || Object.values(referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9) || payload.linkFormula !== void 0 && (!linkFormula || linkFormula.length > 500) || payload.linkLabel !== void 0 && (!linkLabel || linkLabel.length > 80)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The Template Dice Field request is invalid." }));
+          return;
+        }
+        const trustedTemplate = this.verifiedCharacters.getTrustedTemplate(templateId);
+        if (!trustedTemplate || templateFingerprint && trustedTemplate.fingerprint !== templateFingerprint) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "trusted-template-mismatch", reason: "The GM has not selected this Template for the session, or its execution fingerprint changed." }));
+          return;
+        }
+        if (linkFormula) {
+          const genericLink = fieldKey === FORGE_GENERIC_ROLL_LINK_FIELD_KEY;
+          const field2 = genericLink ? void 0 : trustedTemplate.fields.find((item) => item.key === fieldKey);
+          if (!field2 && !genericLink) {
+            peer.sendJson(envelope("request.rejected", { requestId, code: "roll-link-field-not-in-template", reason: "This roll link does not belong to a Field in the GM-selected Template." }));
+            return;
+          }
+          let formulaToRoll = linkFormula;
+          if (prependTemplateDefaultDice) {
+            try {
+              formulaToRoll = prependTemplateDefaultDiceToQueuedFormula(formulaToRoll, trustedTemplate.diceSet);
+            } catch (error) {
+              peer.sendJson(envelope("request.rejected", { requestId, code: "template-default-dice-unavailable", reason: error instanceof Error ? error.message.slice(0, 200) : "The GM Template Dice Set has no valid default dice." }));
+              return;
+            }
+          }
+          formulaToRoll = applyRequestedAdvantage(formulaToRoll, requestedAdvantage);
+          const parsedLink = parseForgeDiceFormula(formulaToRoll);
+          if (!parsedLink.ok) {
+            peer.sendJson(envelope("request.rejected", { requestId, code: "roll-link-formula-invalid", reason: `Invalid Forge roll link formula: ${parsedLink.message}` }));
+            return;
+          }
+          const label = typeof field2?.label === "string" && field2.label.trim() ? field2.label.trim().slice(0, 80) : linkLabel || "Statblock roll";
+          await this.executeRoll(peer, player, requestId, {
+            characterId,
+            characterName,
+            label,
+            formula: formulaToRoll,
+            diceSet: trustedTemplate.diceSet,
+            visibility,
+            sendToAtlas: true
+          });
+          return;
+        }
+        const field = trustedTemplate.diceFields.find((item) => item.fieldKey === fieldKey);
+        if (!field) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-not-in-template", reason: "This Field has no formula in the GM-selected Template." }));
+          return;
+        }
+        const expectedReferences = [...field.references].sort();
+        const suppliedReferences = Object.keys(referenceValues).sort();
+        if (expectedReferences.length !== suppliedReferences.length || expectedReferences.some((reference, index) => reference !== suppliedReferences[index])) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-references-mismatch", reason: "The character values do not match the references required by this Template Field. Refresh the statblock and try again." }));
+          return;
+        }
+        let formula;
+        try {
+          formula = resolveApprovedDiceFieldFormula({
+            fieldKey: field.fieldKey,
+            label: field.label,
+            hostFormula: field.formula,
+            references: field.references
+          }, referenceValues, trustedTemplate.fieldKeys);
+        } catch (error) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "template-formula-invalid",
+            reason: error instanceof Error ? error.message.slice(0, 200) : "The Template formula could not be resolved with this character values snapshot."
+          }));
+          return;
+        }
+        formula = applyRequestedAdvantage(formula, requestedAdvantage);
+        await this.executeRoll(peer, player, requestId, {
+          characterId,
+          characterName,
+          label: field.label,
+          formula,
+          diceSet: trustedTemplate.diceSet,
+          visibility,
+          sendToAtlas: true
+        });
+      }
+      /** Executes a GM-local Forge roll link from any rendered Field, without a per-roll approval step. */
+      async rollForgeLinkAsGM(input) {
+        if (!this.running || this.stopping) throw new Error("Start the GM session before rolling from a Forge statblock.");
+        if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.formula !== "string" || !input.formula.trim() || input.formula.length > 500 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || input.prependTemplateDefaultDice !== void 0 && typeof input.prependTemplateDefaultDice !== "boolean" || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
+          throw new Error("The direct Forge roll-link request is invalid.");
+        }
+        const duplicate = this.rollLog.list().find((entry2) => entry2.requestId === input.requestId);
+        if (duplicate) return duplicate;
+        const contract = this.verifiedCharacters.getTrustedTemplate(input.templateId);
+        if (!contract || contract.fingerprint !== input.templateFingerprint) {
+          throw new Error("This Template is not selected for the session or its fingerprint changed.");
+        }
+        const genericLink = input.fieldKey === FORGE_GENERIC_ROLL_LINK_FIELD_KEY;
+        const field = genericLink ? void 0 : contract.fields.find((candidate) => candidate.key === input.fieldKey);
+        if (!field && !genericLink) throw new Error("This roll link does not belong to a Field in the GM-selected Template.");
+        let formulaToRoll = input.formula.trim();
+        if (input.prependTemplateDefaultDice) {
+          formulaToRoll = prependTemplateDefaultDiceToQueuedFormula(formulaToRoll, contract.diceSet);
+        }
+        formulaToRoll = applyRequestedAdvantage(formulaToRoll, input.requestedAdvantage);
+        const parsed = parseForgeDiceFormula(formulaToRoll);
+        if (!parsed.ok) throw new Error(`Invalid Forge roll link formula: ${parsed.message}`);
+        const label = typeof field?.label === "string" && field.label.trim() ? field.label.trim().slice(0, 80) : (typeof input.linkLabel === "string" ? cleanDisplayName(input.linkLabel)?.slice(0, 80) : null) || "Statblock roll";
+        const gmPlayer = {
+          playerId: "gm",
+          displayName: "GM",
+          online: true,
+          connectedAt: Date.now(),
+          lastSeenAt: Date.now(),
+          tokenHash: "",
+          peer: null,
+          rollTimes: [],
+          processedRollRequestIds: /* @__PURE__ */ new Set(),
+          restTimes: []
+        };
+        await this.executeRoll(null, gmPlayer, input.requestId, {
+          characterId: input.characterId,
+          characterName: cleanDisplayName(input.characterName),
+          label,
+          formula: formulaToRoll,
+          diceSet: contract.diceSet,
+          visibility: "public",
+          sendToAtlas: true,
+          localCharacterPath: input.localCharacterPath
+        });
+        const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
+        if (!entry) throw new Error("The GM host did not publish the Forge roll-link result.");
+        return entry;
+      }
+      /** Executes a GM-local Forge Dice Field directly, without a network approval step. */
+      async rollDiceFieldAsGM(input) {
+        if (!this.running || this.stopping) throw new Error("Start the GM session before rolling from a Forge statblock.");
+        if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || !isRecord22(input.referenceValues) || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
+          throw new Error("The direct Forge Dice Field roll request is invalid.");
+        }
+        const duplicate = this.rollLog.list().find((entry2) => entry2.requestId === input.requestId);
+        if (duplicate) return duplicate;
+        const contract = this.verifiedCharacters.getTrustedTemplate(input.templateId);
+        if (!contract || contract.fingerprint !== input.templateFingerprint) {
+          throw new Error("This Template is not selected for the session or its fingerprint changed.");
+        }
+        const field = contract.diceFields.find((candidate) => candidate.fieldKey === input.fieldKey);
+        if (!field) throw new Error("This Field has no executable formula in the GM-selected Template.");
+        const expectedReferences = [...field.references].sort();
+        const suppliedReferences = Object.keys(input.referenceValues).sort();
+        if (expectedReferences.length !== suppliedReferences.length || expectedReferences.some((reference, index) => reference !== suppliedReferences[index]) || Object.values(input.referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9)) {
+          throw new Error("The character values do not match the references required by this Template Field.");
+        }
+        const formula = applyRequestedAdvantage(resolveApprovedDiceFieldFormula({
+          fieldKey: field.fieldKey,
+          label: field.label,
+          hostFormula: field.formula,
+          references: field.references
+        }, input.referenceValues, contract.fieldKeys), input.requestedAdvantage);
+        const gmPlayer = {
+          playerId: "gm",
+          displayName: "GM",
+          online: true,
+          connectedAt: Date.now(),
+          lastSeenAt: Date.now(),
+          tokenHash: "",
+          peer: null,
+          rollTimes: [],
+          processedRollRequestIds: /* @__PURE__ */ new Set(),
+          restTimes: []
+        };
+        await this.executeRoll(null, gmPlayer, input.requestId, {
+          characterId: input.characterId,
+          characterName: cleanDisplayName(input.characterName),
+          label: field.label,
+          formula,
+          diceSet: contract.diceSet,
+          visibility: "public",
+          sendToAtlas: true,
+          localCharacterPath: input.localCharacterPath
+        });
+        const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
+        if (!entry) throw new Error("The GM host did not publish the Forge Dice Field roll.");
+        return entry;
+      }
+      async executeRoll(peer, player, requestId, input) {
+        if (player.processedRollRequestIds.has(requestId) || this.rollLog.list().some((entry2) => entry2.requestId === requestId)) {
+          peer?.sendJson(envelope("request.rejected", { requestId, reason: "This roll request was already processed." }));
+          return;
+        }
+        const now = Date.now();
+        player.rollTimes = player.rollTimes.filter((timestamp) => now - timestamp < ROLL_WINDOW_MS);
+        if (player.rollTimes.length >= ROLL_LIMIT_PER_WINDOW) {
+          peer?.sendJson(envelope("request.rejected", { requestId, reason: "Roll rate limit exceeded. Please wait before rolling again." }));
+          return;
+        }
+        player.rollTimes.push(now);
+        const parsed = parseForgeDiceFormula(input.formula);
+        if (!parsed.ok) {
+          peer?.sendJson(envelope("request.rejected", { requestId, code: "verified-formula-invalid", reason: `Invalid GM Template Dice Formula: ${parsed.message}` }));
+          if (!peer) throw new Error(`Invalid GM Template Dice Formula: ${parsed.message}`);
+          return;
+        }
+        if (parsed.requestedAdvantage && !input.diceSet) {
+          const reason = "Advantage/Disadvantage requires a Dice Set that defines its behavior.";
+          peer?.sendJson(envelope("request.rejected", { requestId, code: "dice-set-required-for-advantage", reason }));
+          if (!peer) throw new Error(reason);
+          return;
+        }
+        let result;
+        try {
+          const mayPublishToAtlas = input.sendToAtlas === true && input.visibility === "public";
+          result = mayPublishToAtlas && this.atlasRollExecutor ? await this.atlasRollExecutor({
+            formula: input.formula,
+            ...input.diceSet ? { diceSet: input.diceSet } : {},
+            characterId: input.characterId,
+            characterName: input.characterName,
+            fieldLabel: input.label,
+            localCharacterPath: input.localCharacterPath
+          }) : null;
+          if (!result) result = input.diceSet ? rollForgeFormulaWithDiceSet(input.formula, input.diceSet) : rollForgeFormula(input.formula);
+        } catch (error) {
+          peer?.sendJson(envelope("request.rejected", { requestId, reason: error instanceof Error ? error.message.slice(0, 200) : "The formula could not be rolled." }));
+          if (!peer) throw error;
+          return;
+        }
+        const entry = {
+          eventId: (0, import_node_crypto7.randomUUID)(),
+          requestId,
+          playerId: player.playerId,
+          playerName: player.displayName,
+          characterId: input.characterId,
+          characterName: input.characterName,
+          label: input.label,
+          formula: input.formula,
+          result,
+          visibility: input.visibility,
+          createdAt: Date.now()
+        };
+        const resultEnvelope = envelope("roll.result", { entry });
+        if (import_node_buffer3.Buffer.byteLength(JSON.stringify(resultEnvelope), "utf8") > 12 * 1024 || result.rolls.length > 120) {
+          peer?.sendJson(envelope("request.rejected", { requestId, reason: "This roll result is too detailed to share in one event. Reduce the number of dice or modifiers." }));
+          if (!peer) throw new Error("The Atlas roll result is too detailed to share in one event.");
+          return;
+        }
+        player.processedRollRequestIds.add(requestId);
+        while (player.processedRollRequestIds.size > 500) {
+          const oldest = player.processedRollRequestIds.values().next().value;
+          if (!oldest) break;
+          player.processedRollRequestIds.delete(oldest);
+        }
+        this.rollLog.add(entry);
+        try {
+          await this.persistNow();
+        } catch {
+          this.rollLog.remove(entry.eventId);
+          player.processedRollRequestIds.delete(requestId);
+          peer?.sendJson(envelope("request.rejected", { requestId, code: "host-persistence-failed", reason: "The GM host could not durably save this roll, so it was not published." }));
+          if (!peer) throw new Error("The GM host could not durably save this roll.");
+          return;
+        }
+        this.emit({ type: "roll-created", entry });
+        peer?.sendJson(envelope("roll.accepted", { requestId, eventId: entry.eventId, visibility: input.visibility }));
+        if (input.visibility === "public") {
+          if (peer) {
+            peer.sendJson(resultEnvelope);
+            this.broadcastExcept(resultEnvelope, peer);
+          } else {
+            this.broadcast(resultEnvelope);
+          }
+        } else if (input.visibility === "private") {
+          peer?.sendJson(resultEnvelope);
+        }
+      }
+      handleForOthersTargetsRequest(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "for-others-targets-rejected", reason: "You must be an approved, connected player to request For Others targets." }));
+          return;
+        }
+        const sourceCharacterId = typeof payload.sourceCharacterId === "string" ? payload.sourceCharacterId : "";
+        if (!isOpaqueCharacterId(sourceCharacterId)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "for-others-targets-rejected", reason: "The source character alias is invalid." }));
+          return;
+        }
+        if (player.campaignRosterId && !this.verifiedCharacters.getApproved(player.playerId, sourceCharacterId)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "campaign-character-approval-required", reason: "Submit this campaign character sheet and wait for GM approval before using Rest." }));
+          return;
+        }
+        const targets = this.restAuthority.listForOthersTargets(player.playerId, sourceCharacterId).filter((target) => {
+          const owner = this.players.get(target.ownerPlayerId);
+          return owner?.online === true && (!owner.campaignRosterId || Boolean(this.verifiedCharacters.getApproved(owner.playerId, target.characterId)));
+        }).map((target) => ({
+          characterId: target.characterId,
+          characterName: target.characterName.slice(0, 80),
+          playerName: (this.players.get(target.ownerPlayerId)?.displayName ?? "Player").slice(0, 40)
+        }));
+        peer.sendJson(envelope("rest.for-others.targets", { requestId, targets }));
+      }
+      async handleRestProfileSync(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "rest-profile-rejected", reason: "You must be an approved, connected player to sync a Rest profile." }));
+          return;
+        }
+        if (!isRecord22(payload.profile) || payload.profile.version !== 2 || !isOpaqueCharacterId(payload.profile.characterId) || !isRemoteRestProfile(payload.profile) || typeof payload.profile.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(payload.profile.restFingerprint)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "rest-profile-rejected", reason: "The Rest profile is invalid or exceeds the supported 8 KB limit." }));
+          return;
+        }
+        try {
+          const incoming = payload.profile;
+          if (player.campaignRosterId && !this.verifiedCharacters.getApproved(player.playerId, incoming.characterId)) {
+            throw Object.assign(new Error("Submit this character sheet and wait for GM approval before requesting Rest approval."), { code: "campaign-character-approval-required" });
+          }
+          const trustedTemplate = this.verifiedCharacters.getTrustedTemplate(incoming.templateId);
+          if (!trustedTemplate) {
+            throw new Error("This Template is not in the GM session catalog. The GM must select it in Session Templates and refresh the host catalog.");
+          }
+          if (trustedTemplate.restFingerprint !== incoming.restFingerprint) {
+            throw new Error("The Rest rules or Fields do not match the GM-approved Template. Reload the character and sync its Rest profile again.");
+          }
+          const trustedProjection = createTrustedRestTemplateProjection({
+            fields: trustedTemplate.fields,
+            recovery: trustedTemplate.recovery,
+            layoutBlocks: trustedTemplate.layoutBlocks,
+            headerHitPoints: trustedTemplate.headerHitPoints
+          });
+          const hostFields = new Map(trustedTemplate.fields.map((field) => [String(field.key), field]));
+          const requestedKeys = incoming.snapshot.template.fields.map((field) => String(field.key));
+          const projectedKeys = trustedProjection.fields.map((field) => field.key);
+          const requestedKeySet = new Set(requestedKeys);
+          if (requestedKeySet.size !== requestedKeys.length || requestedKeys.length !== projectedKeys.length || projectedKeys.some((key) => !requestedKeySet.has(key))) {
+            throw new Error("The Rest profile Fields do not match the dependencies of the GM-approved Rest rules. Reload the character and sync its Rest profile again.");
+          }
+          const sanitized = structuredClone(incoming);
+          sanitized.snapshot.template.fields = structuredClone(trustedProjection.fields);
+          sanitized.snapshot.template.recovery = structuredClone(trustedProjection.recovery);
+          sanitized.snapshot.template.layout = { blocks: structuredClone(trustedProjection.layoutBlocks) };
+          if (trustedProjection.headerHitPoints) {
+            sanitized.snapshot.template.header = { hitPoints: structuredClone(trustedProjection.headerHitPoints) };
+          } else {
+            delete sanitized.snapshot.template.header;
+          }
+          const sanitizedKeys = new Set(trustedProjection.dependencyKeys);
+          sanitized.snapshot.data = Object.fromEntries(Object.entries(sanitized.snapshot.data).filter(([key]) => sanitizedKeys.has(key) || key === "__forgeResourceValues"));
+          sanitized.numericFields = Object.fromEntries(Object.entries(sanitized.numericFields).filter(([key]) => projectedKeys.includes(key) && (hostFields.get(key)?.type === "number" || hostFields.get(key)?.type === "rating")));
+          const resourceValueMap2 = sanitized.snapshot.data.__forgeResourceValues;
+          if (isRecord22(resourceValueMap2)) {
+            const allowedResourceKeys = new Set(trustedProjection.resourceKeys);
+            sanitized.snapshot.data.__forgeResourceValues = Object.fromEntries(Object.entries(resourceValueMap2).filter(([key]) => allowedResourceKeys.has(key)));
+          }
+          const profile = this.restAuthority.syncProfile(player.playerId, sanitized, player.displayName);
+          this.schedulePersist();
+          peer.sendJson(envelope("rest.profile.synced", {
+            requestId,
+            characterId: profile.characterId,
+            revision: profile.snapshot.revision
+          }));
+        } catch (error) {
+          if (error instanceof RestStateApprovalRequiredError) {
+            await this.persistNow().catch(() => void 0);
+            this.emit({ type: "rest-state-proposed", proposalId: error.proposalId });
+            peer.sendJson(envelope("request.rejected", {
+              requestId,
+              code: "rest-state-approval-required",
+              reason: error.message.slice(0, 240)
+            }));
+            return;
+          }
+          const rejectionCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code.slice(0, 80) : "rest-profile-rejected";
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: rejectionCode,
+            reason: error instanceof Error ? error.message.slice(0, 240) : "The host rejected this Rest profile."
+          }));
+        }
+      }
+      async handleRestRequest(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "You must be an approved, connected player to request Rest." }));
+          return;
+        }
+        const now = Date.now();
+        player.restTimes = player.restTimes.filter((timestamp) => now - timestamp < 6e4);
+        if (player.restTimes.length >= 6) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "Rest request rate limit exceeded. Please wait before trying again." }));
+          return;
+        }
+        player.restTimes.push(now);
+        if (!isOpaqueCharacterId(payload.characterId) || !Array.isArray(payload.picks) || payload.picks.length > 48 || !isRecord22(payload.spends) || Object.keys(payload.spends).length > 128 || payload.picks.some((pick) => !isRecord22(pick) || typeof pick.choice !== "string" || pick.choice.length < 1 || pick.choice.length > 100 || typeof pick.action !== "string" || pick.action.length < 1 || pick.action.length > 100 || pick.forOther !== void 0 && pick.forOther !== true || pick.targetCharacterId !== void 0 && (pick.forOther !== true || !isOpaqueCharacterId(pick.targetCharacterId)) || pick.forOther !== true && pick.targetCharacterId !== void 0 || ("targetCharacterName" in pick || "targetPlayerName" in pick)) || Object.entries(payload.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "Rest choices or spend selections are invalid." }));
+          return;
+        }
+        const requestedCharacterId = typeof payload.characterId === "string" ? payload.characterId : "";
+        if (player.campaignRosterId && !this.verifiedCharacters.getApproved(player.playerId, requestedCharacterId)) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "campaign-character-approval-required",
+            reason: "Submit this campaign character sheet and wait for GM approval before using Rest."
+          }));
+          return;
+        }
+        const request = {
+          characterId: requestedCharacterId,
+          restButtonId: typeof payload.restButtonId === "string" ? payload.restButtonId : "",
+          picks: payload.picks,
+          spends: payload.spends,
+          expectedRevision: typeof payload.expectedRevision === "string" ? payload.expectedRevision : "",
+          idempotencyKey: typeof payload.idempotencyKey === "string" ? payload.idempotencyKey : ""
+        };
+        for (const pick of request.picks) {
+          if (pick.forOther !== true) continue;
+          const targetId = pick.targetCharacterId;
+          const approvedTarget = typeof targetId === "string" ? this.restAuthority.listForOthersTargets(player.playerId, request.characterId).find((target) => target.characterId === targetId) : void 0;
+          const targetPlayer = approvedTarget ? this.players.get(approvedTarget.ownerPlayerId) : void 0;
+          const targetSheetApproved = Boolean(approvedTarget && targetPlayer && (!targetPlayer.campaignRosterId || this.verifiedCharacters.getApproved(targetPlayer.playerId, approvedTarget.characterId)));
+          if (!approvedTarget || !targetPlayer?.online || !targetPlayer.peer || targetPlayer.peer.closed || !targetSheetApproved) {
+            peer.sendJson(envelope("request.rejected", {
+              requestId,
+              code: "for-others-target-unavailable",
+              reason: "The selected recipient is no longer GM-authorized or is not connected. Refresh the target list and try again."
+            }));
+            return;
+          }
+        }
+        try {
+          const prepared = await this.restAuthority.prepare(player.playerId, requestId, request);
+          await this.persistNow();
+          if ("entry" in prepared) {
+            peer.sendJson(envelope("rest.committed", { requestId, committed: prepared }));
+            return;
+          }
+          if ("kind" in prepared && prepared.kind === "for-others") {
+            this.sendPendingForOthers(prepared.source.participantPlayerId);
+            if (prepared.target) this.sendPendingForOthers(prepared.target.participantPlayerId);
+            return;
+          }
+          const payloadToSend = "pending" in prepared ? prepared.prepared : prepared;
+          const message = envelope("rest.prepared", { prepared: payloadToSend });
+          if (import_node_buffer3.Buffer.byteLength(JSON.stringify(message), "utf8") > 14 * 1024) {
+            peer.sendJson(envelope("request.rejected", { requestId, reason: "The prepared Rest changes are too large to transmit. Reduce the number of affected Resources or Counters." }));
+            return;
+          }
+          peer.sendJson(message);
+        } catch (error) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "rest-prepare-rejected",
+            reason: error instanceof Error ? error.message.slice(0, 240) : "The host could not prepare this Rest."
+          }));
+        }
+      }
+      async handleRestCommitAck(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "You must be an approved, connected player to confirm a Rest commit." }));
+          return;
+        }
+        const idempotencyKey = typeof payload.idempotencyKey === "string" ? payload.idempotencyKey : "";
+        const characterId = typeof payload.characterId === "string" ? payload.characterId : "";
+        if (typeof payload.success !== "boolean" || !idempotencyKey || !characterId) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "The Rest commit acknowledgement is invalid." }));
+          return;
+        }
+        const pending = this.restAuthority.pendingForPlayer(player.playerId).find((item) => item.idempotencyKey === idempotencyKey);
+        const restStateBefore = this.restAuthority.exportState();
+        try {
+          const committed = this.restAuthority.acknowledge(
+            player.playerId,
+            player.displayName,
+            characterId,
+            idempotencyKey,
+            payload.success,
+            payload.updatedProfile,
+            typeof payload.reason === "string" ? payload.reason : void 0
+          );
+          try {
+            await this.persistNow();
+          } catch (error) {
+            this.restAuthority.restoreState(restStateBefore);
+            throw error;
+          }
+          const response = envelope("rest.committed", { requestId: committed.entry.requestId, committed });
+          this.broadcast(response);
+          this.emit({ type: "rest-created", entry: committed.entry });
+        } catch (error) {
+          const stillPending = this.restAuthority.listPendingOperations().some((item) => item.idempotencyKey === idempotencyKey);
+          if (stillPending && payload.success === false) {
+            try {
+              await this.persistNow();
+            } catch {
+              try {
+                this.restAuthority.restoreState(restStateBefore);
+              } catch {
+              }
+            }
+          }
+          peer.sendJson(envelope("request.rejected", {
+            requestId: pending?.requestId ?? requestId,
+            code: "rest-commit-rejected",
+            reason: error instanceof Error ? error.message.slice(0, 240) : "The host could not confirm this Rest commit."
+          }));
+        }
+      }
+      async handleForOthersCommitAck(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "You must be an approved, connected player to confirm a For Others Rest commit." }));
+          return;
+        }
+        const transactionId = typeof payload.transactionId === "string" ? payload.transactionId : "";
+        const parentIdempotencyKey = typeof payload.parentIdempotencyKey === "string" ? payload.parentIdempotencyKey : "";
+        const participantRole = payload.participantRole;
+        const characterId = typeof payload.characterId === "string" ? payload.characterId : "";
+        if (!transactionId || !parentIdempotencyKey || participantRole !== "source" && participantRole !== "target" || !characterId || typeof payload.success !== "boolean") {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "The coordinated For Others acknowledgement is invalid." }));
+          return;
+        }
+        const restStateBefore = this.restAuthority.exportState();
+        try {
+          const committed = this.restAuthority.acknowledgeForOthers(
+            player.playerId,
+            player.displayName,
+            transactionId,
+            parentIdempotencyKey,
+            participantRole,
+            characterId,
+            payload.success,
+            payload.updatedProfile,
+            typeof payload.reason === "string" ? payload.reason : void 0
+          );
+          await this.persistNow();
+          if (committed) {
+            const response = envelope("rest.committed", { requestId: committed.entry.requestId, committed });
+            this.broadcast(response);
+            this.emit({ type: "rest-created", entry: committed.entry });
+          } else {
+            const message = payload.success === true ? "This character has committed its local patch. The GM host is waiting for the other character to confirm." : `The coordinated Rest is paused because this character could not commit its patch: ${typeof payload.reason === "string" ? payload.reason.slice(0, 180) : "local Forge commit failed"}`;
+            this.broadcast(envelope("rest.for-others.status", {
+              transactionId,
+              status: payload.success === true ? "waiting" : "blocked",
+              message
+            }));
+          }
+        } catch (error) {
+          try {
+            this.restAuthority.restoreState(restStateBefore);
+          } catch {
+          }
+          const reason = error instanceof Error ? error.message.slice(0, 240) : "The host could not confirm the coordinated Rest commit.";
+          const pendingRequest = this.restAuthority.getForOthersPendingRequest(parentIdempotencyKey);
+          const sourcePlayer = pendingRequest ? [...this.players.values()].find((candidate) => candidate.playerId === pendingRequest.ownerPlayerId && candidate.online) : void 0;
+          if (pendingRequest && sourcePlayer) {
+            sourcePlayer.peer?.sendJson(envelope("request.rejected", {
+              requestId: pendingRequest.requestId,
+              code: "for-others-commit-rejected",
+              reason
+            }));
+          } else {
+            peer.sendJson(envelope("request.rejected", { requestId, code: "for-others-commit-rejected", reason }));
+          }
+          this.broadcast(envelope("rest.for-others.status", {
+            transactionId,
+            status: "blocked",
+            message: `The coordinated Rest remains pending. Retry with the original request ID after resolving the local save issue: ${reason}`.slice(0, 240)
+          }));
+        }
+      }
+      getAvailableSessionTemplateDescriptors() {
+        return this.verifiedCharacters.listTrustedTemplates().map((contract) => ({
+          templateId: contract.templateId,
+          templateName: contract.templateName,
+          fingerprint: contract.fingerprint
+        })).sort((left, right) => left.templateName.localeCompare(right.templateName));
+      }
+      async handleTemplatePackageRequest(peer, requestId, payload) {
+        const player = [...this.players.values()].find((item) => item.peer === peer && item.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-package-unauthorized", reason: "Join and receive GM approval before downloading session Templates." }));
+          return;
+        }
+        const templateId = typeof payload.templateId === "string" ? payload.templateId.trim() : "";
+        if (!templateId || templateId.length > 128 || /[\\/\u0000-\u001f]/.test(templateId)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-package-invalid", reason: "The requested Template ID is invalid." }));
+          return;
+        }
+        const trusted = this.verifiedCharacters.getTrustedTemplate(templateId);
+        if (!trusted) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-package-not-approved", reason: "This Template is not selected in the GM-approved session catalog." }));
+          return;
+        }
+        const now = Date.now();
+        const recent = (this.templatePackageRequestTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < 6e4);
+        if (recent.length >= 6) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-package-rate-limit", reason: "Too many Template downloads were requested. Try again in one minute." }));
+          return;
+        }
+        recent.push(now);
+        this.templatePackageRequestTimes.set(player.playerId, recent);
+        if (!this.sessionTemplatePackageProvider) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-package-unavailable", reason: "The GM must update Statblock Forge before session Template downloads are available." }));
+          return;
+        }
+        try {
+          const pkg = await this.sessionTemplatePackageProvider(templateId);
+          if (!pkg || pkg.templateId !== templateId || pkg.templateFingerprint !== trusted.fingerprint) {
+            throw new Error("The exported Template does not match the GM-approved session catalog. Refresh the GM Template catalog and try again.");
+          }
+          const bytes = import_node_buffer3.Buffer.from(pkg.contents, "utf8");
+          const digest = (0, import_node_crypto7.createHash)("sha256").update(bytes).digest("hex");
+          if (pkg.version !== 1 || pkg.sizeBytes !== bytes.byteLength || bytes.byteLength < 1 || bytes.byteLength > MAX_SESSION_TEMPLATE_PACKAGE_BYTES || pkg.sha256 !== digest || !/^[a-f0-9]{64}$/.test(pkg.templateFingerprint) || typeof pkg.fileName !== "string" || !/^[^\\/:*?"<>|\u0000-\u001f]{1,120}\.forgetemplate$/i.test(pkg.fileName)) {
+            throw new Error("The exported Template package failed the host integrity or size checks.");
+          }
+          const encoded = bytes.toString("base64");
+          const chunks = [];
+          for (let offset = 0; offset < encoded.length; offset += SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS) {
+            chunks.push(encoded.slice(offset, offset + SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS));
+          }
+          peer.sendJson(envelope("template.package.start", {
+            requestId,
+            templateId,
+            templateName: pkg.templateName.slice(0, 120),
+            fileName: pkg.fileName,
+            templateFingerprint: pkg.templateFingerprint,
+            sha256: pkg.sha256,
+            sizeBytes: pkg.sizeBytes,
+            chunkCount: chunks.length
+          }));
+          for (let index = 0; index < chunks.length; index += 1) {
+            if (peer.closed || this.players.get(player.playerId)?.peer !== peer) return;
+            peer.sendJson(envelope("template.package.chunk", { requestId, index, data: chunks[index] }));
+            if (index < chunks.length - 1) await new Promise((resolve) => setTimeout(resolve, 15));
+          }
+        } catch (error) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "template-package-failed",
+            reason: error instanceof Error ? error.message.slice(0, 220) : "The GM could not export this Template."
+          }));
+        }
+      }
+      handleTemplateDiceSetRequest(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-dice-set-unauthorized", reason: "You must be an approved, connected player to load a Set Dice profile." }));
+          return;
+        }
+        const templateId = typeof payload.templateId === "string" ? payload.templateId.trim() : "";
+        if (!templateId || templateId.length > 128 || /[\\/\u0000-\u001f]/.test(templateId)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-template-identity", reason: "The selected character Template identity is invalid." }));
+          return;
+        }
+        const contract = this.verifiedCharacters.getTrustedTemplate(templateId);
+        if (!contract || !isForgeTemplateDiceSet(contract.diceSet)) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "template-not-enabled", reason: "The GM has not enabled this exact Template version for the current session." }));
+          return;
+        }
+        peer.sendJson(envelope("template.dice-set.response", {
+          requestId,
+          templateId,
+          templateFingerprint: contract.fingerprint,
+          diceSet: contract.diceSet
+        }));
+      }
+      async handleDicePoolRequest(peer, requestId, payload) {
+        const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
+        if (!player) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "You must be an approved, connected player to roll." }));
+          return;
+        }
+        const characterId = typeof payload.characterId === "string" ? payload.characterId.trim().slice(0, 100) : "";
+        const characterName = cleanDisplayName(payload.characterName) ?? characterId;
+        const label = cleanDisplayName(payload.label) ?? "Dice Pool";
+        const visibility = payload.visibility;
+        let formula;
+        let diceSet;
+        try {
+          formula = buildManualDicePoolFormula(payload.dicePool, payload.modifier ?? 0, payload.options);
+        } catch (error) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "invalid-dice-pool",
+            reason: error instanceof Error ? error.message.slice(0, 200) : "The dice pool is invalid."
+          }));
+          return;
+        }
+        if (!characterId || /[\\/]/.test(characterId) || /\.md$/i.test(characterId) || !isRollVisibility(visibility)) {
+          peer.sendJson(envelope("request.rejected", { requestId, reason: "Roll request has an invalid character alias or visibility." }));
+          return;
+        }
+        const requestedSide = parseForgeDiceFormula(formula);
+        if (!requestedSide.ok) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-dice-pool", reason: requestedSide.message }));
+          return;
+        }
+        const requestedAdvantage = requestedSide.requestedAdvantage;
+        const suppliedTemplateId = payload.templateId;
+        const suppliedFingerprint = payload.templateFingerprint;
+        if (suppliedTemplateId === void 0 && suppliedFingerprint !== void 0 || suppliedTemplateId !== void 0 && (typeof suppliedTemplateId !== "string" || suppliedTemplateId.trim().length < 1 || suppliedTemplateId.length > 128 || /[\\/\u0000-\u001f]/.test(suppliedTemplateId)) || suppliedFingerprint !== void 0 && (typeof suppliedFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(suppliedFingerprint))) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-template-identity", reason: "The selected character Template identity is invalid." }));
+          return;
+        }
+        const approvedProfile = this.verifiedCharacters.getApproved(player.playerId, characterId);
+        if (player.campaignRosterId && !approvedProfile) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "campaign-character-approval-required",
+            reason: "This campaign requires a GM-approved Forge character sheet. Open Session, submit the character for GM review, and wait for approval before rolling."
+          }));
+          return;
+        }
+        if (approvedProfile) {
+          if (suppliedTemplateId !== void 0 && approvedProfile.templateId !== suppliedTemplateId) {
+            peer.sendJson(envelope("request.rejected", { requestId, code: "template-profile-mismatch", reason: "The selected character does not match its GM-approved Template profile." }));
+            return;
+          }
+          if (suppliedFingerprint !== void 0 && approvedProfile.templateFingerprint !== suppliedFingerprint) {
+            peer.sendJson(envelope("request.rejected", { requestId, code: "template-profile-mismatch", reason: "The selected character does not match its GM-approved Template version." }));
+            return;
+          }
+          const trusted = this.verifiedCharacters.getTrustedTemplate(approvedProfile.templateId);
+          if (trusted && trusted.fingerprint === approvedProfile.templateFingerprint) diceSet = trusted.diceSet;
+        } else if (typeof suppliedTemplateId === "string") {
+          const trusted = this.verifiedCharacters.getTrustedTemplate(suppliedTemplateId);
+          if (trusted && (suppliedFingerprint === void 0 || trusted.fingerprint === suppliedFingerprint)) diceSet = trusted.diceSet;
+          else if (requestedAdvantage) {
+            peer.sendJson(envelope("request.rejected", { requestId, code: "template-not-enabled", reason: "The GM has not enabled this Template for the current session." }));
+            return;
+          }
+        }
+        if (requestedAdvantage && !diceSet) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "dice-set-required-for-advantage",
+            reason: "Advantage/Disadvantage requires a Forge character whose Template is selected by the GM for this session."
+          }));
+          return;
+        }
+        if (requestedAdvantage && diceSet && !diceSet[requestedAdvantage]) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "dice-set-advantage-unsupported",
+            reason: `The selected ${diceSet.name} Dice Set does not define ${requestedAdvantage}.`
+          }));
+          return;
+        }
+        await this.executeRoll(peer, player, requestId, { characterId, characterName, label, formula, ...diceSet ? { diceSet } : {}, visibility, sendToAtlas: true });
+      }
+      handlePeerClose(peer) {
+        this.peers.delete(peer);
+        const firstMessageTimer = this.firstMessageTimers.get(peer);
+        if (firstMessageTimer) clearTimeout(firstMessageTimer);
+        this.firstMessageTimers.delete(peer);
+        for (const [requestId, pending] of this.pending) {
+          if (pending.peer !== peer) continue;
+          clearTimeout(pending.timeout);
+          this.pending.delete(requestId);
+          this.emit({ type: "join-expired", requestId, displayName: pending.displayName });
+        }
+        for (const player of this.players.values()) {
+          if (player.peer !== peer) continue;
+          player.peer = null;
+          player.online = false;
+          player.lastSeenAt = Date.now();
+          this.broadcast(envelope("player.disconnected", { playerId: player.playerId }));
+          this.emit({ type: "player-disconnected", player: this.toPlayerSnapshot(player) });
+          if (!this.stopping) this.schedulePersist();
+          break;
+        }
+      }
+      sendRollHistory(peer, playerId) {
+        const visible = this.rollLog.list().filter((entry) => entry.visibility === "public" || entry.visibility === "private" && entry.playerId === playerId);
+        for (const entry of visible.slice(-100)) peer.sendJson(envelope("roll.result", { entry }));
+      }
+      sendRestHistory(peer) {
+        for (const entry of this.restAuthority.getLog().slice(-100)) {
+          peer.sendJson(envelope("rest.committed", { requestId: entry.requestId, committed: {
+            entry,
+            result: { receipt: entry.receipt, calculation: entry.calculation, replayed: true }
+          } }));
+        }
+      }
+      sendPendingForOthers(playerId) {
+        const player = this.players.get(playerId);
+        if (!player?.online || !player.peer || player.peer.closed) return;
+        for (const delivery of this.restAuthority.pendingForOthersDeliveries(playerId)) {
+          const message = envelope("rest.for-others.prepared", { delivery });
+          if (import_node_buffer3.Buffer.byteLength(JSON.stringify(message), "utf8") > 14 * 1024) {
+            player.peer.sendJson(envelope("request.rejected", {
+              requestId: delivery.prepared.requestId,
+              code: "for-others-patch-too-large",
+              reason: "The prepared recipient patch is too large to transmit. Reduce the number of affected Resources or Counters."
+            }));
+            continue;
+          }
+          player.peer.sendJson(message);
+        }
+      }
+      broadcast(message) {
+        for (const player of this.players.values()) {
+          if (player.online) player.peer?.sendJson(message);
+        }
+      }
+      broadcastExcept(message, excludedPeer) {
+        for (const player of this.players.values()) {
+          if (player.online && player.peer !== excludedPeer) player.peer?.sendJson(message);
+        }
+      }
+      toPlayerSnapshot(player) {
+        return {
+          playerId: player.playerId,
+          displayName: player.displayName,
+          online: player.online,
+          connectedAt: player.connectedAt,
+          lastSeenAt: player.lastSeenAt,
+          ...player.campaignRosterId ? { campaignRosterId: player.campaignRosterId } : {}
+        };
+      }
+      emit(event) {
+        try {
+          this.onEvent(event);
+        } catch {
+        }
+      }
+    };
+  }
+});
+
+// src/relay/relayTunnelStream.ts
+function envelope2(type, payload) {
+  return JSON.stringify({ protocol: 1, type, messageId: (0, import_node_crypto8.randomUUID)(), sentAt: Date.now(), payload });
+}
+function decodeChunk(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > Math.ceil(MAX_CHUNK_BYTES * 4 / 3) + 8) return null;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null;
+  const decoded = import_node_buffer4.Buffer.from(value, "base64");
+  if (decoded.length === 0 || decoded.length > MAX_CHUNK_BYTES || decoded.toString("base64") !== value) return null;
+  return decoded;
+}
+var import_node_stream, import_node_buffer4, import_node_crypto8, MAX_CHUNK_BYTES, MAX_BUFFERED_BYTES, MAX_INBOUND_QUEUE_BYTES, RelayTunnelStream;
+var init_relayTunnelStream = __esm({
+  "src/relay/relayTunnelStream.ts"() {
+    "use strict";
+    import_node_stream = require("node:stream");
+    import_node_buffer4 = require("node:buffer");
+    import_node_crypto8 = require("node:crypto");
+    MAX_CHUNK_BYTES = 6 * 1024;
+    MAX_BUFFERED_BYTES = 256 * 1024;
+    MAX_INBOUND_QUEUE_BYTES = 512 * 1024;
+    RelayTunnelStream = class extends import_node_stream.Duplex {
+      ended = false;
+      readPaused = false;
+      remoteEnded = false;
+      inboundQueue = [];
+      inboundQueueBytes = 0;
+      peer;
+      streamId;
+      role;
+      onMessage = (event) => {
+        if (this.destroyed || typeof event.data !== "string") return;
+        let message;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!message || message.protocol !== 1 || !message.payload || typeof message.payload !== "object") return;
+        const payload = message.payload;
+        if (payload.streamId !== this.streamId) return;
+        if (message.type === "relay.stream.data") {
+          const chunk = decodeChunk(payload.data);
+          if (!chunk) {
+            this.destroy(new Error("The relay sent an invalid or oversized tunnel chunk."));
+            return;
+          }
+          if (this.readPaused) {
+            if (this.inboundQueueBytes + chunk.length > MAX_INBOUND_QUEUE_BYTES) {
+              this.destroy(new Error("The relay tunnel exceeded the bounded inbound queue."));
+              return;
+            }
+            this.inboundQueue.push(chunk);
+            this.inboundQueueBytes += chunk.length;
+          } else if (!this.push(chunk)) {
+            this.readPaused = true;
+          }
+        } else if (message.type === "relay.stream.closed") {
+          this.ended = true;
+          this.remoteEnded = true;
+          if (!this.readPaused && this.inboundQueue.length === 0) this.push(null);
+          if (!this.writableEnded) this.end();
+        }
+      };
+      onPeerClose = () => {
+        this.ended = true;
+        this.destroy(new Error("The relay connection closed."));
+      };
+      onPeerError = (event) => {
+        const error = event.error instanceof Error ? event.error : new Error(event.message || "Relay connection failed.");
+        this.destroy(error);
+      };
+      constructor(peer, streamId, role) {
+        super({ allowHalfOpen: false, readableHighWaterMark: 64 * 1024, writableHighWaterMark: 64 * 1024 });
+        if (!streamId || streamId.length > 100) throw new Error("Invalid relay stream identifier.");
+        this.peer = peer;
+        this.streamId = streamId;
+        this.role = role;
+        peer.addEventListener("message", this.onMessage);
+        peer.addEventListener("close", this.onPeerClose, { once: true });
+        peer.addEventListener("error", this.onPeerError);
+      }
+      _read() {
+        this.readPaused = false;
+        while (this.inboundQueue.length > 0) {
+          const chunk = this.inboundQueue.shift();
+          this.inboundQueueBytes -= chunk.length;
+          if (!this.push(chunk)) {
+            this.readPaused = true;
+            return;
+          }
+        }
+        if (this.remoteEnded) this.push(null);
+      }
+      _write(chunk, encoding, callback) {
+        if (this.ended || this.peer.readyState !== 1) {
+          callback(new Error("The relay tunnel is not open."));
+          return;
+        }
+        const source = import_node_buffer4.Buffer.isBuffer(chunk) ? chunk : import_node_buffer4.Buffer.from(chunk, encoding);
+        if (source.length === 0) {
+          callback();
+          return;
+        }
+        if ((this.peer.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) {
+          callback(new Error("The relay connection is backpressured."));
+          return;
+        }
+        try {
+          for (let offset = 0; offset < source.length; offset += MAX_CHUNK_BYTES) {
+            const data = source.subarray(offset, Math.min(source.length, offset + MAX_CHUNK_BYTES)).toString("base64");
+            const payload = { streamId: this.streamId, data };
+            this.peer.send(envelope2("relay.stream.data", payload));
+          }
+          callback();
+        } catch (error) {
+          callback(error instanceof Error ? error : new Error("Could not forward tunnel bytes through the relay."));
+        }
+      }
+      _final(callback) {
+        this.sendClose();
+        callback();
+      }
+      _destroy(error, callback) {
+        this.sendClose();
+        this.inboundQueue.length = 0;
+        this.inboundQueueBytes = 0;
+        this.peer.removeEventListener("message", this.onMessage);
+        this.peer.removeEventListener("close", this.onPeerClose);
+        this.peer.removeEventListener("error", this.onPeerError);
+        callback(error);
+      }
+      sendClose() {
+        if (this.ended) return;
+        this.ended = true;
+        if (this.peer.readyState === 1) {
+          try {
+            this.peer.send(envelope2("relay.stream.close", { streamId: this.streamId, role: this.role }));
+          } catch {
+          }
+        }
+      }
+    };
+  }
+});
+
+// src/relay/relayAgentClient.ts
+var relayAgentClient_exports = {};
+__export(relayAgentClient_exports, {
+  RelayAgentClient: () => RelayAgentClient
+});
+function relayEndpoint(value, path) {
+  const url = new URL(value.trim());
+  if (url.protocol !== "wss:" || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== "/" && url.pathname !== "") {
+    throw new Error("Enter the public relay origin as wss://relay.example.com (without a path, credentials or query).");
+  }
+  if (!url.port) url.port = "443";
+  url.pathname = path;
+  return url.toString();
+}
+function validateConfig(config) {
+  if (!/^[a-f0-9]{32}$/.test(config.roomId)) throw new Error("Relay room ID must contain 32 lowercase hexadecimal characters.");
+  if (!/^[A-Za-z0-9_-]{40,64}$/.test(config.agentToken)) throw new Error("Relay agent token is invalid.");
+  if (!Number.isInteger(config.localHostPort) || config.localHostPort < 1 || config.localHostPort > 65535) throw new Error("The local GM host port is invalid.");
+}
+function send(peer, type, payload) {
+  peer.send(JSON.stringify({ protocol: 1, type, messageId: (0, import_node_crypto9.randomUUID)(), sentAt: Date.now(), payload }));
+}
+var import_node_net2, import_node_crypto9, RelayAgentClient;
+var init_relayAgentClient = __esm({
+  "src/relay/relayAgentClient.ts"() {
+    "use strict";
+    import_node_net2 = require("node:net");
+    import_node_crypto9 = require("node:crypto");
+    init_pinnedTlsWebSocket();
+    init_relayTunnelStream();
+    RelayAgentClient = class {
+      peer = null;
+      config;
+      onChange;
+      socketFactory;
+      streams = /* @__PURE__ */ new Map();
+      heartbeat = null;
+      retry = null;
+      started = false;
+      fatal = false;
+      attempt = 0;
+      status = { status: "stopped", message: null, connectedAt: null, activeStreams: 0 };
+      endpoint;
+      constructor(config, onChange = () => void 0, socketFactory = (url) => new PinnedTlsWebSocketClient(url, null)) {
+        this.config = config;
+        this.onChange = onChange;
+        this.socketFactory = socketFactory;
+        validateConfig(config);
+        this.endpoint = relayEndpoint(config.relayUrl, "/agent");
+      }
+      getSnapshot() {
+        return { ...this.status, activeStreams: this.streams.size };
+      }
+      async start() {
+        if (this.started) return;
+        this.started = true;
+        this.fatal = false;
+        this.setStatus("connecting", null);
+        try {
+          await this.openAndRegister();
+        } catch (error) {
+          this.started = false;
+          this.setStatus("error", error instanceof Error ? error.message : String(error));
+          throw error;
+        }
+      }
+      async stop() {
+        this.started = false;
+        this.fatal = true;
+        if (this.retry) clearTimeout(this.retry);
+        if (this.heartbeat) clearInterval(this.heartbeat);
+        this.retry = null;
+        this.heartbeat = null;
+        for (const entry of this.streams.values()) {
+          entry.socket.destroy();
+          entry.tunnel.destroy();
+        }
+        this.streams.clear();
+        this.peer?.close(1e3, "GM relay agent stopped");
+        this.peer = null;
+        this.setStatus("stopped", null);
+      }
+      openAndRegister() {
+        return new Promise((resolve, reject) => {
+          const peer = this.socketFactory(this.endpoint);
+          this.peer = peer;
+          let settled = false;
+          const timeout = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              peer.close();
+              reject(new Error("Timed out connecting the GM relay agent."));
+            }
+          }, 12e3);
+          peer.addEventListener("open", () => {
+            try {
+              send(peer, "relay.agent.register", { roomId: this.config.roomId, agentToken: this.config.agentToken });
+            } catch (error) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timeout);
+                reject(error instanceof Error ? error : new Error("Could not authenticate the GM relay agent."));
+              }
+            }
+          }, { once: true });
+          peer.addEventListener("message", (event) => {
+            let message;
+            try {
+              message = JSON.parse(event.data);
+            } catch {
+              return;
+            }
+            if (message?.protocol !== 1 || !message.payload) return;
+            if (message.type === "relay.agent.ready") {
+              this.attempt = 0;
+              this.setStatus("connected", null);
+              this.startHeartbeat(peer);
+              if (!settled) {
+                settled = true;
+                clearTimeout(timeout);
+                resolve();
+              }
+            } else if (message.type === "relay.rejected") {
+              this.fatal = true;
+              const reason = typeof message.payload.reason === "string" ? message.payload.reason : "The relay rejected the GM agent.";
+              this.setStatus("error", reason);
+              if (!settled) {
+                settled = true;
+                clearTimeout(timeout);
+                reject(new Error(reason));
+              }
+              peer.close(1008, "Relay rejected agent");
+            } else if (message.type === "relay.stream.open" && typeof message.payload.streamId === "string") {
+              void this.openLocalStream(peer, message.payload.streamId);
+            } else if (message.type === "relay.stream.closed" && typeof message.payload.streamId === "string") {
+              this.closeLocalStream(message.payload.streamId);
+            }
+          });
+          peer.addEventListener("error", (event) => {
+            const error = event.error instanceof Error ? event.error : new Error(event.message || "Relay connection error.");
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              reject(error);
+            }
+          });
+          peer.addEventListener("close", () => {
+            clearTimeout(timeout);
+            if (this.peer === peer) this.peer = null;
+            if (this.heartbeat) clearInterval(this.heartbeat);
+            this.heartbeat = null;
+            this.closeAllStreams();
+            if (!settled) {
+              settled = true;
+              reject(new Error("The relay closed before the GM agent was registered."));
+            }
+            if (this.started && !this.fatal) this.scheduleReconnect();
+          });
+        });
+      }
+      startHeartbeat(peer) {
+        if (this.heartbeat) clearInterval(this.heartbeat);
+        this.heartbeat = setInterval(() => {
+          if (peer.readyState === PinnedTlsWebSocketClient.OPEN) {
+            try {
+              send(peer, "relay.heartbeat", {});
+            } catch {
+              peer.close(1011, "Heartbeat failed");
+            }
+          }
+        }, 25e3);
+      }
+      scheduleReconnect() {
+        if (this.retry || !this.started || this.fatal) return;
+        this.attempt += 1;
+        const delay = Math.min(3e4, 1e3 * 2 ** Math.min(this.attempt - 1, 5));
+        this.setStatus("reconnecting", `Relay disconnected. Reconnecting in ${Math.ceil(delay / 1e3)} seconds.`);
+        this.retry = setTimeout(() => {
+          this.retry = null;
+          if (!this.started || this.fatal) return;
+          void this.openAndRegister().catch((error) => {
+            this.setStatus("reconnecting", error instanceof Error ? error.message : String(error));
+            this.scheduleReconnect();
+          });
+        }, delay);
+      }
+      async openLocalStream(peer, streamId) {
+        if (!this.started || peer !== this.peer || peer.readyState !== PinnedTlsWebSocketClient.OPEN || this.streams.has(streamId)) return;
+        const socket = (0, import_node_net2.createConnection)({ host: "127.0.0.1", port: this.config.localHostPort });
+        socket.setNoDelay(true);
+        socket.once("error", () => {
+          try {
+            send(peer, "relay.stream.close", { streamId });
+          } catch {
+          }
+          this.closeLocalStream(streamId);
+        });
+        socket.once("connect", () => {
+          if (!this.started || peer !== this.peer || peer.readyState !== PinnedTlsWebSocketClient.OPEN) {
+            socket.destroy();
+            return;
+          }
+          const tunnel = new RelayTunnelStream(peer, streamId, "agent");
+          this.streams.set(streamId, { socket, tunnel });
+          socket.pipe(tunnel).pipe(socket);
+          tunnel.on("error", () => socket.destroy());
+          socket.on("close", () => this.closeLocalStream(streamId, false));
+          try {
+            send(peer, "relay.stream.accept", { streamId });
+          } catch {
+            this.closeLocalStream(streamId);
+          }
+          this.setStatus("connected", null);
+        });
+      }
+      closeLocalStream(streamId, destroySocket = true) {
+        const entry = this.streams.get(streamId);
+        if (!entry) return;
+        this.streams.delete(streamId);
+        if (destroySocket && !entry.socket.destroyed) entry.socket.destroy();
+        if (!entry.tunnel.destroyed) entry.tunnel.destroy();
+        this.setStatus(this.status.status, this.status.message);
+      }
+      closeAllStreams() {
+        for (const [id, entry] of this.streams) {
+          this.streams.delete(id);
+          entry.socket.destroy();
+          entry.tunnel.destroy();
+        }
+        this.setStatus(this.status.status, this.status.message);
+      }
+      setStatus(status, message) {
+        this.status = { status, message, connectedAt: status === "connected" ? this.status.connectedAt ?? Date.now() : null, activeStreams: this.streams.size };
+        try {
+          this.onChange(this.getSnapshot());
+        } catch {
+        }
+      }
+    };
+  }
+});
+
+// src/relay/playerRelayTunnel.ts
+var playerRelayTunnel_exports = {};
+__export(playerRelayTunnel_exports, {
+  createPlayerRelaySocket: () => createPlayerRelaySocket
+});
+function makeEndpoint(value) {
+  const url = new URL(value.trim());
+  if (url.protocol !== "wss:" || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== "/" && url.pathname !== "") {
+    throw new Error("Enter the relay origin as wss://relay.example.com without a path, credentials or query.");
+  }
+  if (!url.port) url.port = "443";
+  url.pathname = "/player";
+  return url.toString();
+}
+function validate(config) {
+  if (!/^[a-f0-9]{32}$/.test(config.roomId)) throw new Error("Relay room ID must contain 32 lowercase hexadecimal characters.");
+  if (!/^[A-Za-z0-9_-]{40,64}$/.test(config.playerToken)) throw new Error("Relay player token is invalid.");
+  if (!Number.isInteger(config.hostPort) || config.hostPort < 1 || config.hostPort > 65535) throw new Error("GM host port is invalid.");
+  normalizeCertificateFingerprint(config.hostFingerprint);
+}
+function send2(peer, type, payload) {
+  peer.send(JSON.stringify({ protocol: 1, type, messageId: (0, import_node_crypto10.randomUUID)(), sentAt: Date.now(), payload }));
+}
+async function waitForRelayStream(peer, roomId, playerToken, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error, streamId) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      peer.removeEventListener("message", onMessage);
+      peer.removeEventListener("close", onClose);
+      if (error) reject(error);
+      else resolve(streamId);
+    };
+    const onMessage = (event) => {
+      if (typeof event.data !== "string") return;
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (message?.protocol !== 1 || !message.payload) return;
+      if (message.type === "relay.rejected") {
+        finish(new Error(typeof message.payload.reason === "string" ? message.payload.reason : "The relay rejected the player connection."));
+      } else if (message.type === "relay.stream.ready" && typeof message.payload.streamId === "string") {
+        finish(void 0, message.payload.streamId);
+      }
+    };
+    const onClose = () => finish(new Error("The relay closed before opening the player tunnel."));
+    const timeout = setTimeout(() => finish(new Error("Timed out waiting for the GM relay agent.")), timeoutMs);
+    peer.addEventListener("message", onMessage);
+    peer.addEventListener("close", onClose, { once: true });
     try {
-      return await action();
-    } finally {
-      release();
-      if (this.characterTails.get(characterId) === tail) this.characterTails.delete(characterId);
+      send2(peer, "relay.player.open", { roomId, playerToken });
+    } catch (error) {
+      finish(error instanceof Error ? error : new Error("Could not open the relay stream."));
     }
-  }
-};
-var RestStateConflictError = class extends Error {
-  constructor() {
-    super("Rest character revision conflict.");
-    this.name = "RestStateConflictError";
-  }
-};
-var InMemoryRestStateRepository = class {
-  characters = /* @__PURE__ */ new Map();
-  receipts = /* @__PURE__ */ new Map();
-  revisionCounter = 0;
-  seed(snapshot) {
-    this.characters.set(snapshot.characterId, clone(snapshot));
-  }
-  async readCharacter(characterId) {
-    const snapshot = this.characters.get(characterId);
-    return snapshot ? clone(snapshot) : null;
-  }
-  async findRestReceipt(idempotencyKey) {
-    const receipt = this.receipts.get(idempotencyKey);
-    return receipt ? clone(receipt) : null;
-  }
-  async commitRest(request) {
-    const existing = this.receipts.get(request.idempotencyKey);
-    if (existing) {
-      const sameIntent = existing.characterId === request.characterId && existing.event.actorId === request.event.actorId && existing.event.buttonId === request.event.buttonId && JSON.stringify(existing.event.picks) === JSON.stringify(request.event.picks) && JSON.stringify(canonicalSpends(existing.event.spends)) === JSON.stringify(canonicalSpends(request.event.spends));
-      if (!sameIntent) throw new Error("Idempotency key belongs to another Rest request.");
-      return clone(existing);
-    }
-    const current = this.characters.get(request.characterId);
-    if (!current) throw new Error("Character not found during Rest commit.");
-    if (current.revision !== request.expectedRevision) throw new RestStateConflictError();
-    const revision = `rest-${++this.revisionCounter}`;
-    const receipt = {
-      idempotencyKey: request.idempotencyKey,
-      characterId: request.characterId,
-      revision,
-      event: clone(request.event),
-      committedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    this.characters.set(request.characterId, {
-      ...current,
-      revision,
-      data: clone(request.nextData)
+  });
+}
+async function createPlayerRelaySocket(config, socketFactory = (url, fingerprint, timeout, transport) => new PinnedTlsWebSocketClient(url, fingerprint, timeout, transport)) {
+  validate(config);
+  const relayPeer = socketFactory(makeEndpoint(config.relayUrl), null);
+  try {
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          relayPeer.close();
+          reject(new Error("Timed out connecting to the relay."));
+        }
+      }, 12e3);
+      relayPeer.addEventListener("open", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolve();
+      }, { once: true });
+      relayPeer.addEventListener("error", (event) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        reject(event.error instanceof Error ? event.error : new Error(event.message || "Could not connect to the relay."));
+      }, { once: true });
     });
-    this.receipts.set(request.idempotencyKey, receipt);
-    return clone(receipt);
+    const streamId = await waitForRelayStream(relayPeer, config.roomId, config.playerToken, 2e4);
+    const tunnel = new RelayTunnelStream(relayPeer, streamId, "player");
+    const hostUrl = `wss://127.0.0.1:${config.hostPort}/ws`;
+    const hostSocket = socketFactory(hostUrl, config.hostFingerprint, 15e3, tunnel);
+    const heartbeat = setInterval(() => {
+      if (relayPeer.readyState === PinnedTlsWebSocketClient.OPEN) {
+        try {
+          send2(relayPeer, "relay.heartbeat", {});
+        } catch {
+          relayPeer.close(1011, "Relay heartbeat failed");
+        }
+      }
+    }, 25e3);
+    hostSocket.addEventListener("close", () => {
+      clearInterval(heartbeat);
+      relayPeer.close(1e3, "Player host tunnel closed");
+    }, { once: true });
+    hostSocket.addEventListener("error", () => {
+      clearInterval(heartbeat);
+      queueMicrotask(() => relayPeer.close(1011, "GM TLS tunnel failed"));
+    }, { once: true });
+    relayPeer.addEventListener("close", () => {
+      clearInterval(heartbeat);
+      if (hostSocket.readyState < PinnedTlsWebSocketClient.CLOSING) hostSocket.close(1012, "Relay connection lost");
+    }, { once: true });
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          hostSocket.close();
+          reject(new Error("Timed out establishing the pinned TLS connection to the GM through the relay."));
+        }
+      }, 18e3);
+      hostSocket.addEventListener("open", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolve();
+      }, { once: true });
+      hostSocket.addEventListener("error", (event) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        reject(event.error instanceof Error ? event.error : new Error(event.message || "The GM TLS tunnel could not be established."));
+      }, { once: true });
+      hostSocket.addEventListener("close", () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          reject(new Error("The GM closed the relayed TLS tunnel before the session opened."));
+        }
+      }, { once: true });
+      if (hostSocket.readyState === PinnedTlsWebSocketClient.OPEN && !settled) {
+        settled = true;
+        clearTimeout(timeout);
+        resolve();
+      }
+    });
+    return hostSocket;
+  } catch (error) {
+    relayPeer.close(1011, "Could not establish the GM tunnel");
+    throw error;
   }
-};
+}
+var import_node_crypto10;
+var init_playerRelayTunnel = __esm({
+  "src/relay/playerRelayTunnel.ts"() {
+    "use strict";
+    import_node_crypto10 = require("node:crypto");
+    init_pinnedTlsWebSocket();
+    init_ephemeralTlsIdentity();
+    init_relayTunnelStream();
+  }
+});
+
+// main.ts
+var main_exports = {};
+__export(main_exports, {
+  default: () => DiceRollTogetherPlugin
+});
+module.exports = __toCommonJS(main_exports);
+var import_obsidian2 = require("obsidian");
+
+// src/views/DiceTogetherView.ts
+init_portableCrypto();
+var import_obsidian = require("obsidian");
+
+// src/integration/statblock-forge/contracts.ts
+init_templateContracts();
+var STATBLOCK_FORGE_PLUGIN_ID = "statblock-forge";
+var STATBLOCK_FORGE_API_NAME = "dice-roll-together";
+var STATBLOCK_FORGE_API_VERSION = 3;
+function getForgeApiCompatibilityIssues(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return ["The Forge API provider did not return an object."];
+  const api = value;
+  const issues = [];
+  if (api.apiVersion !== STATBLOCK_FORGE_API_VERSION) {
+    issues.push(`Expected API v${STATBLOCK_FORGE_API_VERSION}, received ${String(api.apiVersion ?? "no apiVersion")}.`);
+  }
+  const requiredMethods = [
+    "listTemplateRollContracts",
+    "getTemplateRollContract",
+    "listCharacters",
+    "prepareDiceFieldRoll",
+    "resolveRestNumericFields",
+    "readCharacter",
+    "findRestReceipt",
+    "commitRest"
+  ];
+  const missing = requiredMethods.filter((name) => typeof api[name] !== "function");
+  if (missing.length > 0) issues.push(`Missing API methods: ${missing.join(", ")}.`);
+  return issues;
+}
+function isCompatibleForgeApi(value) {
+  return getForgeApiCompatibilityIssues(value).length === 0;
+}
+
+// src/views/DiceTogetherView.ts
+init_model();
 
 // src/rest/workspace.ts
+init_portableCrypto();
+init_parser();
+init_roller();
+init_model();
+init_remoteProfile();
+init_transaction();
 var RestWorkspaceService = class {
   forge;
   constructor(forge) {
@@ -2632,7 +8620,7 @@ var RestWorkspaceService = class {
       actorId: request.actorId,
       characterId: request.characterId,
       buttonId: request.buttonId,
-      idempotencyKey: request.idempotencyKey ?? (0, import_node_crypto3.randomUUID)(),
+      idempotencyKey: request.idempotencyKey ?? secureRandomUUID(),
       picks: request.picks,
       spends: request.spends
     };
@@ -2667,10 +8655,40 @@ var strings = {
   "This invitation contains a room access token and encryption secret. Send it privately to players. You can revoke it by stopping this host.": { en: "This invitation contains a room access token and encryption secret. Send it privately to players. You can revoke it by stopping this host.", "pt-BR": "Este convite cont\xE9m um token de acesso \xE0 sala e um segredo de criptografia. Envie-o em particular aos jogadores. Voc\xEA pode revog\xE1-lo encerrando este host." },
   "Copy full session invitation": { en: "Copy full session invitation", "pt-BR": "Copiar convite completo da sess\xE3o" },
   "Join online through Supabase": { en: "Join online through Supabase", "pt-BR": "Entrar online pelo Supabase" },
+  "Mobile player mode uses the online Supabase invitation. Local LAN hosting and custom relay connections are Desktop-only.": { en: "Mobile player mode uses the online Supabase invitation. Local LAN hosting and custom relay connections are Desktop-only.", "pt-BR": "O modo de jogador mobile usa o convite online do Supabase. Hospedagem LAN local e conex\xF5es por relay personalizado est\xE3o dispon\xEDveis somente no Desktop." },
   "Campaign code": { en: "Campaign code", "pt-BR": "C\xF3digo de campanha" },
   "Standard invitation": { en: "Standard invitation", "pt-BR": "Convite padr\xE3o" },
   "Connected to GM session": { en: "Connected to GM session", "pt-BR": "Conectado \xE0 sess\xE3o do GM" },
   "You are connected. Connection options are hidden until you disconnect.": { en: "You are connected. Connection options are hidden until you disconnect.", "pt-BR": "Voc\xEA est\xE1 conectado. As op\xE7\xF5es de conex\xE3o ficar\xE3o ocultas at\xE9 voc\xEA se desconectar." },
+  "My character": { en: "My character", "pt-BR": "Meu personagem" },
+  "View your approved Statblock Forge character using the exact Template layout. On narrow screens, use pinch gestures or the zoom controls to inspect the full sheet.": { en: "View your approved Statblock Forge character using the exact Template layout. On narrow screens, use pinch gestures or the zoom controls to inspect the full sheet.", "pt-BR": "Visualize seu personagem aprovado do Statblock Forge usando exatamente o layout do Template. Em telas estreitas, use o gesto de pin\xE7a ou os controles de zoom para examinar a ficha completa." },
+  "Statblock Forge must be installed and enabled to display Forge characters.": { en: "Statblock Forge must be installed and enabled to display Forge characters.", "pt-BR": "O Statblock Forge precisa estar instalado e ativado para exibir personagens Forge." },
+  "Update Statblock Forge to a build that supports embedded character rendering.": { en: "Update Statblock Forge to a build that supports embedded character rendering.", "pt-BR": "Atualize o Statblock Forge para uma vers\xE3o compat\xEDvel com a renderiza\xE7\xE3o de personagens incorporada." },
+  "No character has been approved by the GM for this session yet. Submit your character from the Session tab.": { en: "No character has been approved by the GM for this session yet. Submit your character from the Session tab.", "pt-BR": "Nenhum personagem foi aprovado pelo GM nesta sess\xE3o. Envie sua ficha pela aba Sess\xE3o." },
+  "Open Session": { en: "Open Session", "pt-BR": "Abrir Sess\xE3o" },
+  "An approved character profile exists, but its matching Forge note was not found in this Vault. Sync the character note and download its Template from the Session tab.": { en: "An approved character profile exists, but its matching Forge note was not found in this Vault. Sync the character note and download its Template from the Session tab.", "pt-BR": "Existe um perfil de personagem aprovado, mas a nota Forge correspondente n\xE3o foi encontrada neste Vault. Sincronize a nota do personagem e baixe seu Template pela aba Sess\xE3o." },
+  "Open Session Templates": { en: "Open Session Templates", "pt-BR": "Abrir Templates da sess\xE3o" },
+  "Approved character": { en: "Approved character", "pt-BR": "Personagem aprovado" },
+  "This character or its Template differs from the version approved by the GM. The sheet can be viewed, but Dice Field rolls may require renewed approval.": { en: "This character or its Template differs from the version approved by the GM. The sheet can be viewed, but Dice Field rolls may require renewed approval.", "pt-BR": "Este personagem ou seu Template \xE9 diferente da vers\xE3o aprovada pelo GM. A ficha pode ser visualizada, mas as rolagens dos Dice Fields podem exigir nova aprova\xE7\xE3o." },
+  "Character statblock": { en: "Character statblock", "pt-BR": "Ficha do personagem" },
+  "Could not render the Forge character:": { en: "Could not render the Forge character:", "pt-BR": "N\xE3o foi poss\xEDvel renderizar o personagem Forge:" },
+  "Session Templates": { en: "Session Templates", "pt-BR": "Templates da sess\xE3o" },
+  "Download Templates selected by the GM. Downloads are installed permanently in your Forge Template folder. Replacing an existing Template requires confirmation and creates a backup.": { en: "Download Templates selected by the GM. Downloads are installed permanently in your Forge Template folder. Replacing an existing Template requires confirmation and creates a backup.", "pt-BR": "Baixe os Templates selecionados pelo GM. Os downloads s\xE3o instalados permanentemente na pasta de Templates do Forge. Substituir um Template existente exige confirma\xE7\xE3o e cria um backup." },
+  "The GM has not made any Templates available in this session.": { en: "The GM has not made any Templates available in this session.", "pt-BR": "O GM n\xE3o disponibilizou Templates nesta sess\xE3o." },
+  "Update Statblock Forge to a build that supports permanent session Template downloads.": { en: "Update Statblock Forge to a build that supports permanent session Template downloads.", "pt-BR": "Atualize o Statblock Forge para uma vers\xE3o que permita baixar Templates da sess\xE3o permanentemente." },
+  "Downloading Template\u2026": { en: "Downloading Template\u2026", "pt-BR": "Baixando Template\u2026" },
+  "Download Template": { en: "Download Template", "pt-BR": "Baixar Template" },
+  "The downloaded Template does not match the GM-approved session version.": { en: "The downloaded Template does not match the GM-approved session version.", "pt-BR": "O Template baixado n\xE3o corresponde \xE0 vers\xE3o aprovada pelo GM para esta sess\xE3o." },
+  "Template overwrite confirmation": { en: "A Template named \u201C{template}\u201D conflicts with the existing file \u201C{existing}\u201D. Replace it? The current file will be backed up. Character data files are not modified.", "pt-BR": "O Template \u201C{template}\u201D conflita com o arquivo existente \u201C{existing}\u201D. Deseja substitu\xED-lo? O arquivo atual ser\xE1 preservado em backup. Os arquivos de personagens n\xE3o ser\xE3o modificados." },
+  "Download cancelled. Your existing Template was not changed.": { en: "Download cancelled. Your existing Template was not changed.", "pt-BR": "Download cancelado. O Template existente n\xE3o foi alterado." },
+  "The existing Template could not be safely checked. No file was changed.": { en: "The existing Template could not be safely checked. No file was changed.", "pt-BR": "N\xE3o foi poss\xEDvel verificar o Template existente com seguran\xE7a. Nenhum arquivo foi alterado." },
+  "This Template is already installed and matches the session version.": { en: "This Template is already installed and matches the session version.", "pt-BR": "Este Template j\xE1 est\xE1 instalado e corresponde \xE0 vers\xE3o da sess\xE3o." },
+  "Template replaced and backup created:": { en: "Template replaced and backup created:", "pt-BR": "Template substitu\xEDdo e backup criado:" },
+  "Template installed permanently:": { en: "Template installed permanently:", "pt-BR": "Template instalado permanentemente:" },
+  "Template installed.": { en: "Template installed.", "pt-BR": "Template instalado." },
+  "Template download failed:": { en: "Template download failed:", "pt-BR": "Falha ao baixar o Template:" },
+  "Replace Template": { en: "Replace Template", "pt-BR": "Substituir Template" },
+  "Cancel": { en: "Cancel", "pt-BR": "Cancelar" },
   "Campaign player entry active": { en: "Campaign player entry active", "pt-BR": "V\xEDnculo com a campanha ativo" },
   "Use the player entry code generated by the GM. It includes the connection details and restores your campaign identity. First-time campaign entry still requires GM approval of a character sheet.": { en: "Use the player entry code generated by the GM. It includes the connection details and restores your campaign identity. First-time campaign entry still requires GM approval of a character sheet.", "pt-BR": "Use o c\xF3digo de entrada de jogador gerado pelo GM. Ele inclui os dados de conex\xE3o e restaura sua identidade na campanha. A primeira entrada ainda exige a aprova\xE7\xE3o de uma ficha pelo GM." },
   "Use the complete invitation or the server details supplied by the GM. Campaign entry codes are not used here.": { en: "Use the complete invitation or the server details supplied by the GM. Campaign entry codes are not used here.", "pt-BR": "Use o convite completo ou os dados do servidor fornecidos pelo GM. C\xF3digos de entrada de campanha n\xE3o s\xE3o usados aqui." },
@@ -3174,114 +9192,9 @@ function t(key, language = "en") {
   return strings[key]?.[language] ?? key;
 }
 
-// src/security/opaqueCharacterId.ts
-var UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function isOpaqueCharacterId(value) {
-  return typeof value === "string" && UUID_V4.test(value);
-}
-
-// src/security/characterVerificationChallenge.ts
-var import_node_crypto4 = require("node:crypto");
-var CHALLENGE_TTL_MS = 5 * 60 * 1e3;
-var MAX_PENDING_CHALLENGES = 256;
-function isRecord6(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function stableJson(value) {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (isRecord6(value)) {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-function profileCore(value) {
-  return {
-    version: 3,
-    characterId: value.characterId,
-    characterName: value.characterName,
-    sourceRevision: value.sourceRevision,
-    templateId: value.templateId,
-    templateFingerprint: value.templateFingerprint,
-    referenceValues: Object.fromEntries(Object.entries(value.referenceValues).sort(([a], [b]) => a.localeCompare(b)))
-  };
-}
-function challengeCore(challenge) {
-  return { challengeId: challenge.challengeId, nonce: challenge.nonce, issuedAt: challenge.issuedAt };
-}
-function computeCharacterVerificationDigest(profile, challenge) {
-  const payload = stableJson({ challenge: challengeCore(challenge), profile: profileCore(profile) });
-  return (0, import_node_crypto4.createHash)("sha256").update(payload, "utf8").digest("hex");
-}
-function createCharacterVerificationSourceProof(profile, challenge, now = Date.now()) {
-  if (!isRecord6(challenge) || typeof challenge.challengeId !== "string" || !/^[0-9a-f-]{36}$/i.test(challenge.challengeId) || typeof challenge.nonce !== "string" || !/^[a-f0-9]{64}$/.test(challenge.nonce) || !Number.isFinite(challenge.issuedAt) || !Number.isFinite(challenge.expiresAt) || challenge.expiresAt <= now || challenge.issuedAt > now + 3e4) {
-    throw new Error("The GM character-verification challenge is missing or expired. Request a new challenge.");
-  }
-  return {
-    challengeId: challenge.challengeId,
-    nonce: challenge.nonce,
-    issuedAt: challenge.issuedAt,
-    digest: computeCharacterVerificationDigest(profile, challenge)
-  };
-}
-var CharacterVerificationChallengeRegistry = class {
-  pending = /* @__PURE__ */ new Map();
-  issue(ownerPlayerId, now = Date.now()) {
-    if (typeof ownerPlayerId !== "string" || ownerPlayerId.trim().length < 1 || ownerPlayerId.length > 128) {
-      throw new Error("A valid connected player is required for a character-verification challenge.");
-    }
-    if (!Number.isFinite(now)) throw new Error("The challenge clock is invalid.");
-    this.prune(now);
-    if (!this.pending.has(ownerPlayerId) && this.pending.size >= MAX_PENDING_CHALLENGES) {
-      throw new Error("The host has too many pending verification challenges. Try again shortly.");
-    }
-    const challenge = {
-      ownerPlayerId,
-      challengeId: (0, import_node_crypto4.randomUUID)(),
-      nonce: (0, import_node_crypto4.randomBytes)(32).toString("hex"),
-      issuedAt: now,
-      expiresAt: now + CHALLENGE_TTL_MS
-    };
-    this.pending.set(ownerPlayerId, challenge);
-    return {
-      challengeId: challenge.challengeId,
-      nonce: challenge.nonce,
-      issuedAt: challenge.issuedAt,
-      expiresAt: challenge.expiresAt
-    };
-  }
-  verifyAndConsume(ownerPlayerId, profile, proof, now = Date.now()) {
-    const pending = this.pending.get(ownerPlayerId);
-    if (!pending) throw new Error("Request a fresh character-verification challenge from the GM before submitting this profile.");
-    if (now > pending.expiresAt || now < pending.issuedAt - 3e4) {
-      this.pending.delete(ownerPlayerId);
-      throw new Error("The character-verification challenge expired. Request a new challenge.");
-    }
-    if (!isRecord6(proof) || proof.challengeId !== pending.challengeId || proof.nonce !== pending.nonce || proof.issuedAt !== pending.issuedAt || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) {
-      throw new Error("The character snapshot does not match the latest challenge issued to this player. Request a new challenge.");
-    }
-    const expected = computeCharacterVerificationDigest(profile, pending);
-    const expectedBuffer = Buffer.from(expected, "hex");
-    const suppliedBuffer = Buffer.from(proof.digest, "hex");
-    if (expectedBuffer.length !== suppliedBuffer.length || !(0, import_node_crypto4.timingSafeEqual)(expectedBuffer, suppliedBuffer)) {
-      throw new Error("The character snapshot digest is invalid. Re-read the character in Statblock Forge and submit again.");
-    }
-    this.pending.delete(ownerPlayerId);
-    return { challengeId: pending.challengeId, digest: expected, issuedAt: pending.issuedAt, verifiedAt: now };
-  }
-  clearPlayer(ownerPlayerId) {
-    this.pending.delete(ownerPlayerId);
-  }
-  clear() {
-    this.pending.clear();
-  }
-  prune(now) {
-    for (const [playerId, challenge] of this.pending) {
-      if (challenge.expiresAt < now) this.pending.delete(playerId);
-    }
-  }
-};
-
 // src/integration/statblock-forge/verifiedProfileAdapter.ts
+init_opaqueCharacterId();
+init_characterVerificationChallenge();
 async function createCharacterVerificationProposal(api, localCharacterId, publicCharacterId, challenge) {
   if (!isOpaqueCharacterId(publicCharacterId)) throw new Error("A valid opaque character alias is required; local Forge paths cannot be shared.");
   const characters = await api.listCharacters();
@@ -3339,58 +9252,8 @@ async function createCharacterVerificationProposal(api, localCharacterId, public
   return proposal;
 }
 
-// src/roll-log/model.ts
-function getRollLogPrimaryText(entry) {
-  const label = entry.label.trim();
-  return label ? { kind: "label", text: label } : { kind: "formula", text: entry.formula };
-}
-var MAX_ENTRIES = 500;
-var RollLogStore = class {
-  entries = [];
-  eventIds = /* @__PURE__ */ new Set();
-  add(entry) {
-    if (this.eventIds.has(entry.eventId)) return false;
-    this.entries.push(structuredClone(entry));
-    this.eventIds.add(entry.eventId);
-    while (this.entries.length > MAX_ENTRIES) {
-      const removed = this.entries.shift();
-      if (removed) this.eventIds.delete(removed.eventId);
-    }
-    return true;
-  }
-  list() {
-    return this.entries.map((entry) => structuredClone(entry));
-  }
-  remove(eventId) {
-    const index = this.entries.findIndex((entry) => entry.eventId === eventId);
-    if (index < 0) return false;
-    this.entries.splice(index, 1);
-    this.eventIds.delete(eventId);
-    return true;
-  }
-  restore(entries) {
-    if (entries.length > MAX_ENTRIES || entries.some((entry) => !isSharedRollLogEntry(entry))) {
-      throw new Error("Persisted Roll Log data is invalid or exceeds the entry limit.");
-    }
-    this.clear();
-    for (const entry of entries) this.add(entry);
-  }
-  clear() {
-    this.entries.length = 0;
-    this.eventIds.clear();
-  }
-};
-function isRollVisibility(value) {
-  return value === "public" || value === "private" || value === "gm-only";
-}
-function isSharedRollLogEntry(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const entry = value;
-  if (typeof entry.eventId !== "string" || typeof entry.requestId !== "string" || typeof entry.playerId !== "string" || typeof entry.playerName !== "string" || typeof entry.characterId !== "string" || typeof entry.characterName !== "string" || typeof entry.label !== "string" || typeof entry.formula !== "string" || typeof entry.createdAt !== "number" || !Number.isFinite(entry.createdAt) || !isRollVisibility(entry.visibility)) return false;
-  if (!entry.result || typeof entry.result !== "object" || Array.isArray(entry.result)) return false;
-  const result = entry.result;
-  return typeof result.formula === "string" && typeof result.total === "number" && Number.isFinite(result.total) && Array.isArray(result.rolls);
-}
+// src/views/DiceTogetherView.ts
+init_model2();
 
 // src/roll-log/filters.ts
 function getRollLogParticipants(entries, gmLabel = "GM") {
@@ -3423,146 +9286,8 @@ function filterAndSortRollLog(entries, actorFilter, sortOrder) {
   }).map(({ entry }) => entry);
 }
 
-// src/core/formula/dicePool.ts
-var MANUAL_DIE_TYPES = [4, 6, 8, 10, 12, 20, 100, "%", "F"];
-var MAX_MANUAL_POOL_DICE = 20;
-var MAX_MANUAL_POOL_MODIFIER = 999;
-var COMPARISONS = /* @__PURE__ */ new Set(["=", "<", "<=", ">", ">="]);
-function isRecord7(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function dieToken(type) {
-  if (type === "F") return "dF";
-  if (type === "%") return "d%";
-  return `d${type}`;
-}
-function isManualDieType(value) {
-  return value === "F" || value === "%" || typeof value === "number" && Number.isSafeInteger(value) && value >= 2 && value <= 999;
-}
-function getManualDicePoolTypes(pool) {
-  const numeric = Object.keys(pool).filter((key) => /^\d+$/.test(key)).map(Number).filter((faces) => (pool[faces] ?? 0) > 0).sort((a, b) => a - b);
-  const result = [...numeric];
-  if ((pool["%"] ?? 0) > 0) result.push("%");
-  if ((pool.F ?? 0) > 0) result.push("F");
-  return result;
-}
-function normalizeManualDicePool(value) {
-  if (!isRecord7(value)) throw new Error("Choose dice for the pool.");
-  const normalized = {};
-  let total = 0;
-  for (const [key, rawCount] of Object.entries(value)) {
-    const type = key === "F" || key === "%" ? key : /^\d+$/.test(key) ? Number(key) : null;
-    if (type === null || !isManualDieType(type)) throw new Error(`Unsupported die type: ${key === "F" ? "dF" : key === "%" ? "d%" : `d${key}`}.`);
-    if (!Number.isSafeInteger(rawCount) || Number(rawCount) < 0 || Number(rawCount) > MAX_MANUAL_POOL_DICE) {
-      throw new Error("Each die count must be a whole number from 0 to 20.");
-    }
-    if (Number(rawCount) > 0) normalized[type] = Number(rawCount);
-    total += Number(rawCount);
-  }
-  if (total < 1) throw new Error("Add at least one die to the pool.");
-  if (total > MAX_MANUAL_POOL_DICE) throw new Error(`A dice pool can contain at most ${MAX_MANUAL_POOL_DICE} dice.`);
-  return normalized;
-}
-function numericFaces(type) {
-  if (type === "F") return null;
-  return type === "%" ? 100 : type;
-}
-function validateComparison(value) {
-  if (typeof value !== "string" || !COMPARISONS.has(value)) throw new Error("Choose a valid comparison operator.");
-}
-function validateThreshold(value, type, allowZero = false) {
-  const max = numericFaces(type);
-  if (max === null) throw new Error("Numeric thresholds are not available for Fate dice.");
-  if (!Number.isSafeInteger(value) || Number(value) < (allowZero ? 0 : 1) || Number(value) > max) {
-    throw new Error(`The threshold for ${dieToken(type)} must be ${allowZero ? "0" : "1"} to ${max}.`);
-  }
-  return Number(value);
-}
-function normalizeOptions(value, pool) {
-  if (value === void 0 || value === null) return {};
-  if (!isRecord7(value)) throw new Error("The dice-pool options are invalid.");
-  const allowed = /* @__PURE__ */ new Set(["advantage", "targetDie", "label", "keepDrop", "reroll", "explode", "tally", "arithmetic"]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("The dice-pool options contain an unsupported property.");
-  const result = {};
-  if (value.advantage !== void 0) {
-    if (value.advantage !== "advantage" && value.advantage !== "disadvantage") throw new Error("Choose advantage or disadvantage.");
-    result.advantage = value.advantage;
-  }
-  const hasDieModifiers = ["label", "keepDrop", "reroll", "explode", "tally"].some((key) => value[key] !== void 0);
-  let targetDie;
-  if (hasDieModifiers) {
-    if (!isManualDieType(value.targetDie) || !(pool[value.targetDie] ?? 0)) throw new Error("Choose a die in the pool to receive the Forge modifiers.");
-    targetDie = value.targetDie;
-    result.targetDie = targetDie;
-  } else if (value.targetDie !== void 0) {
-    if (!isManualDieType(value.targetDie) || !(pool[value.targetDie] ?? 0)) throw new Error("The selected modifier die is not in the pool.");
-    result.targetDie = value.targetDie;
-    targetDie = value.targetDie;
-  }
-  if (value.label !== void 0) {
-    if (typeof value.label !== "string" || !/^[\p{L}\p{N} '\-]{1,24}$/u.test(value.label.trim())) {
-      throw new Error("A dice group label must contain 1 to 24 letters, numbers, spaces, apostrophes or hyphens.");
-    }
-    result.label = value.label.trim();
-  }
-  if (value.keepDrop !== void 0) {
-    if (!isRecord7(value.keepDrop) || value.keepDrop.mode !== "keep" && value.keepDrop.mode !== "drop" || value.keepDrop.end !== "highest" && value.keepDrop.end !== "lowest" || !Number.isSafeInteger(value.keepDrop.count) || Number(value.keepDrop.count) < 1 || Number(value.keepDrop.count) > MAX_MANUAL_POOL_DICE) {
-      throw new Error("Keep/Drop must specify a valid mode, direction and count from 1 to 20.");
-    }
-    if (Number(value.keepDrop.count) > (pool[targetDie] ?? 0)) throw new Error("Keep/Drop count cannot exceed the number of selected target dice.");
-    result.keepDrop = { mode: value.keepDrop.mode, end: value.keepDrop.end, count: Number(value.keepDrop.count) };
-  }
-  if (value.reroll !== void 0) {
-    if (!isRecord7(value.reroll) || value.reroll.mode !== "once" && value.reroll.mode !== "repeat") throw new Error("Choose a valid reroll mode.");
-    validateComparison(value.reroll.operator);
-    result.reroll = { mode: value.reroll.mode, operator: value.reroll.operator, value: validateThreshold(value.reroll.value, targetDie) };
-  }
-  if (value.explode !== void 0) {
-    if (!isRecord7(value.explode) || value.explode.mode !== "once" && value.explode.mode !== "repeat" || value.explode.operator !== ">" && value.explode.operator !== ">=") throw new Error("Choose a valid explosion mode and comparison.");
-    result.explode = { mode: value.explode.mode, operator: value.explode.operator, value: validateThreshold(value.explode.value, targetDie) };
-  }
-  if (value.tally !== void 0) {
-    if (!isRecord7(value.tally) || value.tally.mode !== "successes" && value.tally.mode !== "failures") throw new Error("Choose a valid success/failure tally mode.");
-    validateComparison(value.tally.operator);
-    result.tally = { mode: value.tally.mode, operator: value.tally.operator, value: validateThreshold(value.tally.value, targetDie, true) };
-  }
-  if (value.arithmetic !== void 0) {
-    if (!isRecord7(value.arithmetic) || value.arithmetic.operator !== "multiply" && value.arithmetic.operator !== "divide" || !Number.isSafeInteger(value.arithmetic.value) || Number(value.arithmetic.value) < 2 || Number(value.arithmetic.value) > 99) {
-      throw new Error("The total multiplier/divisor must be a whole number from 2 to 99.");
-    }
-    result.arithmetic = { operator: value.arithmetic.operator, value: Number(value.arithmetic.value) };
-  }
-  return result;
-}
-function buildManualDicePoolFormula(value, modifier = 0, rawOptions) {
-  const pool = normalizeManualDicePool(value);
-  if (!Number.isSafeInteger(modifier) || Number(modifier) < -MAX_MANUAL_POOL_MODIFIER || Number(modifier) > MAX_MANUAL_POOL_MODIFIER) {
-    throw new Error(`The modifier must be a whole number between -${MAX_MANUAL_POOL_MODIFIER} and ${MAX_MANUAL_POOL_MODIFIER}.`);
-  }
-  const options = normalizeOptions(rawOptions, pool);
-  const terms = getManualDicePoolTypes(pool).map((type) => {
-    let term = `${pool[type]}${dieToken(type)}`;
-    if (options.targetDie === type) {
-      if (options.label) term += `[${options.label}]`;
-      if (options.reroll) term += `r${options.reroll.mode === "once" ? "o" : "r"}${options.reroll.operator === "=" ? "" : options.reroll.operator}${options.reroll.value}`;
-      if (options.explode) term += `x${options.explode.mode === "once" ? "o" : ""}${options.explode.operator}${options.explode.value}`;
-      if (options.keepDrop) term += `${options.keepDrop.mode === "keep" ? "k" : "d"}${options.keepDrop.end === "highest" ? "h" : "l"}${options.keepDrop.count}`;
-      if (options.tally) term += `c${options.tally.mode === "successes" ? "s" : "f"}${options.tally.operator}${options.tally.value}`;
-    }
-    return term;
-  });
-  const bonus = Number(modifier);
-  if (bonus > 0) terms.push(String(bonus));
-  else if (bonus < 0) terms.push(String(bonus));
-  let formula = terms.join("+").replace(/\+\-/g, "-");
-  if (options.arithmetic) formula = `(${formula})${options.arithmetic.operator === "multiply" ? "*" : "/"}${options.arithmetic.value}`;
-  if (options.advantage) formula += ` ${options.advantage === "advantage" ? "adv" : "dis"}`;
-  if (formula.length > 500) throw new Error("The dice-pool options create an expression that is too long.");
-  return formula;
-}
-function normalizeManualDicePoolOptions(value, pool) {
-  return normalizeOptions(value, normalizeManualDicePool(pool));
-}
+// src/views/DiceTogetherView.ts
+init_dicePool();
 
 // src/core/formula/manualAdvantageSupport.ts
 function getManualAdvantageSupport(diceSet) {
@@ -3576,6 +9301,7 @@ function normalizeManualAdvantageSelection(selection, support) {
 }
 
 // src/integration/statblock-forge/templateSelection.ts
+init_templateContracts();
 var TEMPLATE_DESCRIPTOR_PAGE_SIZE = 100;
 var MAX_TEMPLATE_DESCRIPTORS = 5e3;
 var MAX_SESSION_TEMPLATE_COUNT = 32;
@@ -3856,6 +9582,41 @@ function makePanel(title, description) {
   panel.append(heading);
   return panel;
 }
+var SessionTemplateOverwriteModal = class extends import_obsidian.Modal {
+  settled = false;
+  message;
+  cancelLabel;
+  replaceLabel;
+  onDecision;
+  constructor(app, message, cancelLabel, replaceLabel, onDecision) {
+    super(app);
+    this.message = message;
+    this.cancelLabel = cancelLabel;
+    this.replaceLabel = replaceLabel;
+    this.onDecision = onDecision;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h2", { text: this.replaceLabel });
+    contentEl.createEl("p", { text: this.message });
+    const buttons = contentEl.createDiv({ cls: "modal-button-container" });
+    const cancel = buttons.createEl("button", { text: this.cancelLabel });
+    cancel.addEventListener("click", () => this.finish(false));
+    const replace = buttons.createEl("button", { text: this.replaceLabel, cls: "mod-warning" });
+    replace.addEventListener("click", () => this.finish(true));
+  }
+  onClose() {
+    this.finish(false);
+    this.contentEl.empty();
+  }
+  finish(accepted) {
+    if (this.settled) return;
+    this.settled = true;
+    this.onDecision(accepted);
+    this.close();
+  }
+};
 var DiceTogetherView = class extends import_obsidian.ItemView {
   options;
   registeredViewType;
@@ -3893,6 +9654,8 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
   campaignReturnCodeStatus = "";
   campaignReturnCodeBusy = false;
   playerRollWaiting = false;
+  sessionTemplateDownloadBusy = /* @__PURE__ */ new Set();
+  sessionTemplateDownloadStatus = /* @__PURE__ */ new Map();
   templateChoicesLoaded = false;
   templateChoicesLoading = false;
   templateChoicesAttempted = false;
@@ -3955,6 +9718,8 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
   restDataRevision = 0;
   restCharacterSourcePaths = /* @__PURE__ */ new Set();
   restCharacterSourcePathsComplete = true;
+  playerCharacterSelectedPath = "";
+  playerCharacterMount = null;
   focusOutHandler = () => {
     queueMicrotask(() => {
       if (this.autoRefreshPending && !this.isEditingControlFocused()) this.refreshScheduler.request();
@@ -3964,6 +9729,10 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
     super(leaf);
     this.options = options;
     this.registeredViewType = registeredViewType;
+    if (options.isMobile) {
+      this.sessionMode = "join";
+      this.joinViaSupabase = true;
+    }
     this.refreshScheduler = new LiveRefreshScheduler(() => {
       void this.performAutomaticRefresh();
     }, 80);
@@ -4041,6 +9810,7 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
   }
   async onClose() {
     this.viewOpen = false;
+    await this.disposePlayerCharacterMount();
     if (this.autoRefreshTimer) clearInterval(this.autoRefreshTimer);
     this.autoRefreshTimer = null;
     this.refreshScheduler.cancel();
@@ -4122,7 +9892,7 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
       relay: relay ? [relay.status, relay.message, relay.connectedAt, relay.activeStreams] : null,
       inviteFingerprint: (() => {
         const invite = this.options.getSupabaseRoomInvite() ?? "";
-        return invite ? (0, import_node_crypto5.createHash)("sha256").update(invite, "utf8").digest("hex") : "";
+        return invite ? sha256Hex(invite) : "";
       })()
     });
   }
@@ -4191,7 +9961,8 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
       this.rollAdvantage = "none";
       this.rollSetDiceAdvantageSupport = { advantage: false, disadvantage: false };
     }
-    if (this.activeTab === "campaigns" && (this.sessionMode !== "host" || isConnectedPlayer) || this.activeTab === "dice-pool" && !isConnectedPlayer) this.activeTab = "session";
+    if (this.activeTab === "campaigns" && (this.options.isMobile || this.sessionMode !== "host" || isConnectedPlayer) || this.activeTab === "dice-pool" && !isConnectedPlayer || this.activeTab === "character" && !isConnectedPlayer) this.activeTab = "session";
+    await this.disposePlayerCharacterMount();
     root.empty();
     root.addClass("drt-workspace");
     const header = node("div", "drt-header");
@@ -4204,9 +9975,10 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
     const tabs = node("nav", "drt-tabs");
     const tabDefinitions = [
       { id: "session", label: t("Session", this.language) },
+      ...isConnectedPlayer ? [{ id: "character", label: t("My character", this.language) }] : [],
       ...isConnectedPlayer ? [{ id: "dice-pool", label: t("Build a dice pool", this.language) }] : [],
       { id: "rest", label: t("Rest", this.language) },
-      ...this.sessionMode === "host" && !(this.options.playerClient.getSnapshot().state === "connected" && this.options.playerClient.getSnapshot().role === "player") ? [{ id: "campaigns", label: t("Campaigns", this.language) }] : [],
+      ...!this.options.isMobile && this.sessionMode === "host" && !(this.options.playerClient.getSnapshot().state === "connected" && this.options.playerClient.getSnapshot().role === "player") ? [{ id: "campaigns", label: t("Campaigns", this.language) }] : [],
       { id: "log", label: t("Roll Log", this.language) }
     ];
     for (const tab of tabDefinitions) {
@@ -4221,14 +9993,116 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
     root.append(header, tabs, content);
     if (this.activeTab === "rest") await this.renderRest(content);
     else if (this.activeTab === "session") await this.renderSession(content);
+    else if (this.activeTab === "character") await this.renderPlayerCharacter(content);
     else if (this.activeTab === "dice-pool") await this.renderPlayerRollCard(content, "pool");
     else if (this.activeTab === "campaigns") this.renderCampaigns(content);
     else this.renderLog(content);
     this.lastUiSignature = this.captureUiSignature();
   }
+  async disposePlayerCharacterMount() {
+    const mounted = this.playerCharacterMount;
+    this.playerCharacterMount = null;
+    if (mounted) await mounted.dispose().catch((error) => {
+      console.warn("[Dice Roll Together] Could not dispose the embedded Forge character view:", error);
+    });
+  }
+  async renderPlayerCharacter(root) {
+    const card = makePanel(
+      t("My character", this.language),
+      t("View your approved Statblock Forge character using the exact Template layout. On narrow screens, use pinch gestures or the zoom controls to inspect the full sheet.", this.language)
+    );
+    const api = this.options.getForgeApi();
+    if (!api) {
+      card.append(node("p", "drt-warning", t("Statblock Forge must be installed and enabled to display Forge characters.", this.language)));
+      root.append(card);
+      return;
+    }
+    if (typeof api.mountCharacterStatblock !== "function") {
+      card.append(node("p", "drt-warning", t("Update Statblock Forge to a build that supports embedded character rendering.", this.language)));
+      root.append(card);
+      return;
+    }
+    const approvedProfiles = this.options.playerClient.getVerifiedCharacterProfiles();
+    if (approvedProfiles.length === 0) {
+      card.append(node("p", "drt-muted", t("No character has been approved by the GM for this session yet. Submit your character from the Session tab.", this.language)));
+      card.append(button(t("Open Session", this.language), () => {
+        this.activeTab = "session";
+        void this.render();
+      }));
+      root.append(card);
+      return;
+    }
+    const characters = await api.listCharacters();
+    const candidates = [];
+    for (const character of characters) {
+      const alias = await this.options.getCharacterAlias(character.id);
+      const profile = approvedProfiles.find((item) => item.characterId === alias);
+      if (!profile) continue;
+      const snapshot = await api.readCharacter(character.id);
+      if (!snapshot || snapshot.templateId !== profile.templateId) continue;
+      candidates.push({
+        id: character.id,
+        name: character.name,
+        templateId: snapshot.templateId,
+        current: snapshot.templateFingerprint === profile.templateFingerprint,
+        approvedName: profile.characterName
+      });
+    }
+    candidates.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    if (candidates.length === 0) {
+      card.append(node("p", "drt-warning", t("An approved character profile exists, but its matching Forge note was not found in this Vault. Sync the character note and download its Template from the Session tab.", this.language)));
+      card.append(button(t("Open Session Templates", this.language), () => {
+        this.activeTab = "session";
+        void this.render();
+      }));
+      root.append(card);
+      return;
+    }
+    const selected = candidates.find((item) => item.id === this.playerCharacterSelectedPath) ?? candidates[0];
+    this.playerCharacterSelectedPath = selected.id;
+    if (candidates.length > 1) {
+      const select = node("select", "drt-input");
+      for (const character of candidates) {
+        const choice = node("option", "", `${character.name} \xB7 ${character.id}`);
+        choice.value = character.id;
+        select.append(choice);
+      }
+      select.value = selected.id;
+      select.addEventListener("change", () => {
+        this.playerCharacterSelectedPath = select.value;
+        void this.render();
+      });
+      card.append(fieldLabel(t("Approved character", this.language), select));
+    } else {
+      card.append(node("strong", "", selected.name));
+    }
+    if (!selected.current) {
+      card.append(node("p", "drt-warning", t("This character or its Template differs from the version approved by the GM. The sheet can be viewed, but Dice Field rolls may require renewed approval.", this.language)));
+    }
+    root.append(card);
+    const host = node("div", "drt-forge-character-host");
+    host.setAttribute("aria-label", t("Character statblock", this.language));
+    root.append(host);
+    try {
+      const mounted = await api.mountCharacterStatblock(selected.id, host);
+      if (!host.isConnected) {
+        await mounted.dispose();
+        return;
+      }
+      this.playerCharacterMount = mounted;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      host.append(node("p", "drt-error-line", `${t("Could not render the Forge character:", this.language)} ${message}`));
+    }
+  }
   async renderSession(root) {
     const playerSnapshot = this.options.playerClient.getSnapshot();
     if (playerSnapshot.state === "connected" && playerSnapshot.role === "player") {
+      await this.renderJoinSession(root);
+      return;
+    }
+    if (this.options.isMobile) {
+      this.sessionMode = "join";
       await this.renderJoinSession(root);
       return;
     }
@@ -4980,6 +10854,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
         void this.render();
       }, "drt-button drt-button-danger"));
       root.append(connectedCard);
+      this.renderSessionTemplateDownloads(root);
       await this.renderPlayerRollCard(root);
       return;
     }
@@ -5048,30 +10923,36 @@ Code: ${snapshot.sessionCode ?? ""}`;
       card.append(campaignCard);
     } else {
       const standardCard = makePanel(t("Standard invitation", this.language), t("Use the complete invitation or the server details supplied by the GM. Campaign entry codes are not used here.", this.language));
-      const supabaseModeLabel = node("label", "drt-checkbox-field");
-      const supabaseMode = node("input", "drt-checkbox");
-      supabaseMode.type = "checkbox";
-      supabaseMode.checked = this.joinViaSupabase;
-      supabaseMode.disabled = connectionBusy;
-      supabaseMode.addEventListener("change", () => {
-        this.joinViaSupabase = supabaseMode.checked;
-        if (this.joinViaSupabase) this.joinViaRelay = false;
-        void this.render();
-      });
-      supabaseModeLabel.append(supabaseMode, node("span", "", t("Join online through Supabase", this.language)));
-      standardCard.append(supabaseModeLabel);
-      const relayModeLabel = node("label", "drt-checkbox-field");
-      const relayMode = node("input", "drt-checkbox");
-      relayMode.type = "checkbox";
-      relayMode.checked = this.joinViaRelay;
-      relayMode.disabled = connectionBusy || this.joinViaSupabase;
-      relayMode.addEventListener("change", () => {
-        this.joinViaRelay = relayMode.checked;
-        if (this.joinViaRelay) this.joinViaSupabase = false;
-        void this.render();
-      });
-      relayModeLabel.append(relayMode, node("span", "", t("Join through a remote relay (different networks)", this.language)));
-      standardCard.append(relayModeLabel);
+      if (this.options.isMobile) {
+        this.joinViaSupabase = true;
+        this.joinViaRelay = false;
+        standardCard.append(infoDisclosure(t("Mobile player mode uses the online Supabase invitation. Local LAN hosting and custom relay connections are Desktop-only.", this.language)));
+      } else {
+        const supabaseModeLabel = node("label", "drt-checkbox-field");
+        const supabaseMode = node("input", "drt-checkbox");
+        supabaseMode.type = "checkbox";
+        supabaseMode.checked = this.joinViaSupabase;
+        supabaseMode.disabled = connectionBusy;
+        supabaseMode.addEventListener("change", () => {
+          this.joinViaSupabase = supabaseMode.checked;
+          if (this.joinViaSupabase) this.joinViaRelay = false;
+          void this.render();
+        });
+        supabaseModeLabel.append(supabaseMode, node("span", "", t("Join online through Supabase", this.language)));
+        standardCard.append(supabaseModeLabel);
+        const relayModeLabel = node("label", "drt-checkbox-field");
+        const relayMode = node("input", "drt-checkbox");
+        relayMode.type = "checkbox";
+        relayMode.checked = this.joinViaRelay;
+        relayMode.disabled = connectionBusy || this.joinViaSupabase;
+        relayMode.addEventListener("change", () => {
+          this.joinViaRelay = relayMode.checked;
+          if (this.joinViaRelay) this.joinViaSupabase = false;
+          void this.render();
+        });
+        relayModeLabel.append(relayMode, node("span", "", t("Join through a remote relay (different networks)", this.language)));
+        standardCard.append(relayModeLabel);
+      }
       const name = node("input", "drt-input");
       name.type = "text";
       name.maxLength = 40;
@@ -5290,6 +11171,98 @@ Code: ${snapshot.sessionCode ?? ""}`;
     card.append(submit);
     if (this.campaignReturnCodeStatus) card.append(node("p", this.campaignReturnCodeStatus.startsWith(t("Campaign return confirmed", this.language)) ? "drt-success-line" : "drt-error-line", this.campaignReturnCodeStatus));
     root.append(card);
+  }
+  renderSessionTemplateDownloads(root) {
+    const templates = this.options.playerClient.getSnapshot().availableTemplates;
+    const card = makePanel(
+      t("Session Templates", this.language),
+      t("Download Templates selected by the GM. Downloads are installed permanently in your Forge Template folder. Replacing an existing Template requires confirmation and creates a backup.", this.language)
+    );
+    if (templates.length === 0) {
+      card.append(node("p", "drt-muted", t("The GM has not made any Templates available in this session.", this.language)));
+      root.append(card);
+      return;
+    }
+    const api = this.options.getForgeApi();
+    const supported = Boolean(api?.inspectSessionTemplateInstall && api.installSessionTemplatePackage);
+    if (!supported) card.append(node("p", "drt-warning", t("Update Statblock Forge to a build that supports permanent session Template downloads.", this.language)));
+    for (const template of templates) {
+      const row = node("div", "drt-session-template-download");
+      row.append(node("strong", "", template.templateName));
+      row.append(node("code", "drt-fingerprint", template.templateId));
+      const status = this.sessionTemplateDownloadStatus.get(template.templateId);
+      if (status) row.append(node("p", "drt-muted", status));
+      const busy = this.sessionTemplateDownloadBusy.has(template.templateId);
+      const action = button(
+        busy ? t("Downloading Template\u2026", this.language) : t("Download Template", this.language),
+        () => {
+          void this.downloadSessionTemplate(template.templateId);
+        }
+      );
+      action.disabled = busy || !supported;
+      row.append(action);
+      card.append(row);
+    }
+    root.append(card);
+  }
+  async downloadSessionTemplate(templateId) {
+    if (this.sessionTemplateDownloadBusy.has(templateId)) return;
+    const api = this.options.getForgeApi();
+    if (!api?.inspectSessionTemplateInstall || !api.installSessionTemplatePackage) {
+      this.sessionTemplateDownloadStatus.set(templateId, t("Update Statblock Forge to a build that supports permanent session Template downloads.", this.language));
+      await this.render();
+      return;
+    }
+    this.sessionTemplateDownloadBusy.add(templateId);
+    this.sessionTemplateDownloadStatus.set(templateId, t("Downloading Template\u2026", this.language));
+    await this.render();
+    try {
+      const pkg = await this.options.playerClient.requestSessionTemplatePackage(templateId);
+      const descriptor = this.options.playerClient.getSnapshot().availableTemplates.find((item) => item.templateId === templateId);
+      if (!descriptor || descriptor.fingerprint !== pkg.templateFingerprint) {
+        throw new Error(t("The downloaded Template does not match the GM-approved session version.", this.language));
+      }
+      const inspection = await api.inspectSessionTemplateInstall(pkg);
+      let overwrite;
+      if (inspection.status === "conflict") {
+        const existing = inspection.existingPath ?? inspection.targetPath;
+        const message = t("Template overwrite confirmation", this.language).replace("{template}", pkg.templateName).replace("{existing}", existing);
+        const accepted = await this.confirmSessionTemplateOverwrite(message);
+        if (!accepted) {
+          this.sessionTemplateDownloadStatus.set(templateId, t("Download cancelled. Your existing Template was not changed.", this.language));
+          return;
+        }
+        if (!inspection.existingPath || !inspection.existingSha256) throw new Error(t("The existing Template could not be safely checked. No file was changed.", this.language));
+        overwrite = { path: inspection.existingPath, sha256: inspection.existingSha256 };
+      }
+      const installed = await api.installSessionTemplatePackage(pkg, overwrite);
+      if (inspection.status === "identical") {
+        this.sessionTemplateDownloadStatus.set(templateId, t("This Template is already installed and matches the session version.", this.language));
+      } else if (installed.replaced) {
+        this.sessionTemplateDownloadStatus.set(templateId, `${t("Template replaced and backup created:", this.language)} ${installed.backupPath ?? ""}`);
+      } else {
+        this.sessionTemplateDownloadStatus.set(templateId, `${t("Template installed permanently:", this.language)} ${installed.path}`);
+      }
+      new import_obsidian.Notice(this.sessionTemplateDownloadStatus.get(templateId) ?? t("Template installed.", this.language), 8e3);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.sessionTemplateDownloadStatus.set(templateId, message.slice(0, 240));
+      new import_obsidian.Notice(`${t("Template download failed:", this.language)} ${message}`, 8e3);
+    } finally {
+      this.sessionTemplateDownloadBusy.delete(templateId);
+      await this.render();
+    }
+  }
+  confirmSessionTemplateOverwrite(message) {
+    return new Promise((resolve) => {
+      new SessionTemplateOverwriteModal(
+        this.app,
+        message,
+        t("Cancel", this.language),
+        t("Replace Template", this.language),
+        resolve
+      ).open();
+    });
   }
   async renderPlayerRollCard(root, section = "session") {
     const api = this.options.getForgeApi();
@@ -6057,7 +12030,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
     await this.render();
     try {
       const api = this.options.getForgeApi();
-      if (!api) throw new Error(t("Install Statblock Forge 0.6.0 or newer to choose session Templates.", this.language));
+      if (!api) throw new Error(this.options.getForgeApiDiagnostic() || t("Install Statblock Forge 0.6.0 or newer to choose session Templates.", this.language));
       const choices = await listAllTemplateRollContractDescriptors(api);
       const validIds = new Set(choices.filter((item) => item.valid && !item.duplicateId).map((item) => item.templateId));
       this.templateChoices = choices;
@@ -6388,7 +12361,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
       void (async () => {
         const displayName = this.newCampaignPlayerName.trim();
         if (!displayName) return;
-        await this.options.addCampaignPlayer(campaign.id, { id: (0, import_node_crypto5.randomUUID)(), displayName, addedAt: Date.now() });
+        await this.options.addCampaignPlayer(campaign.id, { id: secureRandomUUID(), displayName, addedAt: Date.now() });
         this.newCampaignPlayerName = "";
         await this.render();
       })();
@@ -6396,7 +12369,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
     const addConnected = button(t("Add connected session players", this.language), () => {
       void (async () => {
         for (const player of snapshot.players) {
-          await this.options.addCampaignPlayer(campaign.id, { id: (0, import_node_crypto5.randomUUID)(), playerId: player.playerId, displayName: player.displayName, addedAt: Date.now() });
+          await this.options.addCampaignPlayer(campaign.id, { id: secureRandomUUID(), playerId: player.playerId, displayName: player.displayName, addedAt: Date.now() });
         }
         await this.render();
       })();
@@ -6540,14 +12513,14 @@ Code: ${snapshot.sessionCode ?? ""}`;
   async renderRest(root) {
     const api = this.options.getForgeApi();
     if (!api) {
-      const unavailable = makePanel(t("Statblock Forge connection", this.language));
-      unavailable.append(
-        node("p", "drt-warning", t("The installed Statblock Forge version does not expose the Dice Roll Together integration API yet.", this.language)),
+      const unavailable2 = makePanel(t("Statblock Forge connection", this.language));
+      unavailable2.append(
+        node("p", "drt-warning", this.options.getForgeApiDiagnostic() || t("The installed Statblock Forge version does not expose the Dice Roll Together integration API yet.", this.language)),
         node("p", "drt-muted", `${t("Required plugin ID", this.language)}: ${STATBLOCK_FORGE_PLUGIN_ID}`),
         node("p", "drt-muted", `${t("Required API", this.language)}: ${STATBLOCK_FORGE_API_NAME} v2`),
         node("p", "drt-muted", t("The Rest interface is ready for the versioned API contract, but it will not read or change character files until Forge exposes that API.", this.language))
       );
-      root.append(unavailable);
+      root.append(unavailable2);
       return;
     }
     const service = new RestWorkspaceService(api);
@@ -6830,7 +12803,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
           state.error = void 0;
           draw();
           try {
-            const idempotencyKey = state.idempotencyKey ?? (state.idempotencyKey = (0, import_node_crypto5.randomUUID)());
+            const idempotencyKey = state.idempotencyKey ?? (state.idempotencyKey = secureRandomUUID());
             const connection = this.options.playerClient.getSnapshot();
             if (connection.state === "connected" && connection.role === "player") {
               if (!state.networkProfileSynced || !state.networkExpectedRevision) {
@@ -7086,4352 +13059,14 @@ Code: ${snapshot.sessionCode ?? ""}`;
   }
 };
 
-// src/server/localSessionServer.ts
-var import_node_crypto10 = require("node:crypto");
-var import_node_https = require("node:https");
-var import_node_os = require("node:os");
-
-// src/server/network/webSocketPeer.ts
-var import_node_buffer = require("node:buffer");
-var MAX_MESSAGE_BYTES = 128 * 1024;
-var textDecoder = new TextDecoder("utf-8", { fatal: true });
-var WebSocketPeer = class {
-  buffer = import_node_buffer.Buffer.alloc(0);
-  fragmented = [];
-  fragmentedBytes = 0;
-  isClosed = false;
-  closeNotified = false;
-  messageHandler = null;
-  closeHandler = null;
-  socket;
-  constructor(socket) {
-    this.socket = socket;
-    socket.on("data", (chunk) => this.consume(chunk));
-    socket.on("close", () => this.notifyClose());
-    socket.on("end", () => this.notifyClose());
-    socket.on("error", () => this.notifyClose());
-  }
-  onMessage(handler) {
-    this.messageHandler = handler;
-  }
-  acceptInitialData(data) {
-    if (data.length > 0) this.consume(data);
-  }
-  onClose(handler) {
-    this.closeHandler = handler;
-    if (this.isClosed) this.notifyClose();
-  }
-  get closed() {
-    return this.isClosed || this.socket.destroyed;
-  }
-  sendJson(value) {
-    if (this.closed) return false;
-    try {
-      return this.sendFrame(1, import_node_buffer.Buffer.from(JSON.stringify(value), "utf8"));
-    } catch {
-      return false;
-    }
-  }
-  close(code = 1e3, reason = "") {
-    if (this.isClosed) return;
-    const reasonBytes = import_node_buffer.Buffer.from(reason, "utf8").subarray(0, 100);
-    const payload = import_node_buffer.Buffer.allocUnsafe(2 + reasonBytes.length);
-    payload.writeUInt16BE(code, 0);
-    reasonBytes.copy(payload, 2);
-    this.sendFrame(8, payload);
-    this.isClosed = true;
-    this.socket.end();
-    this.notifyClose();
-  }
-  destroy() {
-    if (this.isClosed) return;
-    this.isClosed = true;
-    this.socket.destroy();
-    this.notifyClose();
-  }
-  consume(chunk) {
-    if (this.isClosed) return;
-    this.buffer = this.buffer.length === 0 ? chunk : import_node_buffer.Buffer.concat([this.buffer, chunk]);
-    while (this.buffer.length >= 2 && !this.isClosed) {
-      const first = this.buffer[0];
-      const second = this.buffer[1];
-      const fin = (first & 128) !== 0;
-      const reserved = first & 112;
-      const opcode = first & 15;
-      const masked = (second & 128) !== 0;
-      let length = second & 127;
-      let offset = 2;
-      if (reserved !== 0 || !masked) {
-        this.close(1002, "Invalid WebSocket frame");
-        return;
-      }
-      if (opcode >= 8 && !fin) {
-        this.close(1002, "Fragmented control frame");
-        return;
-      }
-      if (length === 126) {
-        if (this.buffer.length < 4) return;
-        length = this.buffer.readUInt16BE(2);
-        offset = 4;
-      } else if (length === 127) {
-        if (this.buffer.length < 10) return;
-        const wideLength = this.buffer.readBigUInt64BE(2);
-        if (wideLength > BigInt(MAX_MESSAGE_BYTES)) {
-          this.close(1009, "Message too large");
-          return;
-        }
-        length = Number(wideLength);
-        offset = 10;
-      }
-      if (length > MAX_MESSAGE_BYTES || opcode >= 8 && length > 125) {
-        this.close(1009, "Message too large");
-        return;
-      }
-      const frameLength = offset + 4 + length;
-      if (this.buffer.length < frameLength) {
-        if (this.buffer.length > MAX_MESSAGE_BYTES + 14) this.close(1009, "Message too large");
-        return;
-      }
-      const mask = this.buffer.subarray(offset, offset + 4);
-      const payload = import_node_buffer.Buffer.from(this.buffer.subarray(offset + 4, frameLength));
-      this.buffer = this.buffer.subarray(frameLength);
-      for (let index = 0; index < payload.length; index += 1) payload[index] ^= mask[index % 4];
-      this.processFrame(opcode, fin, payload);
-    }
-  }
-  processFrame(opcode, fin, payload) {
-    if (opcode === 8) {
-      if (!this.isClosed) {
-        this.sendFrame(8, payload.subarray(0, 125));
-        this.isClosed = true;
-        this.socket.end();
-      }
-      this.notifyClose();
-      return;
-    }
-    if (opcode === 9) {
-      this.sendFrame(10, payload);
-      return;
-    }
-    if (opcode === 10) return;
-    if (opcode === 2) {
-      this.close(1003, "JSON text frames only");
-      return;
-    }
-    if (opcode === 1) {
-      if (this.fragmented.length > 0) {
-        this.close(1002, "Unexpected data frame");
-        return;
-      }
-      if (fin) this.deliver(payload);
-      else {
-        this.fragmented = [payload];
-        this.fragmentedBytes = payload.length;
-      }
-      return;
-    }
-    if (opcode === 0) {
-      if (this.fragmented.length === 0) {
-        this.close(1002, "Unexpected continuation frame");
-        return;
-      }
-      this.fragmentedBytes += payload.length;
-      if (this.fragmentedBytes > MAX_MESSAGE_BYTES) {
-        this.close(1009, "Message too large");
-        return;
-      }
-      this.fragmented.push(payload);
-      if (fin) {
-        const complete = import_node_buffer.Buffer.concat(this.fragmented, this.fragmentedBytes);
-        this.fragmented = [];
-        this.fragmentedBytes = 0;
-        this.deliver(complete);
-      }
-      return;
-    }
-    this.close(1002, "Unsupported WebSocket opcode");
-  }
-  deliver(payload) {
-    try {
-      this.messageHandler?.(textDecoder.decode(payload));
-    } catch {
-      this.close(1007, "Invalid UTF-8 or message handler error");
-    }
-  }
-  sendFrame(opcode, payload) {
-    if (this.socket.destroyed || !this.socket.writable) return false;
-    let header;
-    if (payload.length < 126) {
-      header = import_node_buffer.Buffer.from([128 | opcode, payload.length]);
-    } else if (payload.length <= 65535) {
-      header = import_node_buffer.Buffer.allocUnsafe(4);
-      header[0] = 128 | opcode;
-      header[1] = 126;
-      header.writeUInt16BE(payload.length, 2);
-    } else {
-      header = import_node_buffer.Buffer.allocUnsafe(10);
-      header[0] = 128 | opcode;
-      header[1] = 127;
-      header.writeBigUInt64BE(BigInt(payload.length), 2);
-    }
-    return this.socket.write(import_node_buffer.Buffer.concat([header, payload]));
-  }
-  notifyClose() {
-    if (this.closeNotified) return;
-    this.closeNotified = true;
-    this.isClosed = true;
-    this.closeHandler?.();
-  }
-};
-
-// src/core/formula/advantage.ts
-function applyRequestedAdvantage(formula, requested) {
-  const parsed = splitWrittenAdvantage(formula.trim());
-  const written = parsed.requestedAdvantage;
-  const side = written && requested ? written === requested ? written : null : requested ?? written;
-  const suffix = side === "advantage" ? " adv" : side === "disadvantage" ? " dis" : "";
-  return `${parsed.formula.trimEnd()}${suffix}`;
-}
-function isRequestedAdvantage(value) {
-  return value === "advantage" || value === "disadvantage";
-}
-
-// src/server/protocol/messages.ts
-var PROTOCOL_VERSION = 1;
-
-// src/server/rest/restSessionAuthority.ts
-var import_node_crypto6 = require("node:crypto");
-
-// src/roll-log/restModel.ts
-var MAX_ENTRIES2 = 500;
-function isRecord8(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-var RestLogStore = class {
-  entries = [];
-  eventIds = /* @__PURE__ */ new Set();
-  add(entry) {
-    if (this.eventIds.has(entry.eventId)) return false;
-    this.entries.push(structuredClone(entry));
-    this.eventIds.add(entry.eventId);
-    while (this.entries.length > MAX_ENTRIES2) {
-      const removed = this.entries.shift();
-      if (removed) this.eventIds.delete(removed.eventId);
-    }
-    return true;
-  }
-  list() {
-    return this.entries.map((entry) => structuredClone(entry));
-  }
-  restore(entries) {
-    if (entries.length > MAX_ENTRIES2 || entries.some((entry) => !isSharedRestLogEntry(entry))) {
-      throw new Error("Persisted Rest Log data is invalid or exceeds the entry limit.");
-    }
-    this.clear();
-    for (const entry of entries) this.add(entry);
-  }
-  clear() {
-    this.entries.length = 0;
-    this.eventIds.clear();
-  }
-};
-function isSharedRestLogEntry(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const entry = value;
-  if (typeof entry.eventId !== "string" || typeof entry.requestId !== "string" || typeof entry.idempotencyKey !== "string" || typeof entry.playerId !== "string" || typeof entry.playerName !== "string" || typeof entry.characterId !== "string" || typeof entry.characterName !== "string" || typeof entry.buttonId !== "string" || typeof entry.buttonName !== "string" || typeof entry.createdAt !== "number" || !Number.isFinite(entry.createdAt)) return false;
-  if (!entry.receipt || typeof entry.receipt !== "object" || !entry.calculation || typeof entry.calculation !== "object") return false;
-  const receipt = entry.receipt;
-  const calculation = entry.calculation;
-  const forOthers = entry.forOthers;
-  const forOthersRecord = isRecord8(forOthers) ? forOthers : null;
-  const actionNames = forOthersRecord?.actionNames;
-  const targetReceipt = forOthersRecord?.targetReceipt;
-  const targetCalculation = forOthersRecord?.calculation;
-  const forOthersValid = forOthers === void 0 || forOthersRecord !== null && typeof forOthersRecord.targetPlayerId === "string" && typeof forOthersRecord.targetCharacterId === "string" && typeof forOthersRecord.targetCharacterName === "string" && Array.isArray(actionNames) && actionNames.every((name) => typeof name === "string") && isRecord8(targetReceipt) && isRecord8(targetCalculation) && targetReceipt.characterId === forOthersRecord.targetCharacterId && Array.isArray(targetCalculation.resourceChanges) && Array.isArray(targetCalculation.counterChanges) && Array.isArray(targetCalculation.formulaRolls) && Array.isArray(targetCalculation.skipped);
-  return forOthersValid && receipt.idempotencyKey === entry.idempotencyKey && receipt.characterId === entry.characterId && Array.isArray(calculation.resourceChanges) && Array.isArray(calculation.counterChanges) && Array.isArray(calculation.formulaRolls) && Array.isArray(calculation.skipped);
-}
-
-// src/server/rest/restSessionAuthority.ts
-var RestStateApprovalRequiredError = class extends Error {
-  proposalId;
-  constructor(proposalId, message = "The GM must approve this character's initial Rest Resources and Counters before network Rest can be used.") {
-    super(message);
-    this.name = "RestStateApprovalRequiredError";
-    this.proposalId = proposalId;
-  }
-};
-function clone2(value) {
-  return structuredClone(value);
-}
-function profileKey(playerId, characterId) {
-  return `${playerId}\0${characterId}`;
-}
-function forOthersGrantKey(sourcePlayerId, sourceCharacterId, targetPlayerId, targetCharacterId) {
-  return `${sourcePlayerId}\0${sourceCharacterId}\0${targetPlayerId}\0${targetCharacterId}`;
-}
-function isForOthersGrant(value) {
-  if (!isRecord9(value)) return false;
-  return validText(value.grantId, 128) && validText(value.sourcePlayerId, 128) && isOpaqueCharacterId(value.sourceCharacterId) && validText(value.targetPlayerId, 128) && isOpaqueCharacterId(value.targetCharacterId) && value.sourcePlayerId !== value.targetPlayerId && value.sourceCharacterId !== value.targetCharacterId && validText(value.templateId, 128) && typeof value.templateFingerprint === "string" && /^[a-f0-9]{64}$/i.test(value.templateFingerprint) && typeof value.grantedAt === "number" && Number.isFinite(value.grantedAt);
-}
-function validText(value, maximum) {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
-}
-function requestFingerprint(request) {
-  return JSON.stringify({
-    characterId: request.characterId,
-    restButtonId: request.restButtonId,
-    picks: request.picks,
-    spends: Object.fromEntries(Object.entries(request.spends).sort(([a], [b]) => a.localeCompare(b))),
-    expectedRevision: request.expectedRevision
-  });
-}
-function isRecord9(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function isRemoteRestRequest(value) {
-  if (!isRecord9(value) || !validText(value.characterId, 2048) || !validText(value.restButtonId, 128) || !validText(value.expectedRevision, 128) || !validText(value.idempotencyKey, 128) || !Array.isArray(value.picks) || value.picks.length > 48 || !isRecord9(value.spends)) return false;
-  if (Object.keys(value.spends).length > 128 || Object.entries(value.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) return false;
-  return value.picks.every((pick) => isRecord9(pick) && typeof pick.choice === "string" && pick.choice.length > 0 && pick.choice.length <= 100 && typeof pick.action === "string" && pick.action.length > 0 && pick.action.length <= 100 && (pick.forOther === void 0 || pick.forOther === true) && (pick.targetCharacterName === void 0 && pick.targetPlayerName === void 0) && (pick.targetCharacterId === void 0 || pick.forOther === true && isOpaqueCharacterId(pick.targetCharacterId)) && (pick.forOther === true || pick.targetCharacterId === void 0));
-}
-function isCalculation(value) {
-  return isRecord9(value) && Array.isArray(value.resourceChanges) && Array.isArray(value.counterChanges) && Array.isArray(value.formulaRolls) && Array.isArray(value.skipped);
-}
-function isPreparedRemoteRest(value) {
-  if (!isRecord9(value) || !validText(value.requestId, 100) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.characterName, 80) || typeof value.replayed !== "boolean" || !isCalculation(value.calculation) || !isRecord9(value.commitRequest)) return false;
-  const commit = value.commitRequest;
-  return commit.idempotencyKey === value.idempotencyKey && commit.characterId === value.characterId && typeof commit.expectedRevision === "string" && isRecord9(commit.nextData) && isRecord9(commit.event);
-}
-function isForOthersDelivery(value, role) {
-  return isRecord9(value) && validText(value.transactionId, 128) && validText(value.parentIdempotencyKey, 128) && value.participantRole === role && validText(value.participantPlayerId, 128) && validText(value.otherCharacterName, 80) && isPreparedRemoteRest(value.prepared);
-}
-function isPendingForOthersRest(value) {
-  if (!isRecord9(value) || !validText(value.transactionId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.targetPlayerId, 128) || value.ownerPlayerId === value.targetPlayerId || !validText(value.requestId, 100) || !isRemoteRestRequest(value.request) || !isForOthersDelivery(value.source, "source") || !isForOthersDelivery(value.target, "target") || !isRecord9(value.sourceResult) || !isRestTransactionReceipt(value.sourceResult.receipt) || !isCalculation(value.sourceResult.calculation) || typeof value.sourceResult.replayed !== "boolean" || value.sourceAcknowledgement !== null && !isRemoteRestProfile(value.sourceAcknowledgement) || value.targetAcknowledgement !== null && !isRemoteRestProfile(value.targetAcknowledgement) || value.targetRequired !== true || !Array.isArray(value.targetActionNames) || value.targetActionNames.length > 8 || value.targetActionNames.some((name) => typeof name !== "string" || name.length > 100) || value.sourceFailure !== void 0 && (typeof value.sourceFailure !== "string" || value.sourceFailure.length > 240) || value.targetFailure !== void 0 && (typeof value.targetFailure !== "string" || value.targetFailure.length > 240)) return false;
-  const request = value.request;
-  const source = value.source;
-  const target = value.target;
-  return source.transactionId === value.transactionId && target.transactionId === value.transactionId && source.parentIdempotencyKey === request.idempotencyKey && target.parentIdempotencyKey === request.idempotencyKey && source.participantPlayerId === value.ownerPlayerId && target.participantPlayerId === value.targetPlayerId && source.prepared.idempotencyKey === request.idempotencyKey && source.prepared.characterId === request.characterId && target.prepared.idempotencyKey !== request.idempotencyKey && target.prepared.characterId !== request.characterId && request.picks.some((pick) => pick.forOther === true && pick.targetCharacterId === target.prepared.characterId) && value.sourceResult.receipt.idempotencyKey === request.idempotencyKey && value.sourceResult.receipt.characterId === request.characterId;
-}
-function isRestTransactionReceipt(value) {
-  if (!isRecord9(value) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.revision, 128) || typeof value.committedAt !== "string" || !Number.isFinite(Date.parse(value.committedAt)) || !isRecord9(value.event)) return false;
-  const event = value.event;
-  return event.id === value.idempotencyKey && event.type === "rest.completed" && event.characterId === value.characterId && validText(event.actorId, 128) && validText(event.buttonId, 128) && validText(event.buttonName, 100) && Array.isArray(event.picks) && event.picks.length <= 48 && isRecord9(event.spends) && Array.isArray(event.resourceChanges) && Array.isArray(event.counterChanges) && Array.isArray(event.formulaRolls) && Array.isArray(event.skipped) && typeof event.createdAt === "string" && Number.isFinite(Date.parse(event.createdAt));
-}
-function isCommittedRemoteRest(value) {
-  if (!isRecord9(value) || !isSharedRestLogEntry(value.entry) || !isRecord9(value.result) || !isRestTransactionReceipt(value.result.receipt) || !isCalculation(value.result.calculation) || typeof value.result.replayed !== "boolean") return false;
-  return value.result.receipt.idempotencyKey === value.entry.idempotencyKey;
-}
-function stableJson2(value) {
-  if (Array.isArray(value)) return `[${value.map(stableJson2).join(",")}]`;
-  if (isRecord9(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson2(value[key])}`).join(",")}}`;
-  return JSON.stringify(value) ?? "null";
-}
-function sameJson(left, right) {
-  return stableJson2(left) === stableJson2(right);
-}
-function sameRestState(left, right) {
-  return left.version === 2 && left.templateId === right.templateId && left.templateFingerprint === right.templateFingerprint && (left.restFingerprint === void 0 || left.restFingerprint === right.restFingerprint) && sameJson(left.snapshot.data, right.snapshot.data) && sameJson(left.numericFields, right.numericFields);
-}
-function isRestStateApprovalProposal(value) {
-  if (!isRecord9(value) || !validText(value.proposalId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || value.reason !== "initial-approval" && value.reason !== "state-changed" || !isRemoteRestProfile(value.profile)) return false;
-  return true;
-}
-var RestSessionAuthority = class {
-  profiles = /* @__PURE__ */ new Map();
-  stateProposals = /* @__PURE__ */ new Map();
-  pending = /* @__PURE__ */ new Map();
-  forOthersPending = /* @__PURE__ */ new Map();
-  completed = /* @__PURE__ */ new Map();
-  activeByProfile = /* @__PURE__ */ new Map();
-  forOthersGrants = /* @__PURE__ */ new Map();
-  log = new RestLogStore();
-  /** Returns only minimal metadata for GM permission management; no Field values or Vault paths. */
-  getCharacterDirectory() {
-    return [...this.profiles.values()].flatMap((owned) => {
-      if (owned.profile.version !== 2) return [];
-      const parsed = readRestButtons(owned.profile.snapshot.template.recovery);
-      const hasForOthersActions = parsed.buttons.some((button2) => button2.choices?.some((choice) => choice.actions.some((action) => action.forOthers === true)));
-      return [{
-        ownerPlayerId: owned.ownerPlayerId,
-        characterId: owned.profile.characterId,
-        characterName: owned.profile.characterName,
-        templateId: owned.profile.templateId,
-        templateFingerprint: owned.profile.templateFingerprint,
-        stateApproved: owned.stateApproved,
-        hasForOthersActions
-      }];
-    }).sort((a, b) => a.characterName.localeCompare(b.characterName));
-  }
-  /** Opaque aliases for this player's characters whose current Rest state was approved by the GM. */
-  getApprovedCharacterIds(playerId) {
-    if (!validText(playerId, 128)) return [];
-    return [...this.profiles.entries()].filter(([, owned]) => owned.ownerPlayerId === playerId && owned.profile.version === 2 && owned.stateApproved).map(([, owned]) => owned.profile.characterId).sort();
-  }
-  /**
-   * Campaign entry codes restore roster identity, not approval of the current character sheet.
-   * Require fresh GM review for all idle Rest profiles when a campaign player joins a new host
-   * session. Profiles participating in a prepared transaction stay approved until that exact
-   * transaction can be recovered and acknowledged.
-   */
-  requireFreshApprovalForPlayer(playerId) {
-    if (!validText(playerId, 128)) throw new Error("The campaign player identity is invalid.");
-    for (const [key, owned] of this.profiles) {
-      if (owned.ownerPlayerId === playerId && !this.activeByProfile.has(key)) owned.stateApproved = false;
-    }
-    for (const [proposalId, proposal] of this.stateProposals) {
-      if (proposal.ownerPlayerId === playerId) this.stateProposals.delete(proposalId);
-    }
-    for (const [grantId, grant] of this.forOthersGrants) {
-      if (grant.sourcePlayerId === playerId || grant.targetPlayerId === playerId) this.forOthersGrants.delete(grantId);
-    }
-  }
-  listForOthersGrants() {
-    return [...this.forOthersGrants.values()].map((grant) => clone2(grant));
-  }
-  /** GM-only API: grant or revoke one source-character -> beneficiary-character relationship. */
-  setForOthersGrant(sourcePlayerId, sourceCharacterId, targetCharacterId, enabled) {
-    if (!validText(sourcePlayerId, 128) || !isOpaqueCharacterId(sourceCharacterId) || !isOpaqueCharacterId(targetCharacterId) || sourceCharacterId === targetCharacterId || typeof enabled !== "boolean") {
-      throw new Error("The For Others permission request is invalid.");
-    }
-    if (!enabled) {
-      for (const [key2, grant2] of this.forOthersGrants) {
-        if (grant2.sourcePlayerId === sourcePlayerId && grant2.sourceCharacterId === sourceCharacterId && grant2.targetCharacterId === targetCharacterId) {
-          this.forOthersGrants.delete(key2);
-        }
-      }
-      return null;
-    }
-    const source = this.profiles.get(profileKey(sourcePlayerId, sourceCharacterId));
-    const targetEntry = [...this.profiles.values()].find((owned) => owned.profile.characterId === targetCharacterId);
-    if (!source || !source.stateApproved || source.profile.version !== 2) throw new Error("The source character must have an approved Rest state.");
-    if (!targetEntry || !targetEntry.stateApproved || targetEntry.profile.version !== 2) throw new Error("The target character must have an approved Rest state.");
-    if (targetEntry.ownerPlayerId === sourcePlayerId) throw new Error("For Others permissions must target a character owned by another player.");
-    if (source.profile.templateId !== targetEntry.profile.templateId || source.profile.templateFingerprint !== targetEntry.profile.templateFingerprint) {
-      throw new Error("For Others currently requires both characters to use the same GM-matched Template and execution fingerprint.");
-    }
-    const parsed = readRestButtons(source.profile.snapshot.template.recovery);
-    if (parsed.issues.length || !parsed.buttons.some((button2) => button2.choices?.some((choice) => choice.actions.some((action) => action.forOthers === true)))) {
-      throw new Error("The source Template has no valid Rest action marked May be taken for another character.");
-    }
-    const key = forOthersGrantKey(sourcePlayerId, sourceCharacterId, targetEntry.ownerPlayerId, targetCharacterId);
-    const grant = {
-      grantId: (0, import_node_crypto6.randomUUID)(),
-      sourcePlayerId,
-      sourceCharacterId,
-      targetPlayerId: targetEntry.ownerPlayerId,
-      targetCharacterId,
-      templateId: source.profile.templateId,
-      templateFingerprint: source.profile.templateFingerprint,
-      grantedAt: Date.now()
-    };
-    this.forOthersGrants.set(key, grant);
-    return clone2(grant);
-  }
-  /** Only explicitly granted, GM-approved, other-player characters are disclosed to the client. */
-  listForOthersTargets(sourcePlayerId, sourceCharacterId) {
-    const source = this.profiles.get(profileKey(sourcePlayerId, sourceCharacterId));
-    if (!source || !source.stateApproved || source.profile.version !== 2) return [];
-    const targets = [];
-    for (const grant of this.forOthersGrants.values()) {
-      if (grant.sourcePlayerId !== sourcePlayerId || grant.sourceCharacterId !== sourceCharacterId) continue;
-      const target = this.profiles.get(profileKey(grant.targetPlayerId, grant.targetCharacterId));
-      if (!target || !target.stateApproved || target.profile.version !== 2 || target.profile.templateId !== source.profile.templateId || target.profile.templateFingerprint !== source.profile.templateFingerprint || grant.templateId !== source.profile.templateId || grant.templateFingerprint !== source.profile.templateFingerprint) continue;
-      targets.push({ characterId: grant.targetCharacterId, characterName: target.profile.characterName, ownerPlayerId: grant.targetPlayerId });
-    }
-    return targets.sort((a, b) => a.characterName.localeCompare(b.characterName));
-  }
-  /** Removes stale profiles when the GM's trusted Template catalog changes. Pending Rest commits block removal. */
-  pruneProfilesAgainstTemplates(restFingerprints, executionFingerprints = restFingerprints) {
-    const matchesCurrentTemplate = (profile) => {
-      if (profile.version !== 2) return false;
-      const expected = profile.restFingerprint === void 0 ? executionFingerprints.get(profile.templateId) : restFingerprints.get(profile.templateId);
-      const actual = profile.restFingerprint ?? profile.templateFingerprint;
-      return expected !== void 0 && expected === actual;
-    };
-    const stale = [];
-    for (const [key, proposal] of this.stateProposals) {
-      if (!matchesCurrentTemplate(proposal.profile)) this.stateProposals.delete(key);
-    }
-    for (const [key, owned] of this.profiles) {
-      if (matchesCurrentTemplate(owned.profile)) continue;
-      if (this.activeByProfile.has(key)) continue;
-      stale.push(key);
-    }
-    for (const key of stale) this.profiles.delete(key);
-    this.pruneForOthersGrants();
-    return stale.length;
-  }
-  pruneForOthersGrants() {
-    for (const [key, grant] of this.forOthersGrants) {
-      const source = this.profiles.get(profileKey(grant.sourcePlayerId, grant.sourceCharacterId));
-      const target = this.profiles.get(profileKey(grant.targetPlayerId, grant.targetCharacterId));
-      if (!source?.stateApproved || source.profile.version !== 2 || !target?.stateApproved || target.profile.version !== 2 || source.profile.templateId !== grant.templateId || target.profile.templateId !== grant.templateId || source.profile.templateFingerprint !== grant.templateFingerprint || target.profile.templateFingerprint !== grant.templateFingerprint) this.forOthersGrants.delete(key);
-    }
-  }
-  syncProfile(playerId, profile, playerName = "Player") {
-    if (!validText(playerId, 128) || !isRemoteRestProfile(profile) || typeof profile.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(profile.restFingerprint)) {
-      throw new Error("The Rest profile is invalid or exceeds the supported privacy/size limits.");
-    }
-    const key = profileKey(playerId, profile.characterId);
-    if (this.activeByProfile.has(key)) throw new Error("This character has a Rest awaiting local confirmation. Finish or recover it before syncing another profile revision.");
-    const profileAliasCollision = [...this.profiles.entries()].some(([otherKey, owned]) => otherKey !== key && owned.profile.characterId === profile.characterId);
-    const proposalAliasCollision = [...this.stateProposals.entries()].some(([otherKey, proposal]) => otherKey !== key && proposal.profile.characterId === profile.characterId);
-    if (profileAliasCollision || proposalAliasCollision) throw new Error("This opaque character ID is already claimed by another player profile or pending proposal. Refresh the local character alias before syncing.");
-    const existing = this.profiles.get(key);
-    if (!existing || !existing.stateApproved) {
-      const proposal = this.queueStateProposal(playerId, playerName, profile, existing ? "state-changed" : "initial-approval");
-      throw new RestStateApprovalRequiredError(proposal.proposalId);
-    }
-    if (existing.profile.version !== 2 || existing.profile.templateId !== profile.templateId || existing.profile.templateFingerprint !== profile.templateFingerprint || existing.profile.restFingerprint !== void 0 && existing.profile.restFingerprint !== profile.restFingerprint) {
-      const proposal = this.queueStateProposal(playerId, playerName, profile, "state-changed");
-      existing.stateApproved = false;
-      this.pruneForOthersGrants();
-      throw new RestStateApprovalRequiredError(proposal.proposalId, "The Rest Template or character state changed. The GM must review the new state before further Rest actions.");
-    }
-    if (!sameRestState(existing.profile, profile)) {
-      const proposal = this.queueStateProposal(playerId, playerName, profile, "state-changed");
-      existing.stateApproved = false;
-      this.pruneForOthersGrants();
-      throw new RestStateApprovalRequiredError(proposal.proposalId, "The character's Resources, Counters or Rest reference values differ from the GM-approved state. The GM must review the changes.");
-    }
-    const updatedProfile = {
-      ...clone2(existing.profile),
-      characterName: profile.characterName,
-      restFingerprint: profile.restFingerprint,
-      snapshot: { ...clone2(existing.profile.snapshot), revision: profile.snapshot.revision }
-    };
-    existing.profile = updatedProfile;
-    this.stateProposals.delete(key);
-    return clone2(updatedProfile);
-  }
-  queueStateProposal(playerId, playerName, profile, reason) {
-    const key = profileKey(playerId, profile.characterId);
-    const current = this.stateProposals.get(key);
-    if (current && current.profile.snapshot.revision === profile.snapshot.revision && current.profile.templateFingerprint === profile.templateFingerprint && (current.profile.restFingerprint === void 0 || current.profile.restFingerprint === profile.restFingerprint) && sameJson(current.profile.snapshot.data, profile.snapshot.data) && sameJson(current.profile.numericFields, profile.numericFields)) return clone2(current);
-    const proposal = {
-      proposalId: `rest-state-${(0, import_node_crypto6.randomUUID)()}`,
-      ownerPlayerId: playerId,
-      playerName: playerName.slice(0, 40),
-      submittedAt: Date.now(),
-      reason,
-      profile: clone2(profile)
-    };
-    this.stateProposals.set(key, proposal);
-    return clone2(proposal);
-  }
-  listStateProposals() {
-    return [...this.stateProposals.values()].map((proposal) => clone2(proposal));
-  }
-  approveStateProposal(proposalId) {
-    const match = [...this.stateProposals.entries()].find(([, proposal2]) => proposal2.proposalId === proposalId);
-    if (!match) throw new Error("This Rest state proposal is no longer pending.");
-    const [key, proposal] = match;
-    if (this.activeByProfile.has(key)) throw new Error("This character has a Rest awaiting confirmation and cannot change its approved state yet.");
-    const aliasCollision = [...this.profiles.entries()].some(([otherKey, owned2]) => otherKey !== key && owned2.profile.characterId === proposal.profile.characterId) || [...this.stateProposals.entries()].some(([otherKey, other]) => otherKey !== key && other.profile.characterId === proposal.profile.characterId);
-    if (aliasCollision) throw new Error("This opaque character ID is already claimed by another player profile or pending proposal. The GM must ask the player to refresh the local character alias.");
-    const owned = this.createOwnedProfile(proposal.ownerPlayerId, proposal.profile, void 0, true);
-    this.profiles.set(key, owned);
-    this.stateProposals.delete(key);
-    this.pruneForOthersGrants();
-    return clone2(owned.profile);
-  }
-  rejectStateProposal(proposalId) {
-    const match = [...this.stateProposals.entries()].find(([, proposal]) => proposal.proposalId === proposalId);
-    if (!match) return false;
-    this.stateProposals.delete(match[0]);
-    return true;
-  }
-  createOwnedProfile(playerId, profile, data, stateApproved = false) {
-    const repository = new InMemoryRestStateRepository();
-    repository.seed({ ...clone2(profile.snapshot), data: clone2(data ?? profile.snapshot.data) });
-    const coordinator = new RestTransactionCoordinator(repository, {
-      authorize: async (actorId, characterId) => actorId === playerId && characterId === profile.characterId,
-      resolveNumericField: (fieldKey) => {
-        const value = profile.numericFields[fieldKey];
-        return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9 ? value : null;
-      },
-      roll: (formula) => {
-        const parsed = parseForgeRawFormula(formula);
-        if (!parsed.ok) return null;
-        try {
-          return rollParsedFormula(parsed).total;
-        } catch {
-          return null;
-        }
-      }
-    });
-    return { ownerPlayerId: playerId, profile: clone2(profile), repository, coordinator, stateApproved };
-  }
-  async prepare(playerId, requestId, request) {
-    if (!validText(playerId, 128) || !validText(requestId, 100) || !validText(request.characterId, 2048) || !validText(request.restButtonId, 128) || !validText(request.expectedRevision, 128) || !validText(request.idempotencyKey, 128) || !Array.isArray(request.picks) || request.picks.length > 48 || !request.spends || typeof request.spends !== "object" || Array.isArray(request.spends)) {
-      throw new Error("The Rest request is invalid.");
-    }
-    const fingerprint = requestFingerprint(request);
-    const completed = this.completed.get(request.idempotencyKey);
-    if (completed) {
-      if (completed.ownerPlayerId !== playerId || completed.fingerprint !== fingerprint) throw new Error("This Rest idempotency key was already used for a different request.");
-      return clone2(completed.committed);
-    }
-    const waiting = this.pending.get(request.idempotencyKey);
-    if (waiting) {
-      if (waiting.ownerPlayerId !== playerId || requestFingerprint(waiting.request) !== fingerprint) throw new Error("This Rest idempotency key is already awaiting a different operation.");
-      waiting.requestId = requestId;
-      waiting.prepared = { ...waiting.prepared, requestId };
-      return { pending: true, prepared: clone2(waiting.prepared) };
-    }
-    const waitingForOthers = this.forOthersPending.get(request.idempotencyKey);
-    if (waitingForOthers) {
-      if (waitingForOthers.ownerPlayerId !== playerId || requestFingerprint(waitingForOthers.request) !== fingerprint) {
-        throw new Error("This Rest idempotency key is already awaiting a different coordinated For Others operation.");
-      }
-      waitingForOthers.requestId = requestId;
-      waitingForOthers.source.prepared = { ...waitingForOthers.source.prepared, requestId };
-      return this.toPreparedForOthers(waitingForOthers);
-    }
-    if (request.picks.some((pick) => pick.forOther === true)) {
-      return this.prepareForOthers(playerId, requestId, request);
-    }
-    const key = profileKey(playerId, request.characterId);
-    const owned = this.profiles.get(key);
-    if (!owned && this.stateProposals.has(key)) {
-      throw new Error("The GM must approve this character's initial Resources and Counters before network Rest can be used.");
-    }
-    if (!owned || owned.ownerPlayerId !== playerId) throw new Error("Sync your own Forge character before requesting its Rest.");
-    if (!owned.stateApproved) throw new Error("The GM must approve this character's current Resources and Counters before network Rest can be used.");
-    if (owned.profile.version !== 2) throw new Error("This Rest profile predates Template matching. Sync the character again before starting a new Rest.");
-    const sourceProfile = owned.profile;
-    if (sourceProfile.snapshot.revision !== request.expectedRevision) throw new Error("The character changed after its Rest profile was synced. Reload the Rest screen and try again.");
-    if (this.activeByProfile.has(key)) throw new Error("A Rest transaction for this character is already awaiting confirmation.");
-    const parsedButtons = readRestButtons(owned.profile.snapshot.template.recovery);
-    const selectedButton = parsedButtons.buttons.find((button2) => button2.id === request.restButtonId);
-    if (!selectedButton || parsedButtons.issues.length) throw new Error("The selected Rest button is not valid in the approved GM Template.");
-    const resolvedPicks = request.picks.map((pick) => {
-      if (pick.forOther !== true) return clone2(pick);
-      if (!pick.targetCharacterId) throw new Error("Choose a GM-authorized target character for every For Others action.");
-      const choice = selectedButton.choices?.find((item) => item.id === pick.choice);
-      const action = choice?.actions.find((item) => item.id === pick.action);
-      if (!action?.forOthers) throw new Error("The selected action is not marked May be taken for another character in the trusted Template.");
-      const target = [...this.profiles.values()].find((item) => item.profile.characterId === pick.targetCharacterId);
-      if (!target || !target.stateApproved || target.profile.version !== 2 || target.ownerPlayerId === playerId) throw new Error("The selected target is not another player\u2019s GM-approved character.");
-      if (target.profile.templateId !== sourceProfile.templateId || target.profile.templateFingerprint !== sourceProfile.templateFingerprint) {
-        throw new Error("The target character no longer matches the source character\u2019s GM-approved Template.");
-      }
-      const grantKey = forOthersGrantKey(playerId, request.characterId, target.ownerPlayerId, pick.targetCharacterId);
-      const grant = this.forOthersGrants.get(grantKey);
-      if (!grant || grant.templateFingerprint !== sourceProfile.templateFingerprint) throw new Error("The GM has not authorized this character to receive this For Others action.");
-      return { ...clone2(pick), targetCharacterName: target.profile.characterName };
-    });
-    const result = await owned.coordinator.execute({
-      actorId: playerId,
-      characterId: request.characterId,
-      buttonId: request.restButtonId,
-      idempotencyKey: request.idempotencyKey,
-      picks: resolvedPicks,
-      spends: request.spends
-    });
-    const after = await owned.repository.readCharacter(request.characterId);
-    if (!after) throw new Error("The host could not read the prepared Rest state.");
-    const commitRequest = {
-      idempotencyKey: request.idempotencyKey,
-      characterId: request.characterId,
-      expectedRevision: request.expectedRevision,
-      nextData: after.data,
-      event: result.receipt.event
-    };
-    const prepared = {
-      requestId,
-      idempotencyKey: request.idempotencyKey,
-      characterId: request.characterId,
-      characterName: owned.profile.characterName,
-      commitRequest,
-      calculation: result.calculation,
-      replayed: result.replayed
-    };
-    if (new TextEncoder().encode(JSON.stringify(prepared)).length > 13 * 1024) {
-      throw new Error("The prepared Rest changes are too large to transmit. Reduce the number of affected Resources or Counters.");
-    }
-    this.pending.set(request.idempotencyKey, {
-      ownerPlayerId: playerId,
-      requestId,
-      request: clone2(request),
-      prepared,
-      result: { receipt: result.receipt, calculation: result.calculation, replayed: result.replayed }
-    });
-    this.activeByProfile.set(key, request.idempotencyKey);
-    return clone2(prepared);
-  }
-  toPreparedForOthers(pending) {
-    return {
-      kind: "for-others",
-      transactionId: pending.transactionId,
-      requestId: pending.requestId,
-      idempotencyKey: pending.request.idempotencyKey,
-      source: clone2(pending.source),
-      target: clone2(pending.target)
-    };
-  }
-  /**
-   * Prepares a two-character Rest operation. The source button's direct rules and ordinary
-   * picks run against the source. Each For Others action runs against the recipient's own
-   * approved state. Spend rules inside a target action are rejected for now: Forge does not
-   * declare a payer policy, so this implementation never guesses which character pays.
-   */
-  async prepareForOthers(playerId, requestId, request) {
-    const sourceKey = profileKey(playerId, request.characterId);
-    const source = this.profiles.get(sourceKey);
-    if (!source || !source.stateApproved || source.profile.version !== 2) {
-      throw new Error("Sync and obtain GM approval for the source character before using For Others.");
-    }
-    const sourceProfile = source.profile;
-    if (sourceProfile.snapshot.revision !== request.expectedRevision) {
-      throw new Error("The source character changed after its Rest profile was synchronized. Reload Rest and try again.");
-    }
-    if (this.activeByProfile.has(sourceKey)) throw new Error("The source character already has a Rest transaction awaiting confirmation.");
-    const targetIds = [...new Set(request.picks.filter((pick) => pick.forOther === true).map((pick) => pick.targetCharacterId ?? ""))];
-    if (targetIds.length !== 1 || !isOpaqueCharacterId(targetIds[0])) {
-      throw new Error("A coordinated For Others Rest must target exactly one approved recipient character. Select one recipient for all For Others actions in this Rest.");
-    }
-    const targetCharacterId = targetIds[0];
-    const targetEntry = [...this.profiles.values()].find((owned) => owned.profile.characterId === targetCharacterId);
-    if (!targetEntry || !targetEntry.stateApproved || targetEntry.profile.version !== 2 || targetEntry.ownerPlayerId === playerId) {
-      throw new Error("The selected recipient must be another player\u2019s GM-approved character.");
-    }
-    const targetProfile = targetEntry.profile;
-    const targetKey = profileKey(targetEntry.ownerPlayerId, targetCharacterId);
-    if (this.activeByProfile.has(targetKey)) throw new Error("The recipient character already has another Rest transaction awaiting confirmation.");
-    if (targetProfile.snapshot.revision.length === 0) throw new Error("The recipient character has no valid Forge revision.");
-    if (targetProfile.templateId !== sourceProfile.templateId || targetProfile.templateFingerprint !== sourceProfile.templateFingerprint) {
-      throw new Error("The recipient no longer matches the source character\u2019s GM-approved Template and execution fingerprint.");
-    }
-    const sourceParsed = readRestButtons(sourceProfile.snapshot.template.recovery);
-    const targetParsed = readRestButtons(targetProfile.snapshot.template.recovery);
-    const sourceButton = sourceParsed.buttons.find((button2) => button2.id === request.restButtonId);
-    const targetButton = targetParsed.buttons.find((button2) => button2.id === request.restButtonId);
-    if (sourceParsed.issues.length || targetParsed.issues.length || !sourceButton || !targetButton) {
-      throw new Error("The Rest button is not valid in both GM-matched Templates.");
-    }
-    const targetPicks = request.picks.filter((pick) => pick.forOther === true);
-    const sourcePicks = request.picks.map((pick) => {
-      if (pick.forOther !== true) return clone2(pick);
-      const choice = sourceButton.choices?.find((item) => item.id === pick.choice);
-      const action = choice?.actions.find((item) => item.id === pick.action);
-      if (!action?.forOthers) throw new Error("The selected action is not marked May be taken for another character in the trusted Template.");
-      const grantKey = forOthersGrantKey(playerId, request.characterId, targetEntry.ownerPlayerId, targetCharacterId);
-      const grant = this.forOthersGrants.get(grantKey);
-      if (!grant || grant.templateId !== sourceProfile.templateId || grant.templateFingerprint !== sourceProfile.templateFingerprint) {
-        throw new Error("The GM has not authorized this character (source/recipient pair).");
-      }
-      return { ...clone2(pick), targetCharacterName: targetProfile.characterName };
-    });
-    const selectedTargetActions = targetPicks.map((pick) => {
-      const choice = targetButton.choices?.find((item) => item.id === pick.choice);
-      const action = choice?.actions.find((item) => item.id === pick.action);
-      if (!action?.forOthers) throw new Error("A selected recipient action no longer exists or is not marked For Others in the GM Template.");
-      if (action.rules.some((rule) => rule.does === "spend")) {
-        throw new Error(`The For Others action \u201C${action.name}\u201D contains Spend rules. Cross-character Spend is disabled until the Template defines an explicit payer; no character was charged.`);
-      }
-      return { pick, action };
-    });
-    if (targetPicks.length === 0 || selectedTargetActions.length !== targetPicks.length) {
-      throw new Error("Select at least one valid For Others action.");
-    }
-    const targetActionsByChoice = /* @__PURE__ */ new Map();
-    const targetCountsByChoice = /* @__PURE__ */ new Map();
-    for (const { pick, action } of selectedTargetActions) {
-      const actions = targetActionsByChoice.get(pick.choice) ?? /* @__PURE__ */ new Map();
-      actions.set(action.id, clone2(action));
-      targetActionsByChoice.set(pick.choice, actions);
-      targetCountsByChoice.set(pick.choice, (targetCountsByChoice.get(pick.choice) ?? 0) + 1);
-    }
-    const syntheticChoices = (targetButton.choices ?? []).flatMap((choice) => {
-      const actions = targetActionsByChoice.get(choice.id);
-      if (!actions) return [];
-      const count = targetCountsByChoice.get(choice.id) ?? 0;
-      return [{ ...clone2(choice), min: 0, max: count, repeat: true, actions: [...actions.values()] }];
-    });
-    const targetOnlyButton = { ...clone2(targetButton), rules: [], choices: syntheticChoices };
-    const targetOnlyPicks = targetPicks.map(({ choice, action }) => ({ choice, action }));
-    const sourceResult = await source.coordinator.execute({
-      actorId: playerId,
-      characterId: request.characterId,
-      buttonId: request.restButtonId,
-      idempotencyKey: request.idempotencyKey,
-      picks: sourcePicks,
-      spends: request.spends
-    });
-    try {
-      const targetSnapshot = await targetEntry.repository.readCharacter(targetCharacterId);
-      if (!targetSnapshot) throw new Error("The host could not load the approved recipient Rest state.");
-      const targetCalculation = calculateForgeRest({
-        template: targetSnapshot.template,
-        data: targetSnapshot.data,
-        button: targetOnlyButton,
-        picks: targetOnlyPicks,
-        spends: {},
-        resolveNumericField: (fieldKey) => {
-          const value = targetProfile.numericFields[fieldKey];
-          return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9 ? value : null;
-        },
-        roll: (formula) => {
-          const parsed = parseForgeRawFormula(formula);
-          if (!parsed.ok) return null;
-          try {
-            return rollParsedFormula(parsed).total;
-          } catch {
-            return null;
-          }
-        }
-      });
-      if (restCalculationHasBlockingSkips(targetCalculation)) {
-        const reasons = [...new Set(targetCalculation.skipped.map((skip) => `${skip.field || skip.ref}: ${skip.reason}${skip.reference ? ` (${skip.reference})` : ""}`))];
-        throw new Error(`The recipient\u2019s Rest action could not be calculated: ${reasons.join("; ")}.`);
-      }
-      const targetIdempotencyKey = (0, import_node_crypto6.randomUUID)();
-      const createdAt = (/* @__PURE__ */ new Date()).toISOString();
-      const targetEvent = {
-        id: targetIdempotencyKey,
-        type: "rest.completed",
-        characterId: targetCharacterId,
-        actorId: playerId,
-        buttonId: targetButton.id,
-        buttonName: targetButton.name,
-        picks: clone2(targetOnlyPicks),
-        spends: {},
-        counterChanges: clone2(targetCalculation.counterChanges),
-        resourceChanges: clone2(targetCalculation.resourceChanges),
-        formulaRolls: clone2(targetCalculation.formulaRolls),
-        skipped: clone2(targetCalculation.skipped),
-        createdAt
-      };
-      const targetPrepared = {
-        requestId: (0, import_node_crypto6.randomUUID)(),
-        idempotencyKey: targetIdempotencyKey,
-        characterId: targetCharacterId,
-        characterName: targetProfile.characterName,
-        commitRequest: {
-          idempotencyKey: targetIdempotencyKey,
-          characterId: targetCharacterId,
-          expectedRevision: targetSnapshot.revision,
-          nextData: clone2(targetCalculation.data),
-          event: targetEvent
-        },
-        calculation: {
-          resourceChanges: clone2(targetCalculation.resourceChanges),
-          counterChanges: clone2(targetCalculation.counterChanges),
-          formulaRolls: clone2(targetCalculation.formulaRolls),
-          skipped: clone2(targetCalculation.skipped)
-        },
-        replayed: false
-      };
-      const sourceAfter = await source.repository.readCharacter(request.characterId);
-      if (!sourceAfter) throw new Error("The host could not read the prepared source Rest state.");
-      const sourcePrepared = {
-        requestId,
-        idempotencyKey: request.idempotencyKey,
-        characterId: request.characterId,
-        characterName: sourceProfile.characterName,
-        commitRequest: {
-          idempotencyKey: request.idempotencyKey,
-          characterId: request.characterId,
-          expectedRevision: request.expectedRevision,
-          nextData: clone2(sourceAfter.data),
-          event: sourceResult.receipt.event
-        },
-        calculation: clone2(sourceResult.calculation),
-        replayed: sourceResult.replayed
-      };
-      const transactionId = (0, import_node_crypto6.randomUUID)();
-      const sourceDelivery = {
-        transactionId,
-        parentIdempotencyKey: request.idempotencyKey,
-        participantRole: "source",
-        participantPlayerId: playerId,
-        otherCharacterName: targetProfile.characterName,
-        prepared: sourcePrepared
-      };
-      const targetDelivery = {
-        transactionId,
-        parentIdempotencyKey: request.idempotencyKey,
-        participantRole: "target",
-        participantPlayerId: targetEntry.ownerPlayerId,
-        otherCharacterName: sourceProfile.characterName,
-        prepared: targetPrepared
-      };
-      const actionNames = [...new Set(selectedTargetActions.map(({ action }) => action.name))];
-      const pending = {
-        transactionId,
-        ownerPlayerId: playerId,
-        targetPlayerId: targetEntry.ownerPlayerId,
-        requestId,
-        request: clone2(request),
-        source: sourceDelivery,
-        target: targetDelivery,
-        sourceResult: clone2(sourceResult),
-        sourceAcknowledgement: null,
-        targetAcknowledgement: null,
-        targetRequired: true,
-        targetActionNames: actionNames
-      };
-      this.forOthersPending.set(request.idempotencyKey, pending);
-      this.activeByProfile.set(sourceKey, request.idempotencyKey);
-      this.activeByProfile.set(targetKey, request.idempotencyKey);
-      targetEntry.repository.seed({ ...clone2(targetSnapshot), data: clone2(targetCalculation.data) });
-      return this.toPreparedForOthers(pending);
-    } catch (error) {
-      this.resetProfileState(source);
-      throw error;
-    }
-  }
-  pendingForOthersDeliveries(playerId) {
-    const result = [];
-    for (const pending of this.forOthersPending.values()) {
-      if (!pending.sourceAcknowledgement && pending.source.participantPlayerId === playerId) result.push(clone2(pending.source));
-      if (!pending.targetAcknowledgement && pending.target.participantPlayerId === playerId) result.push(clone2(pending.target));
-    }
-    return result;
-  }
-  /** Returns the original request correlation for a still-pending coordinated transaction. */
-  getForOthersPendingRequest(parentIdempotencyKey) {
-    const pending = this.forOthersPending.get(parentIdempotencyKey);
-    return pending ? {
-      requestId: pending.requestId,
-      ownerPlayerId: pending.ownerPlayerId,
-      targetPlayerId: pending.targetPlayerId
-    } : null;
-  }
-  acknowledgeForOthers(playerId, playerName, transactionId, parentIdempotencyKey, participantRole, characterId, success, updatedProfile, reason) {
-    const pending = this.forOthersPending.get(parentIdempotencyKey);
-    if (!pending || pending.transactionId !== transactionId) throw new Error("The coordinated For Others transaction is no longer pending.");
-    const delivery = participantRole === "source" ? pending.source : pending.target;
-    if (!delivery || delivery.participantPlayerId !== playerId || delivery.prepared.characterId !== characterId) {
-      throw new Error("This For Others acknowledgement does not belong to the connected player and character.");
-    }
-    if (!success) {
-      if (participantRole === "source") pending.sourceFailure = (reason || "The source character could not commit its Rest patch.").slice(0, 240);
-      else pending.targetFailure = (reason || "The recipient character could not commit its Rest patch.").slice(0, 240);
-      return null;
-    }
-    const ownedForAcknowledgement = this.profiles.get(profileKey(playerId, characterId));
-    const approvedForAcknowledgement = ownedForAcknowledgement?.profile.version === 2 ? ownedForAcknowledgement.profile : null;
-    if (!isRemoteRestProfile(updatedProfile) || updatedProfile.characterId !== characterId || updatedProfile.snapshot.revision === delivery.prepared.commitRequest.expectedRevision || !approvedForAcknowledgement || updatedProfile.templateId !== approvedForAcknowledgement.templateId || updatedProfile.templateFingerprint !== approvedForAcknowledgement.templateFingerprint || !sameJson(updatedProfile.snapshot.data, delivery.prepared.commitRequest.nextData)) {
-      throw new Error("The player acknowledgement does not match the prepared For Others character patch or a fresh Forge revision.");
-    }
-    if (participantRole === "source") {
-      pending.sourceAcknowledgement = clone2(updatedProfile);
-      pending.sourceFailure = void 0;
-    } else {
-      pending.targetAcknowledgement = clone2(updatedProfile);
-      pending.targetFailure = void 0;
-    }
-    if (!pending.sourceAcknowledgement || !pending.targetAcknowledgement) return null;
-    const source = this.profiles.get(profileKey(pending.ownerPlayerId, pending.source.prepared.characterId));
-    const target = this.profiles.get(profileKey(pending.targetPlayerId, pending.target.prepared.characterId));
-    if (!source || !target || !source.stateApproved || !target.stateApproved) {
-      throw new Error("A coordinated For Others participant lost its approved host profile before commit completion. The transaction remains locked for GM recovery.");
-    }
-    this.installAcknowledgedProfile(source, pending.source.prepared, pending.sourceAcknowledgement);
-    this.installAcknowledgedProfile(target, pending.target.prepared, pending.targetAcknowledgement);
-    const sourceReceipt = {
-      ...clone2(pending.sourceResult.receipt),
-      revision: pending.sourceAcknowledgement.snapshot.revision
-    };
-    const targetReceipt = {
-      idempotencyKey: pending.target.prepared.idempotencyKey,
-      characterId: pending.target.prepared.characterId,
-      revision: pending.targetAcknowledgement.snapshot.revision,
-      event: clone2(pending.target.prepared.commitRequest.event),
-      committedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const entry = {
-      eventId: sourceReceipt.event.id,
-      requestId: pending.requestId,
-      idempotencyKey: pending.request.idempotencyKey,
-      playerId: pending.ownerPlayerId,
-      playerName: playerName.slice(0, 40),
-      characterId: pending.source.prepared.characterId,
-      characterName: pending.source.prepared.characterName,
-      buttonId: sourceReceipt.event.buttonId,
-      buttonName: sourceReceipt.event.buttonName,
-      receipt: sourceReceipt,
-      calculation: clone2(pending.sourceResult.calculation),
-      forOthers: {
-        targetPlayerId: pending.targetPlayerId,
-        targetCharacterId: pending.target.prepared.characterId,
-        targetCharacterName: pending.target.prepared.characterName,
-        actionNames: clone2(pending.targetActionNames),
-        targetReceipt,
-        calculation: clone2(pending.target.prepared.calculation)
-      },
-      createdAt: Date.parse(sourceReceipt.event.createdAt)
-    };
-    const committed = {
-      entry,
-      result: {
-        receipt: sourceReceipt,
-        calculation: clone2(pending.sourceResult.calculation),
-        replayed: pending.source.prepared.replayed
-      }
-    };
-    this.forOthersPending.delete(parentIdempotencyKey);
-    this.activeByProfile.delete(profileKey(pending.ownerPlayerId, pending.source.prepared.characterId));
-    this.activeByProfile.delete(profileKey(pending.targetPlayerId, pending.target.prepared.characterId));
-    this.completed.set(parentIdempotencyKey, {
-      ownerPlayerId: pending.ownerPlayerId,
-      fingerprint: requestFingerprint(pending.request),
-      committed: clone2(committed)
-    });
-    while (this.completed.size > 500) {
-      const oldest = this.completed.keys().next().value;
-      if (!oldest) break;
-      this.completed.delete(oldest);
-    }
-    this.log.add(entry);
-    return clone2(committed);
-  }
-  installAcknowledgedProfile(owned, prepared, updated) {
-    const canonicalProfile = clone2(owned.profile);
-    canonicalProfile.snapshot.revision = updated.snapshot.revision;
-    canonicalProfile.snapshot.data = clone2(prepared.commitRequest.nextData);
-    if (canonicalProfile.version === 2) {
-      for (const change of prepared.calculation.resourceChanges) {
-        const field = canonicalProfile.snapshot.template.fields.find((item) => item.key === change.field);
-        if ((field?.type === "number" || field?.type === "rating") && Object.prototype.hasOwnProperty.call(canonicalProfile.numericFields, change.field)) {
-          const tracked = isRecord9(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
-          const raw = tracked ?? canonicalProfile.snapshot.data[change.field];
-          if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 1e9) canonicalProfile.numericFields[change.field] = raw;
-        }
-      }
-    }
-    const refreshed = this.createOwnedProfile(owned.ownerPlayerId, canonicalProfile, canonicalProfile.snapshot.data, true);
-    owned.profile = refreshed.profile;
-    owned.repository = refreshed.repository;
-    owned.coordinator = refreshed.coordinator;
-    owned.stateApproved = true;
-  }
-  acknowledge(playerId, playerName, characterId, idempotencyKey, success, updatedProfile, failureReason) {
-    const completed = this.completed.get(idempotencyKey);
-    if (completed) {
-      if (completed.ownerPlayerId !== playerId || completed.committed.entry.characterId !== characterId) {
-        throw new Error("This completed Rest transaction belongs to another player or character.");
-      }
-      if (!success) throw new Error("This Rest transaction was already committed and cannot be rolled back by a repeated acknowledgement.");
-      return clone2(completed.committed);
-    }
-    const pending = this.pending.get(idempotencyKey);
-    if (!pending || pending.ownerPlayerId !== playerId || pending.request.characterId !== characterId) {
-      throw new Error("No matching Rest transaction is awaiting this player and character confirmation.");
-    }
-    const profile = this.profiles.get(profileKey(playerId, pending.request.characterId));
-    const key = profileKey(playerId, pending.request.characterId);
-    if (!success) {
-      pending.lastFailure = (failureReason?.trim() || "The player could not persist the Rest changes in its local Statblock Forge.").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 240);
-      throw new Error(`${pending.lastFailure} The prepared Rest remains pending; no shared Rest event was published.`);
-    }
-    if (!isRemoteRestProfile(updatedProfile) || updatedProfile.characterId !== pending.request.characterId || updatedProfile.snapshot.revision === pending.request.expectedRevision || profile?.profile.version === 2 && (updatedProfile.templateId !== profile.profile.templateId || updatedProfile.templateFingerprint !== profile.profile.templateFingerprint) || !sameJson(updatedProfile.snapshot.data, pending.prepared.commitRequest.nextData)) {
-      throw new Error("The player acknowledgement does not match the host-prepared Rest state or a fresh Forge revision.");
-    }
-    this.pending.delete(idempotencyKey);
-    this.activeByProfile.delete(key);
-    if (profile) {
-      const canonicalProfile = clone2(profile.profile);
-      canonicalProfile.snapshot.revision = updatedProfile.snapshot.revision;
-      canonicalProfile.snapshot.data = clone2(pending.prepared.commitRequest.nextData);
-      canonicalProfile.characterName = updatedProfile.characterName;
-      if (canonicalProfile.version === 2) {
-        for (const change of pending.result.receipt.event.resourceChanges) {
-          const field = canonicalProfile.snapshot.template.fields.find((item) => item.key === change.field);
-          if ((field?.type === "number" || field?.type === "rating") && Object.prototype.hasOwnProperty.call(canonicalProfile.numericFields, change.field)) {
-            const tracked = isRecord9(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
-            const raw = tracked ?? canonicalProfile.snapshot.data[change.field];
-            if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 1e9) canonicalProfile.numericFields[change.field] = raw;
-          }
-        }
-      }
-      const remainedApproved = profile.stateApproved;
-      const refreshed = this.createOwnedProfile(playerId, canonicalProfile, canonicalProfile.snapshot.data, remainedApproved);
-      profile.profile = refreshed.profile;
-      profile.repository = refreshed.repository;
-      profile.coordinator = refreshed.coordinator;
-      profile.stateApproved = remainedApproved;
-    }
-    const receipt = {
-      ...pending.result.receipt,
-      revision: updatedProfile.snapshot.revision
-    };
-    const entry = {
-      eventId: receipt.event.id,
-      requestId: pending.requestId,
-      idempotencyKey,
-      playerId,
-      playerName: playerName.slice(0, 40),
-      characterId: pending.request.characterId,
-      characterName: pending.prepared.characterName,
-      buttonId: receipt.event.buttonId,
-      buttonName: receipt.event.buttonName,
-      receipt,
-      calculation: pending.result.calculation,
-      createdAt: Date.parse(receipt.event.createdAt)
-    };
-    const committed = {
-      entry,
-      result: { ...pending.result, receipt, replayed: pending.prepared.replayed }
-    };
-    this.completed.set(idempotencyKey, { ownerPlayerId: playerId, fingerprint: requestFingerprint(pending.request), committed: clone2(committed) });
-    while (this.completed.size > 500) {
-      const oldest = this.completed.keys().next().value;
-      if (!oldest) break;
-      this.completed.delete(oldest);
-    }
-    this.log.add(entry);
-    return clone2(committed);
-  }
-  setPlayerName(playerId, displayName) {
-    for (const [idempotencyKey, value] of this.completed) {
-      if (value.ownerPlayerId !== playerId || value.committed.entry.playerName === displayName) continue;
-      value.committed.entry.playerName = displayName;
-      this.completed.set(idempotencyKey, value);
-    }
-  }
-  pendingForPlayer(playerId) {
-    return [...this.pending.values()].filter((item) => item.ownerPlayerId === playerId).map((item) => clone2(item.prepared));
-  }
-  /** Summarizes unresolved prepared operations without exposing patches or character data. */
-  listPendingOperations() {
-    const result = [];
-    for (const pending of this.pending.values()) {
-      result.push({
-        kind: "rest",
-        requestId: pending.requestId,
-        idempotencyKey: pending.prepared.idempotencyKey,
-        transactionId: null,
-        createdAt: Date.parse(pending.prepared.commitRequest.event.createdAt) || 0,
-        sourcePlayerId: pending.ownerPlayerId,
-        sourceCharacterId: pending.prepared.characterId,
-        sourceCharacterName: pending.prepared.characterName,
-        sourceAcknowledged: false,
-        sourceFailure: pending.lastFailure ?? null,
-        targetPlayerId: null,
-        targetCharacterId: null,
-        targetCharacterName: null,
-        targetAcknowledged: null,
-        targetFailure: null
-      });
-    }
-    for (const pending of this.forOthersPending.values()) {
-      result.push({
-        kind: "for-others",
-        requestId: pending.requestId,
-        idempotencyKey: pending.request.idempotencyKey,
-        transactionId: pending.transactionId,
-        createdAt: Date.parse(pending.source.prepared.commitRequest.event.createdAt) || 0,
-        sourcePlayerId: pending.ownerPlayerId,
-        sourceCharacterId: pending.source.prepared.characterId,
-        sourceCharacterName: pending.source.prepared.characterName,
-        sourceAcknowledged: pending.sourceAcknowledgement !== null,
-        sourceFailure: pending.sourceFailure ?? null,
-        targetPlayerId: pending.targetPlayerId,
-        targetCharacterId: pending.target.prepared.characterId,
-        targetCharacterName: pending.target.prepared.characterName,
-        targetAcknowledged: pending.targetAcknowledgement !== null,
-        targetFailure: pending.targetFailure ?? null
-      });
-    }
-    return result.sort((left, right) => left.createdAt - right.createdAt).map((item) => clone2(item));
-  }
-  getLog() {
-    return this.log.list();
-  }
-  exportState() {
-    return {
-      version: 4,
-      profiles: [...this.profiles.values()].map((owned) => ({ playerId: owned.ownerPlayerId, profile: clone2(owned.profile), stateApproved: owned.stateApproved })),
-      stateProposals: [...this.stateProposals.values()].map((proposal) => clone2(proposal)),
-      forOthersGrants: this.listForOthersGrants(),
-      pending: [...this.pending.values()].map((item) => clone2(item)),
-      completed: [...this.completed.entries()].map(([idempotencyKey, value]) => ({ idempotencyKey, ...clone2(value) })),
-      forOthersPending: [...this.forOthersPending.values()].map((item) => clone2(item)),
-      log: this.log.list()
-    };
-  }
-  restoreState(value) {
-    if (!isRecord9(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 || !Array.isArray(value.profiles) || value.version >= 2 && !Array.isArray(value.stateProposals) || value.version >= 3 && !Array.isArray(value.forOthersGrants) || value.version === 4 && !Array.isArray(value.forOthersPending) || !Array.isArray(value.pending) || !Array.isArray(value.completed) || !Array.isArray(value.log) || value.profiles.length > 256 || Array.isArray(value.stateProposals) && value.stateProposals.length > 256 || value.pending.length > 64 || value.completed.length > 500 || Array.isArray(value.forOthersPending) && value.forOthersPending.length > 64 || value.log.length > 500) {
-      throw new Error("Persisted Rest authority data is invalid or uses an unsupported schema. It was not discarded.");
-    }
-    const profiles = /* @__PURE__ */ new Map();
-    for (const item of value.profiles) {
-      if (!isRecord9(item) || !validText(item.playerId, 128) || !isPersistedRemoteRestProfile(item.profile)) {
-        throw new Error("Persisted Rest profile data is invalid. Host recovery was stopped to avoid losing pending operations.");
-      }
-      const persistedProfile = item.profile;
-      const key = profileKey(item.playerId, persistedProfile.characterId);
-      const characterAlias = persistedProfile.characterId;
-      const aliasCollision = [...profiles.entries()].some(([profileEntryKey, owned]) => profileEntryKey !== key && owned.profile.characterId === characterAlias);
-      if (profiles.has(key)) throw new Error("Persisted Rest profiles contain a duplicate player/character pair.");
-      if (aliasCollision) throw new Error("Persisted Rest profiles contain a duplicate opaque character alias across players.");
-      const stateApproved = value.version >= 2 && item.stateApproved === true;
-      profiles.set(key, this.createOwnedProfile(item.playerId, persistedProfile, void 0, stateApproved));
-    }
-    const stateProposals = /* @__PURE__ */ new Map();
-    if (value.version >= 2) {
-      for (const proposal of value.stateProposals) {
-        if (!isRestStateApprovalProposal(proposal)) throw new Error("Persisted Rest state approval proposal is invalid.");
-        const key = profileKey(proposal.ownerPlayerId, proposal.profile.characterId);
-        const aliasCollision = [...profiles.entries()].some(([profileEntryKey, owned]) => profileEntryKey !== key && owned.profile.characterId === proposal.profile.characterId) || [...stateProposals.entries()].some(([proposalEntryKey, existing]) => proposalEntryKey !== key && existing.profile.characterId === proposal.profile.characterId);
-        if (stateProposals.has(key) || aliasCollision) throw new Error("Persisted Rest state proposals contain a duplicate character alias.");
-        stateProposals.set(key, clone2(proposal));
-      }
-    }
-    const grants = /* @__PURE__ */ new Map();
-    if (value.version >= 3) {
-      for (const rawGrant of value.forOthersGrants) {
-        if (!isForOthersGrant(rawGrant)) throw new Error("Persisted For Others grant is invalid.");
-        const source = profiles.get(profileKey(rawGrant.sourcePlayerId, rawGrant.sourceCharacterId));
-        const target = profiles.get(profileKey(rawGrant.targetPlayerId, rawGrant.targetCharacterId));
-        const sourceButtons = source?.profile.version === 2 ? readRestButtons(source.profile.snapshot.template.recovery) : { buttons: [], issues: [{ path: "recovery", code: "missing-source", message: "missing" }] };
-        const sourceAllowsForOthers = sourceButtons.issues.length === 0 && sourceButtons.buttons.some((button2) => button2.choices?.some((choice) => choice.actions.some((action) => action.forOthers === true)));
-        if (!source?.stateApproved || source.profile.version !== 2 || !target?.stateApproved || target.profile.version !== 2 || source.ownerPlayerId === target.ownerPlayerId || rawGrant.sourceCharacterId === rawGrant.targetCharacterId || !sourceAllowsForOthers || source.profile.templateId !== rawGrant.templateId || target.profile.templateId !== rawGrant.templateId || source.profile.templateFingerprint !== rawGrant.templateFingerprint || target.profile.templateFingerprint !== rawGrant.templateFingerprint) {
-          throw new Error("Persisted For Others grant no longer matches its approved character profiles or source Template action.");
-        }
-        const key = forOthersGrantKey(rawGrant.sourcePlayerId, rawGrant.sourceCharacterId, rawGrant.targetPlayerId, rawGrant.targetCharacterId);
-        if (grants.has(key)) throw new Error("Persisted For Others grants contain a duplicate permission.");
-        grants.set(key, clone2(rawGrant));
-      }
-    }
-    const pending = /* @__PURE__ */ new Map();
-    const activeByProfile = /* @__PURE__ */ new Map();
-    for (const item of value.pending) {
-      if (!isRecord9(item) || !validText(item.ownerPlayerId, 128) || !validText(item.requestId, 100) || !isRemoteRestRequest(item.request) || !isPreparedRemoteRest(item.prepared) || !isRecord9(item.result) || !isRestTransactionReceipt(item.result.receipt) || !isCalculation(item.result.calculation) || typeof item.result.replayed !== "boolean" || item.lastFailure !== void 0 && (typeof item.lastFailure !== "string" || item.lastFailure.length > 240)) {
-        throw new Error("Persisted pending Rest data is invalid. Host recovery was stopped to avoid rerolling a prepared Rest.");
-      }
-      const request = item.request;
-      const prepared = item.prepared;
-      if (prepared.idempotencyKey !== request.idempotencyKey || prepared.requestId !== item.requestId || prepared.characterId !== request.characterId || prepared.commitRequest.expectedRevision !== request.expectedRevision || item.result.receipt.idempotencyKey !== request.idempotencyKey) {
-        throw new Error("Persisted pending Rest data failed its consistency checks.");
-      }
-      const key = profileKey(item.ownerPlayerId, request.characterId);
-      const owned = profiles.get(key);
-      if (!owned || activeByProfile.has(key)) throw new Error("Persisted pending Rest data has no unique matching player profile.");
-      owned.repository.seed({ ...clone2(owned.profile.snapshot), data: clone2(prepared.commitRequest.nextData) });
-      pending.set(request.idempotencyKey, {
-        ownerPlayerId: item.ownerPlayerId,
-        requestId: item.requestId,
-        request: clone2(request),
-        prepared: clone2(prepared),
-        result: clone2(item.result),
-        ...typeof item.lastFailure === "string" ? { lastFailure: item.lastFailure } : {}
-      });
-      activeByProfile.set(key, request.idempotencyKey);
-    }
-    const forOthersPending = /* @__PURE__ */ new Map();
-    if (value.version === 4) {
-      for (const raw of value.forOthersPending) {
-        if (!isPendingForOthersRest(raw)) {
-          throw new Error("Persisted coordinated For Others transaction is invalid. Host recovery was stopped to avoid applying only one character patch.");
-        }
-        const item = clone2(raw);
-        const sourceKey = profileKey(item.ownerPlayerId, item.source.prepared.characterId);
-        const targetKey = profileKey(item.targetPlayerId, item.target.prepared.characterId);
-        const source = profiles.get(sourceKey);
-        const target = profiles.get(targetKey);
-        const sourceProfile = source?.profile.version === 2 ? source.profile : null;
-        const targetProfile = target?.profile.version === 2 ? target.profile : null;
-        if (!source?.stateApproved || !target?.stateApproved || !sourceProfile || !targetProfile || sourceKey === targetKey || item.source.prepared.commitRequest.expectedRevision !== item.request.expectedRevision || item.target.prepared.commitRequest.expectedRevision !== targetProfile.snapshot.revision || sourceProfile.templateId !== targetProfile.templateId || sourceProfile.templateFingerprint !== targetProfile.templateFingerprint || activeByProfile.has(sourceKey) || activeByProfile.has(targetKey) || pending.has(item.request.idempotencyKey) || forOthersPending.has(item.request.idempotencyKey)) {
-          throw new Error("Persisted coordinated For Others transaction no longer matches two unique approved profiles. Recovery was stopped to prevent a split character state.");
-        }
-        source.repository.seed({ ...clone2(sourceProfile.snapshot), data: clone2(item.source.prepared.commitRequest.nextData) });
-        target.repository.seed({ ...clone2(targetProfile.snapshot), data: clone2(item.target.prepared.commitRequest.nextData) });
-        forOthersPending.set(item.request.idempotencyKey, item);
-        activeByProfile.set(sourceKey, item.request.idempotencyKey);
-        activeByProfile.set(targetKey, item.request.idempotencyKey);
-      }
-    }
-    const completed = /* @__PURE__ */ new Map();
-    for (const item of value.completed) {
-      if (!isRecord9(item) || !validText(item.idempotencyKey, 128) || !validText(item.ownerPlayerId, 128) || typeof item.fingerprint !== "string" || item.fingerprint.length > 2e4 || !isCommittedRemoteRest(item.committed) || item.committed.entry.idempotencyKey !== item.idempotencyKey) {
-        throw new Error("Persisted completed Rest data is invalid.");
-      }
-      if (completed.has(item.idempotencyKey)) throw new Error("Persisted completed Rest data contains duplicate transaction IDs.");
-      completed.set(item.idempotencyKey, {
-        ownerPlayerId: item.ownerPlayerId,
-        fingerprint: item.fingerprint,
-        committed: clone2(item.committed)
-      });
-    }
-    const logEntries = [];
-    for (const entry of value.log) {
-      if (!isSharedRestLogEntry(entry)) throw new Error("Persisted Rest Log contains an invalid entry.");
-      logEntries.push(clone2(entry));
-    }
-    this.profiles.clear();
-    this.stateProposals.clear();
-    this.pending.clear();
-    this.forOthersPending.clear();
-    this.completed.clear();
-    this.activeByProfile.clear();
-    this.forOthersGrants.clear();
-    this.log.clear();
-    for (const [key, owned] of profiles) this.profiles.set(key, owned);
-    for (const [key, proposal] of stateProposals) this.stateProposals.set(key, proposal);
-    for (const [key, operation] of pending) this.pending.set(key, operation);
-    for (const [key, operation] of forOthersPending) this.forOthersPending.set(key, operation);
-    for (const [key, operation] of completed) this.completed.set(key, operation);
-    for (const [key, idempotencyKey] of activeByProfile) this.activeByProfile.set(key, idempotencyKey);
-    for (const [key, grant] of grants) this.forOthersGrants.set(key, grant);
-    for (const entry of logEntries) this.log.add(entry);
-  }
-  removePlayer(playerId) {
-    if ([...this.forOthersPending.values()].some((item) => item.ownerPlayerId === playerId || item.targetPlayerId === playerId)) {
-      throw new Error("This player participates in a coordinated For Others Rest that is not fully committed. Resolve the pending two-character transaction before removing the player.");
-    }
-    for (const [key, proposal] of this.stateProposals) if (proposal.ownerPlayerId === playerId) this.stateProposals.delete(key);
-    for (const [key, owned] of this.profiles) {
-      if (owned.ownerPlayerId === playerId) this.profiles.delete(key);
-    }
-    for (const [idempotencyKey, item] of this.pending) {
-      if (item.ownerPlayerId !== playerId) continue;
-      this.pending.delete(idempotencyKey);
-      this.activeByProfile.delete(profileKey(playerId, item.request.characterId));
-    }
-    for (const [key, grant] of this.forOthersGrants) {
-      if (grant.sourcePlayerId === playerId || grant.targetPlayerId === playerId) this.forOthersGrants.delete(key);
-    }
-  }
-  clearActiveState() {
-    this.profiles.clear();
-    this.stateProposals.clear();
-    this.pending.clear();
-    this.forOthersPending.clear();
-    this.completed.clear();
-    this.activeByProfile.clear();
-    this.forOthersGrants.clear();
-  }
-  clear() {
-    this.profiles.clear();
-    this.stateProposals.clear();
-    this.pending.clear();
-    this.forOthersPending.clear();
-    this.completed.clear();
-    this.activeByProfile.clear();
-    this.forOthersGrants.clear();
-    this.log.clear();
-  }
-  resetProfileState(owned) {
-    const repository = new InMemoryRestStateRepository();
-    repository.seed(clone2(owned.profile.snapshot));
-    owned.repository = repository;
-    owned.coordinator = new RestTransactionCoordinator(repository, {
-      authorize: async (actorId, characterId) => actorId === owned.ownerPlayerId && characterId === owned.profile.characterId,
-      resolveNumericField: (fieldKey) => {
-        const value = owned.profile.numericFields[fieldKey];
-        return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9 ? value : null;
-      },
-      roll: (formula) => {
-        const parsed = parseForgeRawFormula(formula);
-        if (!parsed.ok) return null;
-        try {
-          return rollParsedFormula(parsed).total;
-        } catch {
-          return null;
-        }
-      }
-    });
-  }
-};
-
-// src/server/verification/verifiedCharacterProfiles.ts
-var import_node_crypto7 = require("node:crypto");
-
-// src/core/formula/references.ts
-var EXPLICIT_AT = /^@([A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_]+)*)/;
-var BRACED_PATH = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
-var BARE_RESERVED = /* @__PURE__ */ new Set(["d", "kh", "kl", "dh", "dl", "k", "h", "l", "r", "ro", "rr", "x", "xo", "cs", "cf", "adv", "dis", "true", "false"]);
-function resolveForgeReferences(source, resolve, declaredFieldKeys = [], wrapValues = false) {
-  const keys = [...new Set(declaredFieldKeys)].filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) && !BARE_RESERVED.has(key.toLowerCase())).sort((a, b) => b.length - a.length);
-  const used = [];
-  let result = "";
-  let cursor = 0;
-  const append = (path) => {
-    used.push(path);
-    const value = resolve(path);
-    if (value === null || value === void 0) return { ok: false, field: path, reason: "missing" };
-    const numeric = typeof value === "boolean" ? value ? 1 : 0 : value;
-    if (!Number.isSafeInteger(numeric)) return { ok: false, field: path, reason: "not-integer" };
-    result += wrapValues ? `(${numeric})` : String(numeric);
-    return null;
-  };
-  while (cursor < source.length) {
-    const character = source[cursor] ?? "";
-    if (character === "[") {
-      const close = source.indexOf("]", cursor);
-      const end = close < 0 ? source.length : close + 1;
-      result += source.slice(cursor, end);
-      cursor = end;
-      continue;
-    }
-    if (character === "{") {
-      const close = source.indexOf("}", cursor + 1);
-      if (close >= 0) {
-        const path = source.slice(cursor + 1, close);
-        if (BRACED_PATH.test(path)) {
-          const error = append(path);
-          if (error) return error;
-          cursor = close + 1;
-          continue;
-        }
-      }
-      result += character;
-      cursor += 1;
-      continue;
-    }
-    if (character === "@") {
-      const match = EXPLICIT_AT.exec(source.slice(cursor));
-      if (match?.[1]) {
-        let path = match[1];
-        let consumed = match[0].length;
-        if (resolve(path) === void 0) {
-          const split = path.match(/^(.+?)(d(?:\d|%|f).*)$/i);
-          if (split && resolve(split[1]) !== void 0) {
-            path = split[1];
-            consumed = 1 + path.length;
-          }
-        }
-        const error = append(path);
-        if (error) return error;
-        cursor += consumed;
-        continue;
-      }
-    }
-    const previous = cursor > 0 ? source[cursor - 1] ?? "" : "";
-    if (/[A-Za-z_]/.test(character) && (cursor === 0 || !/[A-Za-z0-9_.-]/.test(previous))) {
-      let matched = "";
-      for (const key of keys) {
-        if (!source.startsWith(key, cursor)) continue;
-        const after = source[cursor + key.length] ?? "";
-        if (/[A-Za-z0-9_-]/.test(after) || after === "(") continue;
-        matched = key;
-        break;
-      }
-      if (matched) {
-        let path = matched;
-        let end = cursor + matched.length;
-        while (source[end] === ".") {
-          const segment = /^[A-Za-z0-9_]+/.exec(source.slice(end + 1));
-          if (!segment) break;
-          path += `.${segment[0]}`;
-          end += segment[0].length + 1;
-        }
-        const error = append(path);
-        if (error) return error;
-        cursor = end;
-        continue;
-      }
-    }
-    result += character;
-    cursor += 1;
-  }
-  result = result.replace(/([0-9)])\s+(?=[dD](?:\d|%|[fF]))/g, "$1");
-  return { ok: true, formula: result, references: used };
-}
-
-// src/server/verification/verifiedCharacterProfiles.ts
-var MAX_FIELDS = 64;
-var MAX_PROFILE_BYTES2 = 8 * 1024;
-var MAX_PROPOSALS = 64;
-var MAX_APPROVED_PROFILES = 128;
-var MAX_TRUSTED_TEMPLATES = 256;
-var PROFILE_KEY = (playerId, characterId) => `${playerId}\0${characterId}`;
-function isRecord10(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function boundedText2(value, maximum) {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
-}
-function hasOnlyKeys(value, allowed) {
-  const keys = new Set(allowed);
-  return Object.keys(value).every((key) => keys.has(key));
-}
-function isReferenceValues(value, expectedKeys) {
-  if (!isRecord10(value) || Object.keys(value).length !== expectedKeys.length) return false;
-  const expected = new Set(expectedKeys);
-  return Object.entries(value).every(([key, item]) => expected.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
-}
-function isReferenceCandidateValues(value, allowedKeys) {
-  if (!isRecord10(value) || Object.keys(value).length > allowedKeys.length) return false;
-  const allowed = new Set(allowedKeys);
-  return Object.entries(value).every(([key, item]) => allowed.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
-}
-function candidateMapsMatch(left, right) {
-  const leftKeys = Object.keys(left).sort();
-  const rightKeys = Object.keys(right).sort();
-  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index] && left[key] === right[key]);
-}
-function validateTemplateDiceFields(contract) {
-  if (contract.diceFields.length > MAX_FIELDS) {
-    throw new Error("The matching GM Template exceeds the supported Dice Field limit.");
-  }
-  const fields = [];
-  const fieldKeys = new Set(contract.fieldKeys);
-  const seen = /* @__PURE__ */ new Set();
-  for (const field of contract.diceFields) {
-    if (!fieldKeys.has(field.fieldKey) || seen.has(field.fieldKey)) throw new Error("The GM Template contains duplicate or unknown Dice Field keys.");
-    seen.add(field.fieldKey);
-    const sampleValues = Object.fromEntries(field.references.map((reference) => [reference, 1]));
-    const declaredRoots = contract.fieldKeys;
-    const resolved = resolveForgeReferences(field.formula, (path) => sampleValues[path], declaredRoots, true);
-    const parsed = resolved.ok ? parseForgeDiceFormula(resolved.formula) : null;
-    if (!parsed?.ok) {
-      throw new Error(`The Dice Field formula in the GM Template is invalid: ${field.label}.`);
-    }
-    if (parsed.requestedAdvantage && !contract.diceSet[parsed.requestedAdvantage]) {
-      throw new Error(`The ${contract.diceSet.name} Dice Set does not define ${parsed.requestedAdvantage} for ${field.label}.`);
-    }
-    fields.push({ fieldKey: field.fieldKey, label: field.label, hostFormula: field.formula, references: [...field.references] });
-  }
-  return fields;
-}
-function isCharacterVerificationProposalInput(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["version", "characterId", "characterName", "sourceRevision", "templateId", "templateFingerprint", "referenceValues", "sourceProof"]) || value.version !== 3 || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord10(value.referenceValues) || Object.keys(value.referenceValues).length > MAX_FIELDS * 4 || Object.entries(value.referenceValues).some(([key, item]) => !boundedText2(key, 120) || !Number.isSafeInteger(item) || Math.abs(Number(item)) > 1e9)) return false;
-  const proof = value.sourceProof;
-  if (!isRecord10(proof) || !hasOnlyKeys(proof, ["challengeId", "nonce", "issuedAt", "digest"]) || !boundedText2(proof.challengeId, 100) || typeof proof.nonce !== "string" || !/^[a-f0-9]{64}$/.test(proof.nonce) || typeof proof.issuedAt !== "number" || !Number.isFinite(proof.issuedAt) || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) return false;
-  return new TextEncoder().encode(JSON.stringify(value)).length <= MAX_PROFILE_BYTES2;
-}
-function isHostField(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["fieldKey", "label", "hostFormula", "references"]) || !boundedText2(value.fieldKey, 100) || !boundedText2(value.label, 80) || typeof value.hostFormula !== "string" || value.hostFormula.length < 1 || value.hostFormula.length > 500 || !Array.isArray(value.references) || value.references.length > 80 || value.references.some((item) => !boundedText2(item, 120))) return false;
-  return true;
-}
-function isProposal(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues", "sourceEvidence"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isCharacterVerificationProposalInput(value.profile) || !Array.isArray(value.hostFields) || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord10(value.candidateValues) || !isRecord10(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) return false;
-  const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
-  return new Set(value.hostFields.map((field) => field.fieldKey)).size === value.hostFields.length && isReferenceCandidateValues(value.candidateValues, references) && candidateMapsMatch(value.profile.referenceValues, value.candidateValues);
-}
-function isApproved(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["profileId", "ownerPlayerId", "playerName", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fieldKeys", "fields", "authoritativeValues", "sourceEvidence", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText2(key, 100)) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || !value.fields.every(isHostField) || value.sourceEvidence !== void 0 && value.sourceEvidence !== null && (!isRecord10(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
-  const fields = value.fields;
-  const references = [...new Set(fields.flatMap((field) => field.references))].sort();
-  return new Set(fields.map((field) => field.fieldKey)).size === fields.length && new Set(value.fieldKeys).size === value.fieldKeys.length && isReferenceValues(value.authoritativeValues, references);
-}
-var VerifiedCharacterProfileRegistry = class {
-  proposals = /* @__PURE__ */ new Map();
-  approved = /* @__PURE__ */ new Map();
-  trustedTemplates = /* @__PURE__ */ new Map();
-  challenges = new CharacterVerificationChallengeRegistry();
-  issueChallenge(ownerPlayerId) {
-    return this.challenges.issue(ownerPlayerId);
-  }
-  syncTrustedTemplates(contracts) {
-    if (!Array.isArray(contracts) || contracts.length > MAX_TRUSTED_TEMPLATES || !contracts.every((item) => isForgeTemplateRollContract(item) && item.diceSetAvailable === true)) {
-      throw new Error("The GM Statblock Forge returned an invalid or oversized Template contract catalog.");
-    }
-    const next = /* @__PURE__ */ new Map();
-    for (const contract of contracts) {
-      if (next.has(contract.templateId)) throw new Error(`The GM Vault contains duplicate Template IDs: ${contract.templateId}.`);
-      validateTemplateDiceFields(contract);
-      next.set(contract.templateId, structuredClone(contract));
-    }
-    let added = 0;
-    let updated = 0;
-    let removed = 0;
-    const changedIds = /* @__PURE__ */ new Set();
-    for (const [id, contract] of next) {
-      const previous = this.trustedTemplates.get(id);
-      if (!previous) added += 1;
-      else {
-        const templateDefinitionChanged = previous.fingerprint !== contract.fingerprint;
-        const diceSetChanged = previous.diceSetFingerprint !== contract.diceSetFingerprint;
-        if (templateDefinitionChanged || diceSetChanged) updated += 1;
-        if (templateDefinitionChanged) changedIds.add(id);
-      }
-    }
-    for (const [id] of this.trustedTemplates) if (!next.has(id)) {
-      removed += 1;
-      changedIds.add(id);
-    }
-    let revokedProfiles = 0;
-    for (const [key, profile] of this.approved) {
-      const current = next.get(profile.templateId);
-      if (!current || current.fingerprint !== profile.templateFingerprint || changedIds.has(profile.templateId)) {
-        this.approved.delete(key);
-        revokedProfiles += 1;
-      }
-    }
-    for (const [id, proposal] of this.proposals) {
-      const current = next.get(proposal.profile.templateId);
-      if (!current || current.fingerprint !== proposal.profile.templateFingerprint || changedIds.has(proposal.profile.templateId)) {
-        this.proposals.delete(id);
-      }
-    }
-    this.trustedTemplates.clear();
-    for (const [id, contract] of next) this.trustedTemplates.set(id, contract);
-    return { added, updated, removed, revokedProfiles };
-  }
-  listTrustedTemplates() {
-    return [...this.trustedTemplates.values()].map((contract) => structuredClone(contract));
-  }
-  getTrustedTemplate(templateId) {
-    const contract = this.trustedTemplates.get(templateId);
-    return contract ? structuredClone(contract) : null;
-  }
-  propose(ownerPlayerId, playerName, profile) {
-    if (!boundedText2(ownerPlayerId, 128) || !boundedText2(playerName, 40) || !isCharacterVerificationProposalInput(profile)) {
-      throw new Error("The character verification request is invalid or contains unsupported reference values.");
-    }
-    const contract = this.trustedTemplates.get(profile.templateId);
-    if (!contract) {
-      const id = profile.templateId.slice(0, 72);
-      throw new Error(`Template ID "${id}" is not in the GM's active trusted session catalog. It may be installed but not selected. Refresh Session Templates, select this ID, and apply the catalog.`);
-    }
-    if (contract.fingerprint !== profile.templateFingerprint) {
-      throw new Error("The Template ID exists on the GM computer, but its execution fingerprint differs. The player and GM must use the same Template version.");
-    }
-    const hostFields = validateTemplateDiceFields(contract);
-    const references = [...new Set(hostFields.flatMap((field) => field.references))].sort();
-    if (!isReferenceCandidateValues(profile.referenceValues, references)) {
-      throw new Error("The submitted candidate values contain unsupported or unrelated references. Refresh the character profile and try again.");
-    }
-    if (profile.templateId !== contract.templateId) throw new Error("Template identity mismatch.");
-    const sourceEvidence = this.challenges.verifyAndConsume(ownerPlayerId, profile, profile.sourceProof);
-    const key = PROFILE_KEY(ownerPlayerId, profile.characterId);
-    const replacedProposalIds = [...this.proposals.values()].filter((proposal2) => PROFILE_KEY(proposal2.ownerPlayerId, proposal2.profile.characterId) === key).map((proposal2) => proposal2.proposalId);
-    if (replacedProposalIds.length === 0 && this.proposals.size >= MAX_PROPOSALS) {
-      throw new Error("The host has too many pending character profile proposals. Resolve existing proposals first.");
-    }
-    for (const id of replacedProposalIds) this.proposals.delete(id);
-    this.approved.delete(key);
-    const proposal = {
-      proposalId: (0, import_node_crypto7.randomUUID)(),
-      ownerPlayerId,
-      playerName,
-      submittedAt: Date.now(),
-      profile: structuredClone(profile),
-      hostFields,
-      candidateValues: structuredClone(profile.referenceValues),
-      sourceEvidence
-    };
-    this.proposals.set(proposal.proposalId, proposal);
-    return structuredClone(proposal);
-  }
-  approve(proposalId, authoritativeValues = {}) {
-    const proposal = this.proposals.get(proposalId);
-    if (!proposal) throw new Error("This character profile proposal is no longer pending.");
-    const contract = this.trustedTemplates.get(proposal.profile.templateId);
-    if (!contract || contract.fingerprint !== proposal.profile.templateFingerprint) {
-      throw new Error("The GM Template changed or is no longer installed. Refresh the Template catalog and ask the player to submit again.");
-    }
-    const references = [...new Set(proposal.hostFields.flatMap((field) => field.references))].sort();
-    if (!isReferenceValues(authoritativeValues, references)) {
-      throw new Error("Confirm exactly one safe integer value for every Field referenced by the matching GM Template.");
-    }
-    const key = PROFILE_KEY(proposal.ownerPlayerId, proposal.profile.characterId);
-    const approved = {
-      profileId: (0, import_node_crypto7.randomUUID)(),
-      ownerPlayerId: proposal.ownerPlayerId,
-      playerName: proposal.playerName,
-      characterId: proposal.profile.characterId,
-      characterName: proposal.profile.characterName,
-      sourceRevision: proposal.profile.sourceRevision,
-      templateId: contract.templateId,
-      templateName: contract.templateName,
-      templateFingerprint: contract.fingerprint,
-      fieldKeys: [...contract.fieldKeys],
-      fields: structuredClone(proposal.hostFields),
-      authoritativeValues: structuredClone(authoritativeValues),
-      sourceEvidence: structuredClone(proposal.sourceEvidence),
-      verificationMode: "template-match-gm-values",
-      approvedAt: Date.now()
-    };
-    if (!this.approved.has(key) && this.approved.size >= MAX_APPROVED_PROFILES) {
-      throw new Error("The host has reached the approved character profile limit.");
-    }
-    this.approved.set(key, approved);
-    this.proposals.delete(proposalId);
-    return structuredClone(approved);
-  }
-  reject(proposalId) {
-    return this.proposals.delete(proposalId);
-  }
-  revoke(ownerPlayerId, characterId) {
-    let removed = this.approved.delete(PROFILE_KEY(ownerPlayerId, characterId));
-    for (const [id, proposal] of this.proposals) {
-      if (proposal.ownerPlayerId === ownerPlayerId && proposal.profile.characterId === characterId) {
-        this.proposals.delete(id);
-        removed = true;
-      }
-    }
-    return removed;
-  }
-  removePlayer(ownerPlayerId) {
-    this.challenges.clearPlayer(ownerPlayerId);
-    for (const [id, proposal] of this.proposals) if (proposal.ownerPlayerId === ownerPlayerId) this.proposals.delete(id);
-    for (const [key, profile] of this.approved) if (profile.ownerPlayerId === ownerPlayerId) this.approved.delete(key);
-  }
-  getProposal(proposalId) {
-    const proposal = this.proposals.get(proposalId);
-    return proposal ? structuredClone(proposal) : null;
-  }
-  listProposals() {
-    return [...this.proposals.values()].map((item) => structuredClone(item));
-  }
-  listApproved(ownerPlayerId) {
-    return [...this.approved.values()].filter((profile) => ownerPlayerId === void 0 || profile.ownerPlayerId === ownerPlayerId).map((item) => structuredClone(item));
-  }
-  getApproved(ownerPlayerId, characterId) {
-    const profile = this.approved.get(PROFILE_KEY(ownerPlayerId, characterId));
-    return profile ? structuredClone(profile) : null;
-  }
-  exportState() {
-    return { version: 7, trustedTemplates: this.listTrustedTemplates(), proposals: this.listProposals(), approved: this.listApproved() };
-  }
-  restoreState(value) {
-    if (!isPersistedVerifiedCharacterProfiles(value)) throw new Error("Persisted verified character profiles are invalid.");
-    this.proposals.clear();
-    this.approved.clear();
-    this.trustedTemplates.clear();
-    this.challenges.clear();
-    if (value.version !== 5 && value.version !== 6 && value.version !== 7) {
-      return;
-    }
-    const oldToNewFingerprints = /* @__PURE__ */ new Map();
-    for (const stored of value.trustedTemplates) {
-      const contract = isForgeTemplateRollContract(stored) ? stored : migrateLegacyForgeTemplateRollContract(stored);
-      if (!contract || contract.diceSetAvailable !== true) {
-        throw new Error("Persisted trusted Template catalog contains an invalid or unresolved Dice Set contract. Refresh the GM Template catalog.");
-      }
-      if (this.trustedTemplates.has(contract.templateId)) throw new Error("Persisted trusted Template IDs are duplicated.");
-      const oldFingerprint = isForgeTemplateRollContract(stored) ? contract.fingerprint : stored.fingerprint;
-      this.trustedTemplates.set(contract.templateId, structuredClone(contract));
-      oldToNewFingerprints.set(contract.templateId, { oldFingerprint, newFingerprint: contract.fingerprint });
-    }
-    const migrateFingerprint = (templateId, fingerprint) => {
-      const migration = oldToNewFingerprints.get(templateId);
-      if (!migration) return null;
-      if (fingerprint === migration.newFingerprint) return fingerprint;
-      return fingerprint === migration.oldFingerprint ? migration.newFingerprint : null;
-    };
-    if (value.version === 6 || value.version === 7) {
-      for (const proposal of value.proposals) {
-        if (this.proposals.has(proposal.proposalId)) throw new Error("Persisted Template-match proposals are duplicated.");
-        const nextFingerprint = migrateFingerprint(proposal.profile.templateId, proposal.profile.templateFingerprint);
-        if (!nextFingerprint) continue;
-        this.proposals.set(proposal.proposalId, {
-          ...structuredClone(proposal),
-          profile: { ...structuredClone(proposal.profile), templateFingerprint: nextFingerprint }
-        });
-      }
-    }
-    for (const legacyProfile of value.approved) {
-      const profile = value.version === 5 ? { ...legacyProfile, sourceEvidence: null } : legacyProfile;
-      const nextFingerprint = migrateFingerprint(profile.templateId, profile.templateFingerprint);
-      if (!nextFingerprint) continue;
-      const key = PROFILE_KEY(profile.ownerPlayerId, profile.characterId);
-      if (this.approved.has(key)) throw new Error("Persisted Template-match approvals are duplicated.");
-      this.approved.set(key, { ...structuredClone(profile), templateFingerprint: nextFingerprint });
-    }
-  }
-  clear() {
-    this.proposals.clear();
-    this.approved.clear();
-    this.trustedTemplates.clear();
-    this.challenges.clear();
-  }
-};
-function resolveApprovedDiceFieldFormula(field, values, declaredFieldKeys = []) {
-  const resolved = resolveForgeReferences(field.hostFormula, (path) => values[path], declaredFieldKeys, true);
-  if (!resolved.ok) throw new Error(`The value for ${resolved.field} is missing or is not a safe integer.`);
-  const parsed = parseForgeDiceFormula(resolved.formula);
-  if (!parsed.ok) throw new Error("The matched Template Dice Field is invalid.");
-  return resolved.formula;
-}
-function toPublicApprovedCharacterProfile(profile) {
-  return {
-    profileId: profile.profileId,
-    characterId: profile.characterId,
-    characterName: profile.characterName,
-    sourceRevision: profile.sourceRevision,
-    templateId: profile.templateId,
-    templateName: profile.templateName,
-    templateFingerprint: profile.templateFingerprint,
-    fields: profile.fields.map(({ fieldKey, label }) => ({ fieldKey, label })),
-    verificationMode: profile.verificationMode,
-    approvedAt: profile.approvedAt
-  };
-}
-function isPublicApprovedCharacterProfile(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["profileId", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fields", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || value.fields.some((field) => !isRecord10(field) || !hasOnlyKeys(field, ["fieldKey", "label"]) || !boundedText2(field.fieldKey, 100) || !boundedText2(field.label, 80)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
-  return new Set(value.fields.map((field) => field.fieldKey)).size === value.fields.length;
-}
-function isPersistedVerifiedCharacterProfiles(value) {
-  if (!isRecord10(value)) return false;
-  if (value.version === 1 || value.version === 2 || value.version === 3 || value.version === 4) {
-    return Array.isArray(value.proposals) && Array.isArray(value.approved);
-  }
-  if (value.version !== 5 && value.version !== 6 && value.version !== 7) return false;
-  if (!Array.isArray(value.trustedTemplates) || value.trustedTemplates.length > MAX_TRUSTED_TEMPLATES || !Array.isArray(value.proposals) || value.proposals.length > MAX_PROPOSALS || !Array.isArray(value.approved) || value.approved.length > MAX_APPROVED_PROFILES || !value.approved.every(isApproved)) return false;
-  if (value.version === 7) {
-    if (!value.trustedTemplates.every((item) => isForgeTemplateRollContract(item) && item.diceSetAvailable === true) || !value.proposals.every(isProposal)) return false;
-  } else {
-    if (!value.trustedTemplates.every((item) => isForgeTemplateRollContract(item) || migrateLegacyForgeTemplateRollContract(item) !== null)) return false;
-    if (value.version === 6 && !value.proposals.every(isProposal)) return false;
-    if (value.version === 5 && value.proposals.some((item) => !isLegacyV5Proposal(item))) return false;
-  }
-  const templateIds = value.trustedTemplates.map((item) => item.templateId);
-  return new Set(templateIds).size === templateIds.length;
-}
-function isLegacyV5Proposal(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isRecord10(value.profile) || value.profile.version !== 2 || !isOpaqueCharacterId(value.profile.characterId) || !boundedText2(value.profile.characterName, 80) || !boundedText2(value.profile.sourceRevision, 128) || !boundedText2(value.profile.templateId, 128) || typeof value.profile.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.profile.templateFingerprint) || !isRecord10(value.profile.referenceValues) || !Array.isArray(value.hostFields) || value.hostFields.length < 1 || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord10(value.candidateValues)) return false;
-  const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
-  return isReferenceValues(value.candidateValues, references);
-}
-
-// src/server/persistence.ts
-function isRecord11(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function isPersistedHostStateV1(value) {
-  if (!isRecord11(value) || value.schemaVersion !== 1 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt) || typeof value.resumeAvailable !== "boolean" || !Array.isArray(value.players) || value.players.length > 32 || !Array.isArray(value.rollLog) || value.rollLog.length > 500 || !isRecord11(value.restAuthority)) return false;
-  const playerIds = /* @__PURE__ */ new Set();
-  const playersValid = value.players.every((item) => {
-    if (!isRecord11(item) || typeof item.playerId !== "string" || item.playerId.length < 1 || item.playerId.length > 128 || playerIds.has(item.playerId) || typeof item.displayName !== "string" || item.displayName.length < 1 || item.displayName.length > 40 || typeof item.connectedAt !== "number" || !Number.isFinite(item.connectedAt) || typeof item.lastSeenAt !== "number" || !Number.isFinite(item.lastSeenAt) || typeof item.tokenHash !== "string" || !/^[a-f0-9]{64}$/i.test(item.tokenHash) || !Array.isArray(item.processedRollRequestIds) || item.processedRollRequestIds.length > 500 || item.processedRollRequestIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 100) || item.campaignRosterId !== void 0 && (typeof item.campaignRosterId !== "string" || !/^[0-9a-f-]{36}$/i.test(item.campaignRosterId))) return false;
-    playerIds.add(item.playerId);
-    return new Set(item.processedRollRequestIds).size === item.processedRollRequestIds.length;
-  });
-  const authority = value.restAuthority;
-  const authorityShapeValid = (authority.version === 1 || authority.version === 2 || authority.version === 3 || authority.version === 4) && Array.isArray(authority.profiles) && authority.profiles.length <= 256 && (authority.version === 1 || Array.isArray(authority.stateProposals) && authority.stateProposals.length <= 256) && (authority.version < 3 || Array.isArray(authority.forOthersGrants) && authority.forOthersGrants.length <= 512) && (authority.version !== 4 || Array.isArray(authority.forOthersPending) && authority.forOthersPending.length <= 64) && Array.isArray(authority.pending) && authority.pending.length <= 64 && Array.isArray(authority.completed) && authority.completed.length <= 500 && Array.isArray(authority.log) && authority.log.length <= 500;
-  const verifiedValid = value.verifiedCharacters === void 0 || isPersistedVerifiedCharacterProfiles(value.verifiedCharacters);
-  return playersValid && authorityShapeValid && verifiedValid && value.rollLog.every(isSharedRollLogEntry);
-}
-
-// src/security/ephemeralTlsIdentity.ts
-var import_node_crypto8 = require("node:crypto");
-function lengthBytes(length) {
-  if (length < 128) return Buffer.from([length]);
-  const bytes = [];
-  let remaining = length;
-  while (remaining > 0) {
-    bytes.unshift(remaining & 255);
-    remaining >>>= 8;
-  }
-  return Buffer.from([128 | bytes.length, ...bytes]);
-}
-function tlv(tag, content) {
-  return Buffer.concat([Buffer.from([tag]), lengthBytes(content.length), content]);
-}
-function sequence(...parts) {
-  return tlv(48, Buffer.concat(parts));
-}
-function set(...parts) {
-  return tlv(49, Buffer.concat(parts));
-}
-function octetString(value) {
-  return tlv(4, value);
-}
-function bitString(value, unusedBits = 0) {
-  return tlv(3, Buffer.concat([Buffer.from([unusedBits]), value]));
-}
-function utf8(value) {
-  return tlv(12, Buffer.from(value, "utf8"));
-}
-function boolean(value) {
-  return tlv(1, Buffer.from([value ? 255 : 0]));
-}
-function encodeBase128(value) {
-  const bytes = [value & 127];
-  let rest = Math.floor(value / 128);
-  while (rest > 0) {
-    bytes.unshift(rest & 127 | 128);
-    rest = Math.floor(rest / 128);
-  }
-  return Buffer.from(bytes);
-}
-function oid(value) {
-  const arcs = value.split(".").map(Number);
-  if (arcs.length < 2 || arcs.some((part) => !Number.isSafeInteger(part) || part < 0)) throw new Error("Invalid object identifier.");
-  const first = arcs[0];
-  const second = arcs[1];
-  if (first > 2 || first < 2 && second > 39) throw new Error("Invalid object identifier.");
-  const encoded = [encodeBase128(first * 40 + second), ...arcs.slice(2).map(encodeBase128)];
-  return tlv(6, Buffer.concat(encoded));
-}
-function integer(value) {
-  let content = value;
-  while (content.length > 1 && content[0] === 0 && (content[1] & 128) === 0) content = content.subarray(1);
-  if ((content[0] & 128) !== 0) content = Buffer.concat([Buffer.from([0]), content]);
-  return tlv(2, content);
-}
-function utcTime(date) {
-  const year = date.getUTCFullYear();
-  if (year < 1950 || year >= 2050) throw new Error("TLS certificate validity is outside the UTCTime range.");
-  const two = (value2) => String(value2).padStart(2, "0");
-  const value = `${two(year % 100)}${two(date.getUTCMonth() + 1)}${two(date.getUTCDate())}${two(date.getUTCHours())}${two(date.getUTCMinutes())}${two(date.getUTCSeconds())}Z`;
-  return tlv(23, Buffer.from(value, "ascii"));
-}
-function extension(identifier, valueDer, critical = false) {
-  return sequence(oid(identifier), ...critical ? [boolean(true)] : [], octetString(valueDer));
-}
-function pem(label, der) {
-  const base64 = der.toString("base64");
-  const lines = base64.match(/.{1,64}/g) ?? [];
-  return `-----BEGIN ${label}-----
-${lines.join("\n")}
------END ${label}-----
-`;
-}
-function createEphemeralTlsIdentity(now = Date.now()) {
-  const { privateKey, publicKey } = (0, import_node_crypto8.generateKeyPairSync)("ec", { namedCurve: "prime256v1" });
-  const key = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
-  const publicKeyDer = publicKey.export({ format: "der", type: "spki" });
-  const signatureAlgorithm = sequence(oid("1.2.840.10045.4.3.2"));
-  const commonName = sequence(set(sequence(oid("2.5.4.3"), utf8("Dice Roll Together Local Host"))));
-  const createdAt = now;
-  const notBefore = new Date(now - 5 * 6e4);
-  const notAfter = new Date(now + 365 * 24 * 60 * 6e4);
-  const subjectAltNames = sequence(
-    tlv(130, Buffer.from("localhost", "ascii")),
-    tlv(135, Buffer.from([127, 0, 0, 1])),
-    tlv(135, Buffer.from("00000000000000000000000000000001", "hex"))
-  );
-  const extensions = sequence(
-    extension("2.5.29.19", sequence(), true),
-    // CA: false
-    extension("2.5.29.15", bitString(Buffer.from([128]), 7), true),
-    // digitalSignature
-    extension("2.5.29.37", sequence(oid("1.3.6.1.5.5.7.3.1"))),
-    // serverAuth
-    extension("2.5.29.17", subjectAltNames)
-  );
-  const serial = (0, import_node_crypto8.randomBytes)(16);
-  serial[0] = serial[0] & 127;
-  if (serial.every((byte) => byte === 0)) serial[15] = 1;
-  const tbs = sequence(
-    tlv(160, integer(Buffer.from([2]))),
-    integer(serial),
-    signatureAlgorithm,
-    commonName,
-    sequence(utcTime(notBefore), utcTime(notAfter)),
-    commonName,
-    publicKeyDer,
-    tlv(163, extensions)
-  );
-  const signature = (0, import_node_crypto8.sign)("sha256", tbs, privateKey);
-  const certificateDer = sequence(tbs, signatureAlgorithm, bitString(signature));
-  const cert = pem("CERTIFICATE", certificateDer);
-  return {
-    key,
-    cert,
-    fingerprint: `sha256:${(0, import_node_crypto8.createHash)("sha256").update(certificateDer).digest("hex")}`,
-    createdAt,
-    expiresAt: notAfter.getTime()
-  };
-}
-function normalizeCertificateFingerprint(value) {
-  const normalized = value.trim().toLowerCase().replace(/^sha256:/, "").replace(/:/g, "");
-  if (!/^[a-f0-9]{64}$/.test(normalized)) throw new Error("Enter the full SHA-256 certificate fingerprint supplied by the GM.");
-  return `sha256:${normalized}`;
-}
-function isCertificateFingerprint(value) {
-  if (typeof value !== "string") return false;
-  try {
-    normalizeCertificateFingerprint(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// src/security/hostTlsIdentityVault.ts
-var import_node_crypto9 = require("node:crypto");
-var AAD = Buffer.from("dice-roll-together:host-tls-identity:v1", "utf8");
-var KEY_BYTES = 32;
-var SALT_BYTES = 16;
-var IV_BYTES = 12;
-var TAG_BYTES = 16;
-var SCRYPT_OPTIONS = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-var MAX_CIPHERTEXT_BYTES = 24 * 1024;
-function isRecord12(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function isBase64Url(value, min, max) {
-  return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
-}
-function isEncryptedHostTlsIdentity(value) {
-  return isRecord12(value) && value.version === 1 && isBase64Url(value.salt, 20, 32) && isBase64Url(value.iv, 16, 24) && isBase64Url(value.tag, 20, 24) && isBase64Url(value.ciphertext, 40, 32768);
-}
-function validatePassphrase(passphrase) {
-  if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 256 || passphrase.trim().length < 12 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
-    throw new Error("Use a host TLS unlock passphrase with at least 12 characters. It is used only on the GM computer and is never sent to players.");
-  }
-}
-function deriveKey(passphrase, salt) {
-  return new Promise((resolve, reject) => {
-    (0, import_node_crypto9.scrypt)(passphrase, salt, KEY_BYTES, SCRYPT_OPTIONS, (error, key) => {
-      if (error) reject(error);
-      else resolve(key);
-    });
-  });
-}
-function isValidHostTlsIdentity(value) {
-  if (!isRecord12(value) || typeof value.key !== "string" || value.key.length < 100 || value.key.length > 16384 || typeof value.cert !== "string" || value.cert.length < 100 || value.cert.length > 16384 || typeof value.fingerprint !== "string" || typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt) || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt)) return false;
-  try {
-    const certificate = new import_node_crypto9.X509Certificate(value.cert);
-    const privateKey = (0, import_node_crypto9.createPrivateKey)(value.key);
-    if (privateKey.asymmetricKeyType !== "ec" || certificate.publicKey.asymmetricKeyType !== "ec") return false;
-    if (certificate.subject !== certificate.issuer || !certificate.verify(certificate.publicKey)) return false;
-    const privatePublic = (0, import_node_crypto9.createPublicKey)(privateKey).export({ type: "spki", format: "der" });
-    const certificatePublic = certificate.publicKey.export({ type: "spki", format: "der" });
-    if (privatePublic.length !== certificatePublic.length || !(0, import_node_crypto9.timingSafeEqual)(privatePublic, certificatePublic)) return false;
-    const actualFingerprint = `sha256:${(0, import_node_crypto9.createHash)("sha256").update(certificate.raw).digest("hex")}`;
-    if (normalizeCertificateFingerprint(value.fingerprint) !== actualFingerprint) return false;
-    const notBefore = Date.parse(certificate.validFrom);
-    const notAfter = Date.parse(certificate.validTo);
-    if (!Number.isFinite(notBefore) || !Number.isFinite(notAfter) || notAfter <= notBefore) return false;
-    if (Math.abs(value.expiresAt - notAfter) > 2e3) return false;
-    if (value.createdAt > notAfter || value.createdAt < notBefore - 10 * 6e4) return false;
-    if (!certificate.subjectAltName?.includes("DNS:localhost")) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function encryptHostTlsIdentity(identity, passphrase) {
-  validatePassphrase(passphrase);
-  if (!isValidHostTlsIdentity(identity)) throw new Error("The host TLS certificate and private key are invalid or do not match.");
-  const salt = (0, import_node_crypto9.randomBytes)(SALT_BYTES);
-  const iv = (0, import_node_crypto9.randomBytes)(IV_BYTES);
-  const key = await deriveKey(passphrase, salt);
-  try {
-    const cipher = (0, import_node_crypto9.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
-    cipher.setAAD(AAD);
-    const serialized = JSON.stringify(identity);
-    const ciphertext = Buffer.concat([cipher.update(serialized, "utf8"), cipher.final()]);
-    if (ciphertext.length > MAX_CIPHERTEXT_BYTES) throw new Error("The host TLS identity exceeds the encrypted storage limit.");
-    return {
-      version: 1,
-      salt: salt.toString("base64url"),
-      iv: iv.toString("base64url"),
-      tag: cipher.getAuthTag().toString("base64url"),
-      ciphertext: ciphertext.toString("base64url")
-    };
-  } finally {
-    key.fill(0);
-  }
-}
-async function decryptHostTlsIdentity(encrypted, passphrase) {
-  validatePassphrase(passphrase);
-  if (!isEncryptedHostTlsIdentity(encrypted)) throw new Error("The saved host TLS identity is malformed.");
-  const salt = Buffer.from(encrypted.salt, "base64url");
-  const iv = Buffer.from(encrypted.iv, "base64url");
-  const tag = Buffer.from(encrypted.tag, "base64url");
-  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
-  if (salt.length !== SALT_BYTES || iv.length !== IV_BYTES || tag.length !== TAG_BYTES || ciphertext.length > MAX_CIPHERTEXT_BYTES) {
-    throw new Error("The saved host TLS identity has invalid cryptographic fields.");
-  }
-  const key = await deriveKey(passphrase, salt);
-  try {
-    const decipher = (0, import_node_crypto9.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
-    decipher.setAAD(AAD);
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-    const parsed = JSON.parse(plaintext);
-    if (!isValidHostTlsIdentity(parsed)) throw new Error("The decrypted host TLS identity is invalid.");
-    return structuredClone(parsed);
-  } catch {
-    throw new Error("Could not unlock the saved host TLS identity. Check the local passphrase or rotate the saved identity.");
-  } finally {
-    key.fill(0);
-  }
-}
-
-// src/integration/statblock-forge/queuedRollFormula.ts
-function prependTemplateDefaultDiceToQueuedFormula(source, diceSet) {
-  const formula = typeof source === "string" ? source.trim() : "";
-  if (!formula || !Array.isArray(diceSet?.dice) || diceSet.dice.length === 0) {
-    throw new Error("The GM-selected Template Dice Set does not define default dice for this queued roll.");
-  }
-  const defaultDice = diceSet.dice.map((group) => {
-    if (!Number.isSafeInteger(group.count) || group.count < 1 || !Number.isSafeInteger(group.sides) || group.sides < 2) {
-      throw new Error("The GM-selected Template Dice Set contains an invalid default dice group.");
-    }
-    return `${group.count}d${group.sides}`;
-  }).join("+");
-  const modifierExpression = /^[+-]/.test(formula) ? formula : `+${formula}`;
-  return `${defaultDice}${modifierExpression}`;
-}
-
-// src/campaigns/approvalPolicy.ts
-function campaignSheetApprovalRequired(input) {
-  return input.isCampaignMember && (input.isFirstCampaignEntry || input.approvedProfileCount === 0);
-}
-
-// src/server/localSessionServer.ts
-var WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-var DEFAULT_PORT = 8765;
-var DEFAULT_MAX_PLAYERS = 8;
-var DEFAULT_JOIN_TIMEOUT_MS = 6e4;
-var MESSAGE_WINDOW_MS = 1e4;
-var MESSAGE_LIMIT_PER_WINDOW = 30;
-var GLOBAL_JOIN_LIMIT_PER_MINUTE = 12;
-var MAX_OPEN_PEERS = 48;
-var FIRST_MESSAGE_TIMEOUT_MS = 1e4;
-var ROLL_WINDOW_MS = 1e4;
-var ROLL_LIMIT_PER_WINDOW = 10;
-var PROFILE_PROPOSAL_WINDOW_MS = 6e4;
-var PROFILE_PROPOSAL_LIMIT_PER_WINDOW = 3;
-function isRecord13(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function isProtocolInput(value) {
-  if (!isRecord13(value) || !isRecord13(value.payload)) return false;
-  return value.protocol === PROTOCOL_VERSION && typeof value.type === "string" && typeof value.messageId === "string" && value.messageId.length >= 1 && value.messageId.length <= 100 && typeof value.sentAt === "number" && Number.isFinite(value.sentAt);
-}
-function envelope(type, payload) {
-  return { protocol: PROTOCOL_VERSION, type, messageId: (0, import_node_crypto10.randomUUID)(), sentAt: Date.now(), payload };
-}
-function cleanDisplayName(value) {
-  if (typeof value !== "string") return null;
-  const name = value.trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
-  return name.length > 0 ? name : null;
-}
-function hashToken(token) {
-  return (0, import_node_crypto10.createHash)("sha256").update(token, "utf8").digest("hex");
-}
-function equalSecret(left, right) {
-  const a = Buffer.from(left, "utf8");
-  const b = Buffer.from(right, "utf8");
-  return a.length === b.length && (0, import_node_crypto10.timingSafeEqual)(a, b);
-}
-function createSessionCode() {
-  return (0, import_node_crypto10.randomBytes)(4).toString("hex").toUpperCase();
-}
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-  if (origin === "app://obsidian.md") return true;
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
-  } catch {
-    return false;
-  }
-}
-function getLanAddresses() {
-  const result = [];
-  const interfaces = (0, import_node_os.networkInterfaces)();
-  for (const [interfaceName, entries] of Object.entries(interfaces)) {
-    for (const entry of entries ?? []) {
-      if (entry.internal) continue;
-      if (entry.family !== "IPv4" && entry.family !== "IPv6") continue;
-      result.push({ address: entry.address, family: entry.family, interfaceName });
-    }
-  }
-  return result;
-}
-function jsonResponse(response, status, value) {
-  const body = Buffer.from(JSON.stringify(value), "utf8");
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": body.length,
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff"
-  });
-  response.end(body);
-}
-var LocalSessionServer = class {
-  httpServer = null;
-  tlsIdentity = null;
-  tlsIdentityPersistent = false;
-  peers = /* @__PURE__ */ new Set();
-  pending = /* @__PURE__ */ new Map();
-  players = /* @__PURE__ */ new Map();
-  rollLog = new RollLogStore();
-  restAuthority = new RestSessionAuthority();
-  verifiedCharacters = new VerifiedCharacterProfileRegistry();
-  messageTimes = /* @__PURE__ */ new WeakMap();
-  firstMessageTimers = /* @__PURE__ */ new WeakMap();
-  joinAttemptTimes = [];
-  profileProposalTimes = /* @__PURE__ */ new Map();
-  profileChallengeTimes = /* @__PURE__ */ new Map();
-  sessionId = null;
-  sessionCode = null;
-  listenPort = null;
-  bindAddress = null;
-  maxPlayers = DEFAULT_MAX_PLAYERS;
-  joinTimeoutMs = DEFAULT_JOIN_TIMEOUT_MS;
-  stopping = false;
-  onEvent;
-  persistence;
-  atlasRollExecutor;
-  campaignReturnCodeHandler = null;
-  campaignCharacterApprovalHandler = null;
-  campaignRosterJoinLocks = /* @__PURE__ */ new Set();
-  campaignReturnAttemptTimes = /* @__PURE__ */ new Map();
-  initialized = false;
-  initializationPromise = null;
-  recoveredState = false;
-  recoveredFromDisk = false;
-  persistenceError = null;
-  persistenceQueue = Promise.resolve();
-  constructor(onEvent = () => void 0, persistence = null, atlasRollExecutor = null) {
-    this.onEvent = onEvent;
-    this.persistence = persistence;
-    this.atlasRollExecutor = atlasRollExecutor;
-  }
-  setCampaignReturnCodeHandler(handler) {
-    this.campaignReturnCodeHandler = handler;
-  }
-  setCampaignCharacterApprovalHandler(handler) {
-    this.campaignCharacterApprovalHandler = handler;
-  }
-  async initialize() {
-    if (this.initialized) return;
-    if (this.initializationPromise) return this.initializationPromise;
-    this.initializationPromise = (async () => {
-      if (!this.persistence) {
-        this.initialized = true;
-        return;
-      }
-      const stored = await this.persistence.loadHostState();
-      if (stored !== null && stored !== void 0) {
-        if (!isPersistedHostStateV1(stored)) {
-          throw new Error("Saved Dice Roll Together host data is invalid or uses an unsupported schema. It was not overwritten.");
-        }
-        const restoredRollLog = new RollLogStore();
-        restoredRollLog.restore(stored.rollLog);
-        const restoredRestAuthority = new RestSessionAuthority();
-        restoredRestAuthority.restoreState(stored.restAuthority);
-        const restoredVerifiedCharacters = new VerifiedCharacterProfileRegistry();
-        if (stored.verifiedCharacters) restoredVerifiedCharacters.restoreState(stored.verifiedCharacters);
-        this.rollLog = restoredRollLog;
-        this.restAuthority = restoredRestAuthority;
-        this.verifiedCharacters = restoredVerifiedCharacters;
-        this.players.clear();
-        if (stored.resumeAvailable) {
-          for (const record of stored.players) {
-            this.players.set(record.playerId, {
-              playerId: record.playerId,
-              displayName: record.displayName,
-              online: false,
-              connectedAt: record.connectedAt,
-              lastSeenAt: record.lastSeenAt,
-              tokenHash: record.tokenHash,
-              peer: null,
-              rollTimes: [],
-              processedRollRequestIds: new Set(record.processedRollRequestIds),
-              restTimes: [],
-              ...record.campaignRosterId ? { campaignRosterId: record.campaignRosterId } : {}
-            });
-          }
-          this.recoveredState = true;
-          this.recoveredFromDisk = true;
-        } else {
-          this.restAuthority.clearActiveState();
-          this.recoveredState = false;
-          this.recoveredFromDisk = false;
-        }
-      }
-      this.initialized = true;
-      this.persistenceError = null;
-    })().catch((error) => {
-      this.persistenceError = error instanceof Error ? error.message : String(error);
-      this.emit({ type: "server-error", message: this.persistenceError });
-      throw error;
-    });
-    try {
-      await this.initializationPromise;
-    } finally {
-      this.initializationPromise = null;
-    }
-  }
-  exportPersistentState() {
-    return {
-      schemaVersion: 1,
-      savedAt: Date.now(),
-      resumeAvailable: this.recoveredState || this.running,
-      players: [...this.players.values()].map((player) => ({
-        playerId: player.playerId,
-        displayName: player.displayName,
-        connectedAt: player.connectedAt,
-        lastSeenAt: player.lastSeenAt,
-        tokenHash: player.tokenHash,
-        processedRollRequestIds: [...player.processedRollRequestIds].slice(-500),
-        ...player.campaignRosterId ? { campaignRosterId: player.campaignRosterId } : {}
-      })),
-      rollLog: this.rollLog.list(),
-      restAuthority: this.restAuthority.exportState(),
-      verifiedCharacters: this.verifiedCharacters.exportState()
-    };
-  }
-  async persistNow() {
-    if (!this.persistence || !this.initialized) return;
-    const operation = this.persistenceQueue.then(async () => {
-      await this.persistence.saveHostState(this.exportPersistentState());
-      this.persistenceError = null;
-    });
-    this.persistenceQueue = operation.catch((error) => {
-      this.persistenceError = error instanceof Error ? error.message : String(error);
-      this.emit({ type: "server-error", message: `Could not persist host state: ${this.persistenceError}` });
-    });
-    await operation;
-  }
-  schedulePersist() {
-    void this.persistNow().catch(() => void 0);
-  }
-  async flushPersistence() {
-    await this.persistenceQueue;
-  }
-  get running() {
-    return this.httpServer?.listening === true;
-  }
-  async start(options = {}) {
-    await this.initialize();
-    if (this.running) return this.getSnapshot();
-    if (this.httpServer) throw new Error("The previous host server is still stopping.");
-    const wasRecovering = this.recoveredState || this.recoveredFromDisk;
-    if (options.tlsIdentityPersistent === true && !options.tlsIdentity) {
-      throw new Error("A persistent TLS identity must be explicitly unlocked and supplied by the GM plugin repository.");
-    }
-    const tlsIdentity = options.tlsIdentity ?? createEphemeralTlsIdentity();
-    if (!isValidHostTlsIdentity(tlsIdentity)) throw new Error("The supplied host TLS identity is invalid or its certificate does not match the private key.");
-    const port = options.port ?? DEFAULT_PORT;
-    const bindAddress = options.bindAddress ?? "0.0.0.0";
-    const maxPlayers = options.maxPlayers ?? DEFAULT_MAX_PLAYERS;
-    const joinTimeoutMs = options.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
-    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Port must be an integer from 0 to 65535.");
-    if (!Number.isInteger(maxPlayers) || maxPlayers < 1 || maxPlayers > 32) throw new Error("Maximum players must be between 1 and 32.");
-    if (!Number.isInteger(joinTimeoutMs) || joinTimeoutMs < 5e3 || joinTimeoutMs > 10 * 6e4) throw new Error("Join timeout must be between 5 seconds and 10 minutes.");
-    if (!bindAddress || bindAddress.length > 100) throw new Error("Invalid bind address.");
-    this.maxPlayers = maxPlayers;
-    this.joinTimeoutMs = joinTimeoutMs;
-    if (!this.recoveredState) {
-      this.profileProposalTimes.clear();
-      this.players.clear();
-      this.rollLog.clear();
-      this.restAuthority.clear();
-      this.verifiedCharacters.clear();
-    }
-    this.sessionId = (0, import_node_crypto10.randomUUID)();
-    this.sessionCode = createSessionCode();
-    this.bindAddress = bindAddress;
-    this.stopping = false;
-    this.tlsIdentity = tlsIdentity;
-    this.tlsIdentityPersistent = options.tlsIdentityPersistent === true;
-    const server = (0, import_node_https.createServer)({
-      key: tlsIdentity.key,
-      cert: tlsIdentity.cert,
-      minVersion: "TLSv1.2",
-      maxVersion: "TLSv1.3"
-    }, (request, response) => this.handleHttp(request, response));
-    this.httpServer = server;
-    server.on("upgrade", (request, socket, head) => this.handleUpgrade(request, socket, head));
-    server.on("error", (error) => this.emit({ type: "server-error", message: error.message }));
-    try {
-      await new Promise((resolve, reject) => {
-        const onError = (error) => {
-          server.off("listening", onListening);
-          reject(error);
-        };
-        const onListening = () => {
-          server.off("error", onError);
-          resolve();
-        };
-        server.once("error", onError);
-        server.once("listening", onListening);
-        server.listen(port, bindAddress);
-      });
-      const address = server.address();
-      if (!address) throw new Error("Could not read the local server address.");
-      this.listenPort = address.port;
-      this.recoveredFromDisk = wasRecovering;
-      this.recoveredState = false;
-      await this.persistNow();
-      const snapshot = this.getSnapshot();
-      this.emit({ type: "started", snapshot });
-      return snapshot;
-    } catch (error) {
-      if (server.listening) await new Promise((resolve) => server.close(() => resolve()));
-      this.httpServer = null;
-      this.sessionId = null;
-      this.sessionCode = null;
-      this.listenPort = null;
-      this.bindAddress = null;
-      this.tlsIdentity = null;
-      this.tlsIdentityPersistent = false;
-      this.recoveredState = wasRecovering;
-      this.recoveredFromDisk = wasRecovering;
-      throw error;
-    }
-  }
-  async stop(options = {}) {
-    const server = this.httpServer;
-    if (!server) {
-      await this.persistNow();
-      return;
-    }
-    this.stopping = true;
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timeout);
-      pending.peer.close(1001, "Host stopped");
-    }
-    this.pending.clear();
-    for (const peer of this.peers) peer.close(1001, "Host stopped");
-    this.peers.clear();
-    for (const player of this.players.values()) {
-      player.peer = null;
-      player.online = false;
-      player.lastSeenAt = Date.now();
-    }
-    this.joinAttemptTimes = [];
-    await new Promise((resolve) => {
-      if (!server.listening) return resolve();
-      server.close(() => resolve());
-    });
-    this.httpServer = null;
-    this.sessionId = null;
-    this.sessionCode = null;
-    this.listenPort = null;
-    this.bindAddress = null;
-    this.tlsIdentity = null;
-    this.tlsIdentityPersistent = false;
-    this.stopping = false;
-    const preservedPlayers = [...this.players.values()].map((player) => ({
-      ...player,
-      online: false,
-      peer: null,
-      rollTimes: [],
-      restTimes: [],
-      processedRollRequestIds: new Set(player.processedRollRequestIds)
-    }));
-    const preservedRestState = this.restAuthority.exportState();
-    if (options.preserveSessionState) {
-      this.recoveredState = true;
-    } else {
-      this.players.clear();
-      this.restAuthority.clearActiveState();
-      this.recoveredState = false;
-      this.recoveredFromDisk = false;
-    }
-    try {
-      await this.persistNow();
-    } catch (error) {
-      if (!options.preserveSessionState) {
-        this.players.clear();
-        for (const player of preservedPlayers) this.players.set(player.playerId, player);
-        this.restAuthority.restoreState(preservedRestState);
-        this.recoveredState = true;
-        this.recoveredFromDisk = false;
-      }
-      this.emit({ type: "stopped" });
-      throw error;
-    }
-    this.emit({ type: "stopped" });
-  }
-  getRollLog() {
-    return this.rollLog.list();
-  }
-  getRestLog() {
-    return this.restAuthority.getLog();
-  }
-  /** Read-only summaries for the GM recovery panel; never returns prepared character patches. */
-  getPendingRestOperations() {
-    return this.restAuthority.listPendingOperations().map((operation) => {
-      const source = this.players.get(operation.sourcePlayerId);
-      const target = operation.targetPlayerId ? this.players.get(operation.targetPlayerId) : null;
-      return {
-        ...operation,
-        sourcePlayerName: source?.displayName ?? "Disconnected player",
-        sourceOnline: Boolean(source?.online && source.peer && !source.peer.closed),
-        targetPlayerName: operation.targetPlayerId ? target?.displayName ?? "Disconnected player" : null,
-        targetOnline: operation.targetPlayerId ? Boolean(target?.online && target.peer && !target.peer.closed) : null
-      };
-    });
-  }
-  /** Re-sends already prepared Rest patches to connected owners; calculations are never rerun. */
-  retryPendingRestDeliveries() {
-    if (!this.running || this.stopping) throw new Error("The GM host must be running to retry pending Rest deliveries.");
-    let sent = 0;
-    let waiting = 0;
-    let blocked = 0;
-    for (const player of this.players.values()) {
-      const regular = this.restAuthority.pendingForPlayer(player.playerId);
-      const coordinated = this.restAuthority.pendingForOthersDeliveries(player.playerId);
-      const total = regular.length + coordinated.length;
-      if (total === 0) continue;
-      if (!player.online || !player.peer || player.peer.closed) {
-        waiting += total;
-        continue;
-      }
-      for (const prepared of regular) {
-        const delivered = player.peer.sendJson(envelope("rest.prepared", { prepared }));
-        if (delivered) sent += 1;
-        else waiting += 1;
-      }
-      for (const delivery of coordinated) {
-        const message = envelope("rest.for-others.prepared", { delivery });
-        if (Buffer.byteLength(JSON.stringify(message), "utf8") > 14 * 1024) {
-          player.peer.sendJson(envelope("request.rejected", {
-            requestId: delivery.prepared.requestId,
-            code: "for-others-patch-too-large",
-            reason: "The prepared recipient patch is too large to transmit. Reduce the number of affected Resources or Counters."
-          }));
-          blocked += 1;
-          continue;
-        }
-        const delivered = player.peer.sendJson(message);
-        if (delivered) sent += 1;
-        else waiting += 1;
-      }
-    }
-    return { sent, waiting, blocked };
-  }
-  getRestStateProposals() {
-    return this.restAuthority.listStateProposals();
-  }
-  getRestCharacterDirectory() {
-    return this.restAuthority.getCharacterDirectory().map((entry) => ({
-      ...entry,
-      playerName: this.players.get(entry.ownerPlayerId)?.displayName ?? "Disconnected player"
-    }));
-  }
-  getForOthersGrants() {
-    return this.restAuthority.listForOthersGrants();
-  }
-  async setForOthersPermission(sourcePlayerId, sourceCharacterId, targetCharacterId, enabled) {
-    const before = this.restAuthority.exportState();
-    this.restAuthority.setForOthersGrant(sourcePlayerId, sourceCharacterId, targetCharacterId, enabled);
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.restAuthority.restoreState(before);
-      throw error;
-    }
-    this.emit({ type: "for-others-permissions-changed" });
-  }
-  async approveRestStateProposal(proposalId) {
-    const proposal = this.restAuthority.listStateProposals().find((item) => item.proposalId === proposalId);
-    if (!proposal) return false;
-    const before = this.restAuthority.exportState();
-    const profile = this.restAuthority.approveStateProposal(proposalId);
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.restAuthority.restoreState(before);
-      throw error;
-    }
-    const owner = this.players.get(proposal.ownerPlayerId);
-    if (owner?.online) owner.peer?.sendJson(envelope("rest.state.approved", {
-      characterId: profile.characterId,
-      revision: profile.snapshot.revision,
-      templateId: profile.templateId,
-      templateFingerprint: profile.templateFingerprint
-    }));
-    if (owner?.online && owner.peer) this.sendApprovedRestCharacterIds(owner.peer, proposal.ownerPlayerId);
-    this.emit({ type: "rest-state-approved", proposalId });
-    return true;
-  }
-  async rejectRestStateProposal(proposalId, reason = "The GM did not approve the initial Rest state.") {
-    const proposal = this.restAuthority.listStateProposals().find((item) => item.proposalId === proposalId);
-    if (!proposal) return false;
-    const before = this.restAuthority.exportState();
-    this.restAuthority.rejectStateProposal(proposalId);
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.restAuthority.restoreState(before);
-      throw error;
-    }
-    const owner = this.players.get(proposal.ownerPlayerId);
-    if (owner?.online) owner.peer?.sendJson(envelope("rest.state.rejected", {
-      characterId: proposal.profile.characterId,
-      reason: reason.slice(0, 200)
-    }));
-    if (owner?.online && owner.peer) this.sendApprovedRestCharacterIds(owner.peer, proposal.ownerPlayerId);
-    this.emit({ type: "rest-state-rejected", proposalId });
-    return true;
-  }
-  getSnapshot() {
-    return {
-      running: this.running,
-      sessionId: this.sessionId,
-      sessionCode: this.sessionCode,
-      port: this.listenPort,
-      bindAddress: this.bindAddress,
-      addresses: getLanAddresses(),
-      pending: [...this.pending.values()].map(({ requestId, displayName, remoteAddress, requestedAt }) => ({ requestId, displayName, remoteAddress, requestedAt })),
-      players: [...this.players.values()].map(({ playerId, displayName, online, connectedAt, lastSeenAt, campaignRosterId }) => ({ playerId, displayName, online, connectedAt, lastSeenAt, ...campaignRosterId ? { campaignRosterId } : {} })),
-      maxPlayers: this.maxPlayers,
-      recoveredFromDisk: this.recoveredFromDisk,
-      persistenceError: this.persistenceError,
-      tlsFingerprint: this.tlsIdentity?.fingerprint ?? null,
-      tlsIdentityPersistent: this.tlsIdentityPersistent
-    };
-  }
-  /** Attach an authenticated non-TCP transport (for example Supabase Realtime) to the same authoritative protocol. */
-  attachExternalPeer(peer, remoteAddress = "external") {
-    if (!this.running || this.stopping) {
-      peer.close(1001, "GM host is not accepting connections");
-      return;
-    }
-    if (peer.closed || this.peers.size >= MAX_OPEN_PEERS) {
-      peer.close(1008, "Host connection capacity reached");
-      return;
-    }
-    this.peers.add(peer);
-    this.firstMessageTimers.set(peer, setTimeout(() => peer.close(1008, "First message timeout"), FIRST_MESSAGE_TIMEOUT_MS));
-    peer.onMessage((raw) => this.handleMessage(peer, raw, remoteAddress.slice(0, 120)));
-    peer.onClose(() => this.handlePeerClose(peer));
-  }
-  async approveJoin(requestId) {
-    const pending = this.pending.get(requestId);
-    if (!pending || !this.running || pending.peer.closed) return false;
-    const playerId = pending.playerId ?? (0, import_node_crypto10.randomUUID)();
-    const existing = this.players.get(playerId);
-    if (this.players.size >= this.maxPlayers && !existing) {
-      this.rejectJoin(requestId, "The session is full.");
-      return false;
-    }
-    clearTimeout(pending.timeout);
-    this.pending.delete(requestId);
-    const resumeToken = (0, import_node_crypto10.randomBytes)(32).toString("base64url");
-    const now = Date.now();
-    if (existing) {
-      const previous = {
-        displayName: existing.displayName,
-        lastSeenAt: existing.lastSeenAt,
-        tokenHash: existing.tokenHash,
-        peer: existing.peer,
-        online: existing.online,
-        campaignRosterId: existing.campaignRosterId
-      };
-      const needsFirstCampaignSheetReview = pending.campaignRosterId !== void 0 && pending.campaignFirstEntry === true;
-      const previousVerified2 = needsFirstCampaignSheetReview ? this.verifiedCharacters.exportState() : null;
-      const previousRest2 = needsFirstCampaignSheetReview ? this.restAuthority.exportState() : null;
-      existing.displayName = pending.displayName;
-      existing.lastSeenAt = now;
-      existing.tokenHash = hashToken(resumeToken);
-      if (pending.campaignRosterId) existing.campaignRosterId = pending.campaignRosterId;
-      if (needsFirstCampaignSheetReview) {
-        this.verifiedCharacters.removePlayer(existing.playerId);
-        this.restAuthority.requireFreshApprovalForPlayer(existing.playerId);
-      }
-      try {
-        await this.persistNow();
-      } catch (error) {
-        existing.displayName = previous.displayName;
-        existing.lastSeenAt = previous.lastSeenAt;
-        existing.tokenHash = previous.tokenHash;
-        existing.peer = previous.peer;
-        existing.online = previous.online;
-        existing.campaignRosterId = previous.campaignRosterId;
-        if (previousVerified2) this.verifiedCharacters.restoreState(previousVerified2);
-        if (previousRest2) this.restAuthority.restoreState(previousRest2);
-        pending.peer.sendJson(envelope("session.rejected", {
-          requestId: pending.requestId,
-          reason: `The GM host could not save this campaign re-entry. Ask the GM to fix host storage and try again. ${error instanceof Error ? error.message.slice(0, 120) : ""}`
-        }));
-        pending.peer.close(1011, "Host could not persist campaign re-entry");
-        return false;
-      }
-      if (pending.peer.closed || !this.running) {
-        existing.displayName = previous.displayName;
-        existing.lastSeenAt = previous.lastSeenAt;
-        existing.tokenHash = previous.tokenHash;
-        existing.peer = previous.peer;
-        existing.online = previous.online;
-        existing.campaignRosterId = previous.campaignRosterId;
-        if (previousVerified2) this.verifiedCharacters.restoreState(previousVerified2);
-        if (previousRest2) this.restAuthority.restoreState(previousRest2);
-        await this.persistNow();
-        return false;
-      }
-      const previousPeer = existing.peer;
-      existing.peer = pending.peer;
-      existing.online = true;
-      if (previousPeer && previousPeer !== pending.peer && !previousPeer.closed) {
-        previousPeer.close(4001, "This campaign player reconnected with their campaign code.");
-      }
-      this.peers.add(pending.peer);
-      pending.peer.onClose(() => this.handlePeerClose(pending.peer));
-      pending.peer.sendJson(envelope("session.approved", { requestId, playerId, resumeToken, role: "player", campaignRosterMember: Boolean(existing.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(existing.campaignRosterId), isFirstCampaignEntry: needsFirstCampaignSheetReview, approvedProfileCount: this.verifiedCharacters.listApproved(existing.playerId).length }) }));
-      this.sendApprovedRestCharacterIds(pending.peer, existing.playerId);
-      this.sendRollHistory(pending.peer, existing.playerId);
-      this.sendRestHistory(pending.peer);
-      this.sendVerifiedCharacterProfiles(pending.peer, existing.playerId);
-      for (const prepared of this.restAuthority.pendingForPlayer(existing.playerId)) pending.peer.sendJson(envelope("rest.prepared", { prepared }));
-      this.sendPendingForOthers(existing.playerId);
-      this.broadcast(envelope("player.connected", { playerId, displayName: existing.displayName }));
-      this.emit({ type: "player-connected", player: this.toPlayerSnapshot(existing) });
-      return true;
-    }
-    const previousVerified = this.verifiedCharacters.exportState();
-    const previousRest = this.restAuthority.exportState();
-    if (pending.campaignRosterId && pending.campaignFirstEntry) {
-      this.verifiedCharacters.removePlayer(playerId);
-      this.restAuthority.requireFreshApprovalForPlayer(playerId);
-    }
-    const player = {
-      playerId,
-      displayName: pending.displayName,
-      online: false,
-      connectedAt: now,
-      lastSeenAt: now,
-      tokenHash: hashToken(resumeToken),
-      peer: null,
-      rollTimes: [],
-      processedRollRequestIds: /* @__PURE__ */ new Set(),
-      restTimes: [],
-      ...pending.campaignRosterId ? { campaignRosterId: pending.campaignRosterId } : {}
-    };
-    this.players.set(playerId, player);
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.players.delete(playerId);
-      this.verifiedCharacters.restoreState(previousVerified);
-      this.restAuthority.restoreState(previousRest);
-      pending.peer.sendJson(envelope("session.rejected", {
-        requestId: pending.requestId,
-        reason: `The GM host could not save this admission. Ask the GM to fix host storage and approve again. ${error instanceof Error ? error.message.slice(0, 120) : ""}`
-      }));
-      pending.peer.close(1011, "Host could not persist player admission");
-      return false;
-    }
-    if (pending.peer.closed || !this.running) {
-      this.players.delete(playerId);
-      this.verifiedCharacters.restoreState(previousVerified);
-      this.restAuthority.restoreState(previousRest);
-      await this.persistNow();
-      return false;
-    }
-    player.online = true;
-    player.peer = pending.peer;
-    this.peers.add(pending.peer);
-    pending.peer.onClose(() => this.handlePeerClose(pending.peer));
-    pending.peer.sendJson(envelope("session.approved", { requestId, playerId, resumeToken, role: "player", campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(player.campaignRosterId), isFirstCampaignEntry: pending.campaignFirstEntry === true, approvedProfileCount: this.verifiedCharacters.listApproved(player.playerId).length }) }));
-    this.sendApprovedRestCharacterIds(pending.peer, player.playerId);
-    this.sendRollHistory(pending.peer, player.playerId);
-    this.sendRestHistory(pending.peer);
-    this.sendVerifiedCharacterProfiles(pending.peer, player.playerId);
-    for (const prepared of this.restAuthority.pendingForPlayer(player.playerId)) pending.peer.sendJson(envelope("rest.prepared", { prepared }));
-    this.sendPendingForOthers(player.playerId);
-    this.broadcast(envelope("player.connected", { playerId, displayName: player.displayName }));
-    this.emit({ type: "player-connected", player: this.toPlayerSnapshot(player) });
-    return true;
-  }
-  async removePlayer(playerId) {
-    const player = this.players.get(playerId);
-    if (!player) return false;
-    const peer = player.peer;
-    const restStateBefore = this.restAuthority.exportState();
-    const verifiedStateBefore = this.verifiedCharacters.exportState();
-    const offlinePlayer = {
-      ...player,
-      online: false,
-      peer: null,
-      rollTimes: [],
-      restTimes: [],
-      processedRollRequestIds: new Set(player.processedRollRequestIds)
-    };
-    player.peer = null;
-    player.online = false;
-    this.players.delete(playerId);
-    this.campaignReturnAttemptTimes.delete(playerId);
-    this.restAuthority.removePlayer(playerId);
-    this.verifiedCharacters.removePlayer(playerId);
-    peer?.close(1008, "Removed by the GM");
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.players.set(playerId, offlinePlayer);
-      this.restAuthority.restoreState(restStateBefore);
-      this.verifiedCharacters.restoreState(verifiedStateBefore);
-      throw error;
-    }
-    this.profileProposalTimes.delete(playerId);
-    this.broadcast(envelope("player.removed", { playerId }));
-    return true;
-  }
-  rejectJoin(requestId, reason = "The GM rejected this connection.") {
-    const pending = this.pending.get(requestId);
-    if (!pending) return false;
-    clearTimeout(pending.timeout);
-    this.pending.delete(requestId);
-    pending.peer.sendJson(envelope("session.rejected", { requestId, reason: reason.slice(0, 200) }));
-    pending.peer.close(1008, "Connection rejected");
-    this.emit({ type: "join-expired", requestId, displayName: pending.displayName });
-    return true;
-  }
-  handleHttp(request, response) {
-    const path = (request.url ?? "/").split("?", 1)[0];
-    if (request.method === "GET" && path === "/health") {
-      jsonResponse(response, 200, { service: "dice-roll-together", protocol: PROTOCOL_VERSION, status: this.running ? "ready" : "stopped" });
-      return;
-    }
-    if (request.method === "GET" && path === "/") {
-      jsonResponse(response, 200, { service: "Dice Roll Together for Statblock Forge", protocol: PROTOCOL_VERSION, websocketPath: "/ws" });
-      return;
-    }
-    jsonResponse(response, 404, { error: "Not found" });
-  }
-  handleUpgrade(request, socket, head) {
-    if (this.stopping || !this.running || (request.url ?? "").split("?", 1)[0] !== "/ws") {
-      socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    if (this.peers.size >= MAX_OPEN_PEERS) {
-      socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    if (!isAllowedOrigin(request.headers.origin)) {
-      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    const upgrade = request.headers.upgrade?.toLowerCase();
-    const connection = request.headers.connection?.toLowerCase().split(/\s*,\s*/);
-    const key = request.headers["sec-websocket-key"];
-    const version = request.headers["sec-websocket-version"];
-    if (upgrade !== "websocket" || !connection?.includes("upgrade") || version !== "13" || typeof key !== "string") {
-      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    let decodedKey;
-    try {
-      decodedKey = Buffer.from(key, "base64");
-    } catch {
-      decodedKey = Buffer.alloc(0);
-    }
-    if (decodedKey.length !== 16) {
-      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    const accept = (0, import_node_crypto10.createHash)("sha1").update(key + WEBSOCKET_GUID).digest("base64");
-    socket.write([
-      "HTTP/1.1 101 Switching Protocols",
-      "Upgrade: websocket",
-      "Connection: Upgrade",
-      `Sec-WebSocket-Accept: ${accept}`,
-      "\r\n"
-    ].join("\r\n"));
-    const peer = new WebSocketPeer(socket);
-    this.peers.add(peer);
-    this.firstMessageTimers.set(peer, setTimeout(() => peer.close(1008, "First message timeout"), FIRST_MESSAGE_TIMEOUT_MS));
-    peer.onMessage((raw) => this.handleMessage(peer, raw, request.socket.remoteAddress ?? "unknown"));
-    peer.onClose(() => this.handlePeerClose(peer));
-    if (head.length > 0) {
-      peer.acceptInitialData(head);
-    }
-  }
-  handleMessage(peer, raw, remoteAddress) {
-    const now = Date.now();
-    const timestamps = (this.messageTimes.get(peer) ?? []).filter((timestamp) => now - timestamp < MESSAGE_WINDOW_MS);
-    timestamps.push(now);
-    this.messageTimes.set(peer, timestamps);
-    if (timestamps.length > MESSAGE_LIMIT_PER_WINDOW) {
-      peer.close(1008, "Message rate limit exceeded");
-      return;
-    }
-    let value;
-    try {
-      value = JSON.parse(raw);
-    } catch {
-      peer.sendJson(envelope("request.rejected", { requestId: "", reason: "Message must be valid JSON." }));
-      return;
-    }
-    if (!isProtocolInput(value)) {
-      peer.sendJson(envelope("request.rejected", { requestId: "", reason: "Unsupported protocol envelope." }));
-      return;
-    }
-    if (value.type === "session.join") {
-      void this.handleJoin(peer, value.messageId, value.payload, remoteAddress);
-      return;
-    }
-    if (value.type === "session.resume") {
-      void this.handleResume(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "dice.pool.request") {
-      void this.handleDicePoolRequest(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "template.dice-set.request") {
-      this.handleTemplateDiceSetRequest(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "campaign.return.request") {
-      void this.handleCampaignReturnRequest(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "dice.field.roll") {
-      void this.handleVerifiedDiceFieldRoll(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "character.profile.challenge.request") {
-      this.handleCharacterProfileChallengeRequest(peer, value.messageId);
-      return;
-    }
-    if (value.type === "character.profile.propose") {
-      void this.handleCharacterProfilePropose(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "rest.profile.sync") {
-      void this.handleRestProfileSync(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "rest.for-others.targets.request") {
-      this.handleForOthersTargetsRequest(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "rest.request") {
-      void this.handleRestRequest(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "rest.commit.ack") {
-      void this.handleRestCommitAck(peer, value.messageId, value.payload);
-      return;
-    }
-    if (value.type === "rest.for-others.commit.ack") {
-      void this.handleForOthersCommitAck(peer, value.messageId, value.payload);
-      return;
-    }
-    peer.sendJson(envelope("request.rejected", { requestId: value.messageId, reason: "This request type is not enabled by this server version." }));
-  }
-  async handleCampaignReturnRequest(peer, requestId, payload) {
-    const player = [...this.players.values()].find((item) => item.peer === peer);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "Join and receive GM approval before redeeming a campaign return code." }));
-      return;
-    }
-    const now = Date.now();
-    const attempts = (this.campaignReturnAttemptTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < 6e4);
-    if (attempts.length >= 5) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "Too many campaign return-code attempts. Try again in one minute." }));
-      return;
-    }
-    attempts.push(now);
-    this.campaignReturnAttemptTimes.set(player.playerId, attempts);
-    const code = typeof payload.code === "string" ? payload.code : "";
-    if (!this.campaignReturnCodeHandler || code.length > 32) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "Campaign return codes are not available in this session." }));
-      return;
-    }
-    const previousRosterId = player.campaignRosterId;
-    const previousVerified = this.verifiedCharacters.exportState();
-    const previousRest = this.restAuthority.exportState();
-    try {
-      const result = await this.campaignReturnCodeHandler(player.playerId, player.displayName, code);
-      if (!/^[0-9a-f-]{36}$/i.test(result.campaignPlayerId)) {
-        throw new Error("The campaign roster identity is invalid. Ask the GM to generate a fresh entry code.");
-      }
-      const firstCampaignEntry = result.firstCampaignEntry === true;
-      if (firstCampaignEntry) {
-        this.verifiedCharacters.removePlayer(player.playerId);
-        this.restAuthority.requireFreshApprovalForPlayer(player.playerId);
-      }
-      player.campaignRosterId = result.campaignPlayerId;
-      try {
-        await this.persistNow();
-      } catch (error) {
-        if (previousRosterId) player.campaignRosterId = previousRosterId;
-        else delete player.campaignRosterId;
-        this.verifiedCharacters.restoreState(previousVerified);
-        this.restAuthority.restoreState(previousRest);
-        throw error;
-      }
-      const campaignRequiresCharacterApproval = campaignSheetApprovalRequired({ isCampaignMember: true, isFirstCampaignEntry: firstCampaignEntry, approvedProfileCount: this.verifiedCharacters.listApproved(player.playerId).length });
-      const { firstCampaignEntry: _firstCampaignEntry, ...publicResult } = result;
-      peer.sendJson(envelope("campaign.return.accepted", {
-        requestId,
-        ...publicResult,
-        campaignRosterMember: true,
-        campaignRequiresCharacterApproval
-      }));
-      this.sendApprovedRestCharacterIds(peer, player.playerId);
-      this.sendVerifiedCharacterProfiles(peer, player.playerId);
-      if (previousRosterId !== result.campaignPlayerId) this.emit({ type: "player-connected", player: this.toPlayerSnapshot(player) });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : "The campaign return code could not be redeemed.";
-      peer.sendJson(envelope("request.rejected", { requestId, reason: reason.slice(0, 240) }));
-    }
-  }
-  async handleJoin(peer, clientMessageId, payload, remoteAddress) {
-    const now = Date.now();
-    this.joinAttemptTimes = this.joinAttemptTimes.filter((timestamp) => now - timestamp < 6e4);
-    this.joinAttemptTimes.push(now);
-    if (this.joinAttemptTimes.length > GLOBAL_JOIN_LIMIT_PER_MINUTE) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "The host is temporarily limiting new join attempts. Try again in one minute." }));
-      peer.close(1008, "Join rate limited");
-      return;
-    }
-    const code = typeof payload.sessionCode === "string" ? payload.sessionCode.replace(/\s+/g, "").toUpperCase() : "";
-    let displayName = cleanDisplayName(payload.displayName);
-    const campaignReturnCode = typeof payload.campaignReturnCode === "string" ? payload.campaignReturnCode.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
-    if (!this.sessionCode || !equalSecret(code, this.sessionCode)) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Invalid session code." }));
-      peer.close(1008, "Invalid session code");
-      return;
-    }
-    if ([...this.pending.values()].some((item) => item.peer === peer) || [...this.players.values()].some((item) => item.peer === peer)) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This connection already submitted a join request." }));
-      return;
-    }
-    let campaignPlayerId;
-    let campaignRosterId;
-    let claimCampaignFirstEntry = false;
-    if (campaignReturnCode) {
-      if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/.test(campaignReturnCode) || !this.campaignReturnCodeHandler) {
-        peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This campaign entry code is invalid or unavailable. Ask the GM to generate a fresh code." }));
-        peer.close(1008, "Invalid campaign entry code");
-        return;
-      }
-      const attempts = (this.campaignReturnAttemptTimes.get(remoteAddress) ?? []).filter((timestamp) => now - timestamp < 6e4);
-      if (attempts.length >= 5) {
-        peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Too many campaign entry-code attempts. Try again in one minute." }));
-        peer.close(1008, "Campaign entry rate limited");
-        return;
-      }
-      attempts.push(now);
-      this.campaignReturnAttemptTimes.set(remoteAddress, attempts);
-      const reservedPlayerId = (0, import_node_crypto10.randomUUID)();
-      try {
-        const claim = await this.campaignReturnCodeHandler(reservedPlayerId, displayName ?? "", campaignReturnCode);
-        displayName = cleanDisplayName(claim.playerName);
-        if (!displayName) throw new Error("The campaign roster entry has an invalid player name.");
-        if (!/^[0-9a-f-]{36}$/i.test(claim.campaignPlayerId)) throw new Error("The campaign roster identity is invalid. Ask the GM to regenerate the entry code.");
-        campaignRosterId = claim.campaignPlayerId;
-        claimCampaignFirstEntry = claim.firstCampaignEntry === true;
-        campaignPlayerId = claim.previousPlayerId && /^[0-9a-f-]{36}$/i.test(claim.previousPlayerId) ? claim.previousPlayerId : reservedPlayerId;
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : "The campaign entry code could not be verified.";
-        peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: reason.slice(0, 240) }));
-        peer.close(1008, "Campaign entry code rejected");
-        return;
-      }
-    } else if (!displayName) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Enter a valid display name or use a GM-issued campaign entry code." }));
-      peer.close(1008, "Invalid display name");
-      return;
-    }
-    if (peer.closed || !this.running) return;
-    if (this.pending.size + this.players.size >= this.maxPlayers && !(campaignPlayerId && this.players.has(campaignPlayerId))) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "The session is full." }));
-      peer.close(1008, "Session full");
-      return;
-    }
-    if (campaignRosterId && this.campaignRosterJoinLocks.has(campaignRosterId)) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This campaign player is already joining. Wait a moment and try again." }));
-      peer.close(1008, "Campaign player join already pending");
-      return;
-    }
-    if (campaignRosterId) this.campaignRosterJoinLocks.add(campaignRosterId);
-    const firstMessageTimer = this.firstMessageTimers.get(peer);
-    if (firstMessageTimer) clearTimeout(firstMessageTimer);
-    this.firstMessageTimers.delete(peer);
-    const requestId = (0, import_node_crypto10.randomUUID)();
-    const request = {
-      requestId,
-      displayName,
-      remoteAddress: remoteAddress.slice(0, 80),
-      requestedAt: Date.now(),
-      peer,
-      ...campaignPlayerId ? { playerId: campaignPlayerId } : {},
-      ...campaignRosterId ? { campaignRosterId, campaignFirstEntry: claimCampaignFirstEntry } : {},
-      timeout: setTimeout(() => {
-        if (!this.pending.has(requestId)) return;
-        this.pending.delete(requestId);
-        peer.sendJson(envelope("session.rejected", { requestId, reason: "The request expired. Ask the GM to approve a new connection." }));
-        peer.close(1008, "Join request expired");
-        this.emit({ type: "join-expired", requestId, displayName: request.displayName });
-      }, this.joinTimeoutMs)
-    };
-    this.pending.set(requestId, request);
-    peer.sendJson(envelope("session.pending", { requestId }));
-    if (campaignPlayerId) {
-      try {
-        await this.approveJoin(requestId);
-      } finally {
-        if (campaignRosterId) this.campaignRosterJoinLocks.delete(campaignRosterId);
-      }
-      return;
-    }
-    this.emit({ type: "join-request", request: { requestId, displayName: request.displayName, remoteAddress: request.remoteAddress, requestedAt: request.requestedAt } });
-  }
-  async handleResume(peer, clientMessageId, payload) {
-    const token = typeof payload.resumeToken === "string" ? payload.resumeToken : "";
-    if (token.length < 32 || token.length > 256) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "Invalid resume token." }));
-      peer.close(1008, "Invalid resume token");
-      return;
-    }
-    const tokenHash = hashToken(token);
-    const player = [...this.players.values()].find((candidate) => equalSecret(candidate.tokenHash, tokenHash));
-    if (!player) {
-      peer.sendJson(envelope("session.rejected", { requestId: clientMessageId, reason: "This resume token is no longer valid." }));
-      peer.close(1008, "Invalid resume token");
-      return;
-    }
-    if (player.peer && player.peer !== peer) player.peer.close(4001, "Connection resumed elsewhere");
-    const firstMessageTimer = this.firstMessageTimers.get(peer);
-    if (firstMessageTimer) clearTimeout(firstMessageTimer);
-    this.firstMessageTimers.delete(peer);
-    const previousTokenHash = player.tokenHash;
-    const rotatedToken = (0, import_node_crypto10.randomBytes)(32).toString("base64url");
-    player.tokenHash = hashToken(rotatedToken);
-    player.peer = peer;
-    player.online = false;
-    player.lastSeenAt = Date.now();
-    try {
-      await this.persistNow();
-    } catch (error) {
-      player.tokenHash = previousTokenHash;
-      player.peer = null;
-      player.online = false;
-      peer.sendJson(envelope("session.rejected", {
-        requestId: clientMessageId,
-        reason: `The GM host could not save reconnection state. Retry after host storage is available. ${error instanceof Error ? error.message.slice(0, 120) : ""}`
-      }));
-      peer.close(1011, "Host could not persist reconnection");
-      return;
-    }
-    if (peer.closed || !this.running) {
-      player.tokenHash = previousTokenHash;
-      player.peer = null;
-      player.online = false;
-      await this.persistNow();
-      return;
-    }
-    player.online = true;
-    this.peers.add(peer);
-    peer.onClose(() => this.handlePeerClose(peer));
-    peer.sendJson(envelope("session.approved", { requestId: clientMessageId, playerId: player.playerId, resumeToken: rotatedToken, role: "player", campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: Boolean(player.campaignRosterId && this.verifiedCharacters.listApproved(player.playerId).length === 0) }));
-    this.sendApprovedRestCharacterIds(peer, player.playerId);
-    this.sendRollHistory(peer, player.playerId);
-    this.sendRestHistory(peer);
-    this.sendVerifiedCharacterProfiles(peer, player.playerId);
-    for (const prepared of this.restAuthority.pendingForPlayer(player.playerId)) peer.sendJson(envelope("rest.prepared", { prepared }));
-    this.sendPendingForOthers(player.playerId);
-    this.broadcast(envelope("player.connected", { playerId: player.playerId, displayName: player.displayName }));
-    this.emit({ type: "player-connected", player: this.toPlayerSnapshot(player) });
-  }
-  getCharacterProfileProposals() {
-    return this.verifiedCharacters.listProposals();
-  }
-  getApprovedCharacterProfiles(playerId) {
-    return this.verifiedCharacters.listApproved(playerId);
-  }
-  getTrustedTemplateContracts() {
-    return this.verifiedCharacters.listTrustedTemplates();
-  }
-  async syncTrustedTemplateContracts(contracts) {
-    const previousVerified = this.verifiedCharacters.exportState();
-    const previousRest = this.restAuthority.exportState();
-    try {
-      const result = this.verifiedCharacters.syncTrustedTemplates(contracts);
-      const restFingerprints = new Map(contracts.map((contract) => [contract.templateId, contract.restFingerprint]));
-      const executionFingerprints = new Map(contracts.map((contract) => [contract.templateId, contract.fingerprint]));
-      const removedRestProfiles = this.restAuthority.pruneProfilesAgainstTemplates(restFingerprints, executionFingerprints);
-      await this.persistNow();
-      return { ...result, removedRestProfiles };
-    } catch (error) {
-      this.verifiedCharacters.restoreState(previousVerified);
-      this.restAuthority.restoreState(previousRest);
-      throw error;
-    }
-  }
-  async approveCharacterProfile(proposalId, authoritativeValues = {}) {
-    const before = this.verifiedCharacters.exportState();
-    const approved = this.verifiedCharacters.approve(proposalId, authoritativeValues);
-    const owner = this.players.get(approved.ownerPlayerId);
-    try {
-      await this.persistNow();
-      if (owner?.campaignRosterId && this.campaignCharacterApprovalHandler) {
-        await this.campaignCharacterApprovalHandler(owner.campaignRosterId);
-      }
-    } catch (error) {
-      this.verifiedCharacters.restoreState(before);
-      try {
-        await this.persistNow();
-      } catch {
-      }
-      throw error;
-    }
-    if (owner?.online) owner.peer?.sendJson(envelope("character.profile.approved", { profile: toPublicApprovedCharacterProfile(approved) }));
-    this.emit({ type: "character-profile-approved", profileId: approved.profileId });
-    return true;
-  }
-  async rejectCharacterProfile(proposalId, reason = "The GM did not approve this character profile.") {
-    const proposal = this.verifiedCharacters.getProposal(proposalId);
-    if (!proposal) return false;
-    const before = this.verifiedCharacters.exportState();
-    this.verifiedCharacters.reject(proposalId);
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.verifiedCharacters.restoreState(before);
-      throw error;
-    }
-    const owner = this.players.get(proposal.ownerPlayerId);
-    if (owner?.online) owner.peer?.sendJson(envelope("character.profile.rejected", {
-      proposalId,
-      characterId: proposal.profile.characterId,
-      reason: reason.slice(0, 200)
-    }));
-    this.emit({ type: "character-profile-rejected", proposalId });
-    return true;
-  }
-  async revokeCharacterProfile(playerId, characterId) {
-    const before = this.verifiedCharacters.exportState();
-    const changed = this.verifiedCharacters.revoke(playerId, characterId);
-    if (!changed) return false;
-    try {
-      await this.persistNow();
-    } catch (error) {
-      this.verifiedCharacters.restoreState(before);
-      throw error;
-    }
-    const player = this.players.get(playerId);
-    if (player?.online) player.peer?.sendJson(envelope("character.profile.rejected", {
-      proposalId: "",
-      characterId,
-      reason: "The GM revoked this character verification."
-    }));
-    return true;
-  }
-  handleCharacterProfileChallengeRequest(peer, requestId) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "profile-challenge-rejected", reason: "You must be an approved, connected player to request a character-verification challenge." }));
-      return;
-    }
-    const now = Date.now();
-    const recent = (this.profileChallengeTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < 6e4);
-    if (recent.length >= 6) {
-      this.profileChallengeTimes.set(player.playerId, recent);
-      peer.sendJson(envelope("request.rejected", { requestId, code: "profile-challenge-rate-limited", reason: "Character-verification challenge requests are temporarily rate limited." }));
-      return;
-    }
-    recent.push(now);
-    this.profileChallengeTimes.set(player.playerId, recent);
-    try {
-      const challenge = this.verifiedCharacters.issueChallenge(player.playerId);
-      peer.sendJson(envelope("character.profile.challenge", { requestId, challenge }));
-    } catch (error) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "profile-challenge-rejected",
-        reason: error instanceof Error ? error.message.slice(0, 200) : "The host could not issue a verification challenge."
-      }));
-    }
-  }
-  async handleCharacterProfilePropose(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "profile-proposal-rejected", reason: "You must be an approved, connected player to submit a character profile." }));
-      return;
-    }
-    const now = Date.now();
-    const recent = (this.profileProposalTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < PROFILE_PROPOSAL_WINDOW_MS);
-    if (recent.length >= PROFILE_PROPOSAL_LIMIT_PER_WINDOW) {
-      this.profileProposalTimes.set(player.playerId, recent);
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "profile-proposal-rate-limited",
-        reason: "Character verification requests are limited to three per minute. Wait before submitting another profile."
-      }));
-      return;
-    }
-    recent.push(now);
-    this.profileProposalTimes.set(player.playerId, recent);
-    const previous = this.verifiedCharacters.exportState();
-    try {
-      const proposal = this.verifiedCharacters.propose(player.playerId, player.displayName, payload.profile);
-      await this.persistNow();
-      peer.sendJson(envelope("character.profile.pending", {
-        requestId,
-        proposalId: proposal.proposalId,
-        characterId: proposal.profile.characterId,
-        characterName: proposal.profile.characterName,
-        fieldCount: proposal.hostFields.length
-      }));
-      this.emit({ type: "character-profile-proposed", proposalId: proposal.proposalId });
-    } catch (error) {
-      this.verifiedCharacters.restoreState(previous);
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "profile-proposal-rejected",
-        reason: error instanceof Error ? error.message.slice(0, 240) : "The host rejected this character profile."
-      }));
-    }
-  }
-  sendVerifiedCharacterProfiles(peer, playerId) {
-    for (const profile of this.verifiedCharacters.listApproved(playerId)) {
-      peer.sendJson(envelope("character.profile.approved", { profile: toPublicApprovedCharacterProfile(profile) }));
-    }
-  }
-  sendApprovedRestCharacterIds(peer, playerId) {
-    peer.sendJson(envelope("rest.approved.characters", {
-      characterIds: this.restAuthority.getApprovedCharacterIds(playerId)
-    }));
-  }
-  async handleVerifiedDiceFieldRoll(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "You must be an approved, connected player to roll." }));
-      return;
-    }
-    const characterId = typeof payload.characterId === "string" ? payload.characterId : "";
-    const characterName = cleanDisplayName(payload.characterName);
-    const fieldKey = typeof payload.fieldKey === "string" ? payload.fieldKey.trim() : "";
-    const sourceRevision = typeof payload.sourceRevision === "string" ? payload.sourceRevision : "";
-    const templateId = typeof payload.templateId === "string" ? payload.templateId : "";
-    const templateFingerprint = typeof payload.templateFingerprint === "string" ? payload.templateFingerprint : "";
-    const visibility = payload.visibility;
-    const referenceValues = payload.referenceValues;
-    const linkFormula = typeof payload.linkFormula === "string" ? payload.linkFormula.trim() : "";
-    const linkLabel = typeof payload.linkLabel === "string" ? cleanDisplayName(payload.linkLabel)?.slice(0, 80) ?? "" : "";
-    const prependTemplateDefaultDice = payload.prependTemplateDefaultDice === true;
-    const requestedAdvantage = payload.requestedAdvantage;
-    if (payload.prependTemplateDefaultDice !== void 0 && typeof payload.prependTemplateDefaultDice !== "boolean" || prependTemplateDefaultDice && !linkFormula || requestedAdvantage !== void 0 && !isRequestedAdvantage(requestedAdvantage)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The queued roll modifier request is invalid." }));
-      return;
-    }
-    if (!isOpaqueCharacterId(characterId) || !characterName || !fieldKey || fieldKey.length > 100 || !sourceRevision || sourceRevision.length > 128 || !templateId || templateId.length > 128 || templateFingerprint !== "" && !/^[a-f0-9]{64}$/.test(templateFingerprint) || !isRollVisibility(visibility) || !isRecord13(referenceValues) || Object.keys(referenceValues).length > 80 || Object.values(referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9) || payload.linkFormula !== void 0 && (!linkFormula || linkFormula.length > 500) || payload.linkLabel !== void 0 && (!linkLabel || linkLabel.length > 80)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The Template Dice Field request is invalid." }));
-      return;
-    }
-    const trustedTemplate = this.verifiedCharacters.getTrustedTemplate(templateId);
-    if (!trustedTemplate || templateFingerprint && trustedTemplate.fingerprint !== templateFingerprint) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "trusted-template-mismatch", reason: "The GM has not selected this Template for the session, or its execution fingerprint changed." }));
-      return;
-    }
-    if (linkFormula) {
-      const genericLink = fieldKey === FORGE_GENERIC_ROLL_LINK_FIELD_KEY;
-      const field2 = genericLink ? void 0 : trustedTemplate.fields.find((item) => item.key === fieldKey);
-      if (!field2 && !genericLink) {
-        peer.sendJson(envelope("request.rejected", { requestId, code: "roll-link-field-not-in-template", reason: "This roll link does not belong to a Field in the GM-selected Template." }));
-        return;
-      }
-      let formulaToRoll = linkFormula;
-      if (prependTemplateDefaultDice) {
-        try {
-          formulaToRoll = prependTemplateDefaultDiceToQueuedFormula(formulaToRoll, trustedTemplate.diceSet);
-        } catch (error) {
-          peer.sendJson(envelope("request.rejected", { requestId, code: "template-default-dice-unavailable", reason: error instanceof Error ? error.message.slice(0, 200) : "The GM Template Dice Set has no valid default dice." }));
-          return;
-        }
-      }
-      formulaToRoll = applyRequestedAdvantage(formulaToRoll, requestedAdvantage);
-      const parsedLink = parseForgeDiceFormula(formulaToRoll);
-      if (!parsedLink.ok) {
-        peer.sendJson(envelope("request.rejected", { requestId, code: "roll-link-formula-invalid", reason: `Invalid Forge roll link formula: ${parsedLink.message}` }));
-        return;
-      }
-      const label = typeof field2?.label === "string" && field2.label.trim() ? field2.label.trim().slice(0, 80) : linkLabel || "Statblock roll";
-      await this.executeRoll(peer, player, requestId, {
-        characterId,
-        characterName,
-        label,
-        formula: formulaToRoll,
-        diceSet: trustedTemplate.diceSet,
-        visibility,
-        sendToAtlas: true
-      });
-      return;
-    }
-    const field = trustedTemplate.diceFields.find((item) => item.fieldKey === fieldKey);
-    if (!field) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-not-in-template", reason: "This Field has no formula in the GM-selected Template." }));
-      return;
-    }
-    const expectedReferences = [...field.references].sort();
-    const suppliedReferences = Object.keys(referenceValues).sort();
-    if (expectedReferences.length !== suppliedReferences.length || expectedReferences.some((reference, index) => reference !== suppliedReferences[index])) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-references-mismatch", reason: "The character values do not match the references required by this Template Field. Refresh the statblock and try again." }));
-      return;
-    }
-    let formula;
-    try {
-      formula = resolveApprovedDiceFieldFormula({
-        fieldKey: field.fieldKey,
-        label: field.label,
-        hostFormula: field.formula,
-        references: field.references
-      }, referenceValues, trustedTemplate.fieldKeys);
-    } catch (error) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "template-formula-invalid",
-        reason: error instanceof Error ? error.message.slice(0, 200) : "The Template formula could not be resolved with this character values snapshot."
-      }));
-      return;
-    }
-    formula = applyRequestedAdvantage(formula, requestedAdvantage);
-    await this.executeRoll(peer, player, requestId, {
-      characterId,
-      characterName,
-      label: field.label,
-      formula,
-      diceSet: trustedTemplate.diceSet,
-      visibility,
-      sendToAtlas: true
-    });
-  }
-  /** Executes a GM-local Forge roll link from any rendered Field, without a per-roll approval step. */
-  async rollForgeLinkAsGM(input) {
-    if (!this.running || this.stopping) throw new Error("Start the GM session before rolling from a Forge statblock.");
-    if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.formula !== "string" || !input.formula.trim() || input.formula.length > 500 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || input.prependTemplateDefaultDice !== void 0 && typeof input.prependTemplateDefaultDice !== "boolean" || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
-      throw new Error("The direct Forge roll-link request is invalid.");
-    }
-    const duplicate = this.rollLog.list().find((entry2) => entry2.requestId === input.requestId);
-    if (duplicate) return duplicate;
-    const contract = this.verifiedCharacters.getTrustedTemplate(input.templateId);
-    if (!contract || contract.fingerprint !== input.templateFingerprint) {
-      throw new Error("This Template is not selected for the session or its fingerprint changed.");
-    }
-    const genericLink = input.fieldKey === FORGE_GENERIC_ROLL_LINK_FIELD_KEY;
-    const field = genericLink ? void 0 : contract.fields.find((candidate) => candidate.key === input.fieldKey);
-    if (!field && !genericLink) throw new Error("This roll link does not belong to a Field in the GM-selected Template.");
-    let formulaToRoll = input.formula.trim();
-    if (input.prependTemplateDefaultDice) {
-      formulaToRoll = prependTemplateDefaultDiceToQueuedFormula(formulaToRoll, contract.diceSet);
-    }
-    formulaToRoll = applyRequestedAdvantage(formulaToRoll, input.requestedAdvantage);
-    const parsed = parseForgeDiceFormula(formulaToRoll);
-    if (!parsed.ok) throw new Error(`Invalid Forge roll link formula: ${parsed.message}`);
-    const label = typeof field?.label === "string" && field.label.trim() ? field.label.trim().slice(0, 80) : (typeof input.linkLabel === "string" ? cleanDisplayName(input.linkLabel)?.slice(0, 80) : null) || "Statblock roll";
-    const gmPlayer = {
-      playerId: "gm",
-      displayName: "GM",
-      online: true,
-      connectedAt: Date.now(),
-      lastSeenAt: Date.now(),
-      tokenHash: "",
-      peer: null,
-      rollTimes: [],
-      processedRollRequestIds: /* @__PURE__ */ new Set(),
-      restTimes: []
-    };
-    await this.executeRoll(null, gmPlayer, input.requestId, {
-      characterId: input.characterId,
-      characterName: cleanDisplayName(input.characterName),
-      label,
-      formula: formulaToRoll,
-      diceSet: contract.diceSet,
-      visibility: "public",
-      sendToAtlas: true,
-      localCharacterPath: input.localCharacterPath
-    });
-    const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
-    if (!entry) throw new Error("The GM host did not publish the Forge roll-link result.");
-    return entry;
-  }
-  /** Executes a GM-local Forge Dice Field directly, without a network approval step. */
-  async rollDiceFieldAsGM(input) {
-    if (!this.running || this.stopping) throw new Error("Start the GM session before rolling from a Forge statblock.");
-    if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || !isRecord13(input.referenceValues) || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
-      throw new Error("The direct Forge Dice Field roll request is invalid.");
-    }
-    const duplicate = this.rollLog.list().find((entry2) => entry2.requestId === input.requestId);
-    if (duplicate) return duplicate;
-    const contract = this.verifiedCharacters.getTrustedTemplate(input.templateId);
-    if (!contract || contract.fingerprint !== input.templateFingerprint) {
-      throw new Error("This Template is not selected for the session or its fingerprint changed.");
-    }
-    const field = contract.diceFields.find((candidate) => candidate.fieldKey === input.fieldKey);
-    if (!field) throw new Error("This Field has no executable formula in the GM-selected Template.");
-    const expectedReferences = [...field.references].sort();
-    const suppliedReferences = Object.keys(input.referenceValues).sort();
-    if (expectedReferences.length !== suppliedReferences.length || expectedReferences.some((reference, index) => reference !== suppliedReferences[index]) || Object.values(input.referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9)) {
-      throw new Error("The character values do not match the references required by this Template Field.");
-    }
-    const formula = applyRequestedAdvantage(resolveApprovedDiceFieldFormula({
-      fieldKey: field.fieldKey,
-      label: field.label,
-      hostFormula: field.formula,
-      references: field.references
-    }, input.referenceValues, contract.fieldKeys), input.requestedAdvantage);
-    const gmPlayer = {
-      playerId: "gm",
-      displayName: "GM",
-      online: true,
-      connectedAt: Date.now(),
-      lastSeenAt: Date.now(),
-      tokenHash: "",
-      peer: null,
-      rollTimes: [],
-      processedRollRequestIds: /* @__PURE__ */ new Set(),
-      restTimes: []
-    };
-    await this.executeRoll(null, gmPlayer, input.requestId, {
-      characterId: input.characterId,
-      characterName: cleanDisplayName(input.characterName),
-      label: field.label,
-      formula,
-      diceSet: contract.diceSet,
-      visibility: "public",
-      sendToAtlas: true,
-      localCharacterPath: input.localCharacterPath
-    });
-    const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
-    if (!entry) throw new Error("The GM host did not publish the Forge Dice Field roll.");
-    return entry;
-  }
-  async executeRoll(peer, player, requestId, input) {
-    if (player.processedRollRequestIds.has(requestId) || this.rollLog.list().some((entry2) => entry2.requestId === requestId)) {
-      peer?.sendJson(envelope("request.rejected", { requestId, reason: "This roll request was already processed." }));
-      return;
-    }
-    const now = Date.now();
-    player.rollTimes = player.rollTimes.filter((timestamp) => now - timestamp < ROLL_WINDOW_MS);
-    if (player.rollTimes.length >= ROLL_LIMIT_PER_WINDOW) {
-      peer?.sendJson(envelope("request.rejected", { requestId, reason: "Roll rate limit exceeded. Please wait before rolling again." }));
-      return;
-    }
-    player.rollTimes.push(now);
-    const parsed = parseForgeDiceFormula(input.formula);
-    if (!parsed.ok) {
-      peer?.sendJson(envelope("request.rejected", { requestId, code: "verified-formula-invalid", reason: `Invalid GM Template Dice Formula: ${parsed.message}` }));
-      if (!peer) throw new Error(`Invalid GM Template Dice Formula: ${parsed.message}`);
-      return;
-    }
-    if (parsed.requestedAdvantage && !input.diceSet) {
-      const reason = "Advantage/Disadvantage requires a Dice Set that defines its behavior.";
-      peer?.sendJson(envelope("request.rejected", { requestId, code: "dice-set-required-for-advantage", reason }));
-      if (!peer) throw new Error(reason);
-      return;
-    }
-    let result;
-    try {
-      result = input.sendToAtlas && this.atlasRollExecutor ? await this.atlasRollExecutor({
-        formula: input.formula,
-        ...input.diceSet ? { diceSet: input.diceSet } : {},
-        characterId: input.characterId,
-        characterName: input.characterName,
-        fieldLabel: input.label,
-        localCharacterPath: input.localCharacterPath
-      }) : null;
-      if (!result) result = input.diceSet ? rollForgeFormulaWithDiceSet(input.formula, input.diceSet) : rollForgeFormula(input.formula);
-    } catch (error) {
-      peer?.sendJson(envelope("request.rejected", { requestId, reason: error instanceof Error ? error.message.slice(0, 200) : "The formula could not be rolled." }));
-      if (!peer) throw error;
-      return;
-    }
-    const entry = {
-      eventId: (0, import_node_crypto10.randomUUID)(),
-      requestId,
-      playerId: player.playerId,
-      playerName: player.displayName,
-      characterId: input.characterId,
-      characterName: input.characterName,
-      label: input.label,
-      formula: input.formula,
-      result,
-      visibility: input.visibility,
-      createdAt: Date.now()
-    };
-    const resultEnvelope = envelope("roll.result", { entry });
-    if (Buffer.byteLength(JSON.stringify(resultEnvelope), "utf8") > 12 * 1024 || result.rolls.length > 120) {
-      peer?.sendJson(envelope("request.rejected", { requestId, reason: "This roll result is too detailed to share in one event. Reduce the number of dice or modifiers." }));
-      if (!peer) throw new Error("The Atlas roll result is too detailed to share in one event.");
-      return;
-    }
-    player.processedRollRequestIds.add(requestId);
-    while (player.processedRollRequestIds.size > 500) {
-      const oldest = player.processedRollRequestIds.values().next().value;
-      if (!oldest) break;
-      player.processedRollRequestIds.delete(oldest);
-    }
-    this.rollLog.add(entry);
-    try {
-      await this.persistNow();
-    } catch {
-      this.rollLog.remove(entry.eventId);
-      player.processedRollRequestIds.delete(requestId);
-      peer?.sendJson(envelope("request.rejected", { requestId, code: "host-persistence-failed", reason: "The GM host could not durably save this roll, so it was not published." }));
-      if (!peer) throw new Error("The GM host could not durably save this roll.");
-      return;
-    }
-    this.emit({ type: "roll-created", entry });
-    peer?.sendJson(envelope("roll.accepted", { requestId, eventId: entry.eventId, visibility: input.visibility }));
-    if (input.visibility === "public") {
-      if (peer) {
-        peer.sendJson(resultEnvelope);
-        this.broadcastExcept(resultEnvelope, peer);
-      } else {
-        this.broadcast(resultEnvelope);
-      }
-    } else if (input.visibility === "private") {
-      peer?.sendJson(resultEnvelope);
-    }
-  }
-  handleForOthersTargetsRequest(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "for-others-targets-rejected", reason: "You must be an approved, connected player to request For Others targets." }));
-      return;
-    }
-    const sourceCharacterId = typeof payload.sourceCharacterId === "string" ? payload.sourceCharacterId : "";
-    if (!isOpaqueCharacterId(sourceCharacterId)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "for-others-targets-rejected", reason: "The source character alias is invalid." }));
-      return;
-    }
-    if (player.campaignRosterId && !this.verifiedCharacters.getApproved(player.playerId, sourceCharacterId)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "campaign-character-approval-required", reason: "Submit this campaign character sheet and wait for GM approval before using Rest." }));
-      return;
-    }
-    const targets = this.restAuthority.listForOthersTargets(player.playerId, sourceCharacterId).filter((target) => {
-      const owner = this.players.get(target.ownerPlayerId);
-      return owner?.online === true && (!owner.campaignRosterId || Boolean(this.verifiedCharacters.getApproved(owner.playerId, target.characterId)));
-    }).map((target) => ({
-      characterId: target.characterId,
-      characterName: target.characterName.slice(0, 80),
-      playerName: (this.players.get(target.ownerPlayerId)?.displayName ?? "Player").slice(0, 40)
-    }));
-    peer.sendJson(envelope("rest.for-others.targets", { requestId, targets }));
-  }
-  async handleRestProfileSync(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "rest-profile-rejected", reason: "You must be an approved, connected player to sync a Rest profile." }));
-      return;
-    }
-    if (!isRecord13(payload.profile) || payload.profile.version !== 2 || !isOpaqueCharacterId(payload.profile.characterId) || !isRemoteRestProfile(payload.profile) || typeof payload.profile.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(payload.profile.restFingerprint)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "rest-profile-rejected", reason: "The Rest profile is invalid or exceeds the supported 8 KB limit." }));
-      return;
-    }
-    try {
-      const incoming = payload.profile;
-      if (player.campaignRosterId && !this.verifiedCharacters.getApproved(player.playerId, incoming.characterId)) {
-        throw Object.assign(new Error("Submit this character sheet and wait for GM approval before requesting Rest approval."), { code: "campaign-character-approval-required" });
-      }
-      const trustedTemplate = this.verifiedCharacters.getTrustedTemplate(incoming.templateId);
-      if (!trustedTemplate) {
-        throw new Error("This Template is not in the GM session catalog. The GM must select it in Session Templates and refresh the host catalog.");
-      }
-      if (trustedTemplate.restFingerprint !== incoming.restFingerprint) {
-        throw new Error("The Rest rules or Fields do not match the GM-approved Template. Reload the character and sync its Rest profile again.");
-      }
-      const trustedProjection = createTrustedRestTemplateProjection({
-        fields: trustedTemplate.fields,
-        recovery: trustedTemplate.recovery,
-        layoutBlocks: trustedTemplate.layoutBlocks,
-        headerHitPoints: trustedTemplate.headerHitPoints
-      });
-      const hostFields = new Map(trustedTemplate.fields.map((field) => [String(field.key), field]));
-      const requestedKeys = incoming.snapshot.template.fields.map((field) => String(field.key));
-      const projectedKeys = trustedProjection.fields.map((field) => field.key);
-      const requestedKeySet = new Set(requestedKeys);
-      if (requestedKeySet.size !== requestedKeys.length || requestedKeys.length !== projectedKeys.length || projectedKeys.some((key) => !requestedKeySet.has(key))) {
-        throw new Error("The Rest profile Fields do not match the dependencies of the GM-approved Rest rules. Reload the character and sync its Rest profile again.");
-      }
-      const sanitized = structuredClone(incoming);
-      sanitized.snapshot.template.fields = structuredClone(trustedProjection.fields);
-      sanitized.snapshot.template.recovery = structuredClone(trustedProjection.recovery);
-      sanitized.snapshot.template.layout = { blocks: structuredClone(trustedProjection.layoutBlocks) };
-      if (trustedProjection.headerHitPoints) {
-        sanitized.snapshot.template.header = { hitPoints: structuredClone(trustedProjection.headerHitPoints) };
-      } else {
-        delete sanitized.snapshot.template.header;
-      }
-      const sanitizedKeys = new Set(trustedProjection.dependencyKeys);
-      sanitized.snapshot.data = Object.fromEntries(Object.entries(sanitized.snapshot.data).filter(([key]) => sanitizedKeys.has(key) || key === "__forgeResourceValues"));
-      sanitized.numericFields = Object.fromEntries(Object.entries(sanitized.numericFields).filter(([key]) => projectedKeys.includes(key) && (hostFields.get(key)?.type === "number" || hostFields.get(key)?.type === "rating")));
-      const resourceValueMap2 = sanitized.snapshot.data.__forgeResourceValues;
-      if (isRecord13(resourceValueMap2)) {
-        const allowedResourceKeys = new Set(trustedProjection.resourceKeys);
-        sanitized.snapshot.data.__forgeResourceValues = Object.fromEntries(Object.entries(resourceValueMap2).filter(([key]) => allowedResourceKeys.has(key)));
-      }
-      const profile = this.restAuthority.syncProfile(player.playerId, sanitized, player.displayName);
-      this.schedulePersist();
-      peer.sendJson(envelope("rest.profile.synced", {
-        requestId,
-        characterId: profile.characterId,
-        revision: profile.snapshot.revision
-      }));
-    } catch (error) {
-      if (error instanceof RestStateApprovalRequiredError) {
-        await this.persistNow().catch(() => void 0);
-        this.emit({ type: "rest-state-proposed", proposalId: error.proposalId });
-        peer.sendJson(envelope("request.rejected", {
-          requestId,
-          code: "rest-state-approval-required",
-          reason: error.message.slice(0, 240)
-        }));
-        return;
-      }
-      const rejectionCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code.slice(0, 80) : "rest-profile-rejected";
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: rejectionCode,
-        reason: error instanceof Error ? error.message.slice(0, 240) : "The host rejected this Rest profile."
-      }));
-    }
-  }
-  async handleRestRequest(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "You must be an approved, connected player to request Rest." }));
-      return;
-    }
-    const now = Date.now();
-    player.restTimes = player.restTimes.filter((timestamp) => now - timestamp < 6e4);
-    if (player.restTimes.length >= 6) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "Rest request rate limit exceeded. Please wait before trying again." }));
-      return;
-    }
-    player.restTimes.push(now);
-    if (!isOpaqueCharacterId(payload.characterId) || !Array.isArray(payload.picks) || payload.picks.length > 48 || !isRecord13(payload.spends) || Object.keys(payload.spends).length > 128 || payload.picks.some((pick) => !isRecord13(pick) || typeof pick.choice !== "string" || pick.choice.length < 1 || pick.choice.length > 100 || typeof pick.action !== "string" || pick.action.length < 1 || pick.action.length > 100 || pick.forOther !== void 0 && pick.forOther !== true || pick.targetCharacterId !== void 0 && (pick.forOther !== true || !isOpaqueCharacterId(pick.targetCharacterId)) || pick.forOther !== true && pick.targetCharacterId !== void 0 || ("targetCharacterName" in pick || "targetPlayerName" in pick)) || Object.entries(payload.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "Rest choices or spend selections are invalid." }));
-      return;
-    }
-    const requestedCharacterId = typeof payload.characterId === "string" ? payload.characterId : "";
-    if (player.campaignRosterId && !this.verifiedCharacters.getApproved(player.playerId, requestedCharacterId)) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "campaign-character-approval-required",
-        reason: "Submit this campaign character sheet and wait for GM approval before using Rest."
-      }));
-      return;
-    }
-    const request = {
-      characterId: requestedCharacterId,
-      restButtonId: typeof payload.restButtonId === "string" ? payload.restButtonId : "",
-      picks: payload.picks,
-      spends: payload.spends,
-      expectedRevision: typeof payload.expectedRevision === "string" ? payload.expectedRevision : "",
-      idempotencyKey: typeof payload.idempotencyKey === "string" ? payload.idempotencyKey : ""
-    };
-    for (const pick of request.picks) {
-      if (pick.forOther !== true) continue;
-      const targetId = pick.targetCharacterId;
-      const approvedTarget = typeof targetId === "string" ? this.restAuthority.listForOthersTargets(player.playerId, request.characterId).find((target) => target.characterId === targetId) : void 0;
-      const targetPlayer = approvedTarget ? this.players.get(approvedTarget.ownerPlayerId) : void 0;
-      const targetSheetApproved = Boolean(approvedTarget && targetPlayer && (!targetPlayer.campaignRosterId || this.verifiedCharacters.getApproved(targetPlayer.playerId, approvedTarget.characterId)));
-      if (!approvedTarget || !targetPlayer?.online || !targetPlayer.peer || targetPlayer.peer.closed || !targetSheetApproved) {
-        peer.sendJson(envelope("request.rejected", {
-          requestId,
-          code: "for-others-target-unavailable",
-          reason: "The selected recipient is no longer GM-authorized or is not connected. Refresh the target list and try again."
-        }));
-        return;
-      }
-    }
-    try {
-      const prepared = await this.restAuthority.prepare(player.playerId, requestId, request);
-      await this.persistNow();
-      if ("entry" in prepared) {
-        peer.sendJson(envelope("rest.committed", { requestId, committed: prepared }));
-        return;
-      }
-      if ("kind" in prepared && prepared.kind === "for-others") {
-        this.sendPendingForOthers(prepared.source.participantPlayerId);
-        if (prepared.target) this.sendPendingForOthers(prepared.target.participantPlayerId);
-        return;
-      }
-      const payloadToSend = "pending" in prepared ? prepared.prepared : prepared;
-      const message = envelope("rest.prepared", { prepared: payloadToSend });
-      if (Buffer.byteLength(JSON.stringify(message), "utf8") > 14 * 1024) {
-        peer.sendJson(envelope("request.rejected", { requestId, reason: "The prepared Rest changes are too large to transmit. Reduce the number of affected Resources or Counters." }));
-        return;
-      }
-      peer.sendJson(message);
-    } catch (error) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "rest-prepare-rejected",
-        reason: error instanceof Error ? error.message.slice(0, 240) : "The host could not prepare this Rest."
-      }));
-    }
-  }
-  async handleRestCommitAck(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "You must be an approved, connected player to confirm a Rest commit." }));
-      return;
-    }
-    const idempotencyKey = typeof payload.idempotencyKey === "string" ? payload.idempotencyKey : "";
-    const characterId = typeof payload.characterId === "string" ? payload.characterId : "";
-    if (typeof payload.success !== "boolean" || !idempotencyKey || !characterId) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "The Rest commit acknowledgement is invalid." }));
-      return;
-    }
-    const pending = this.restAuthority.pendingForPlayer(player.playerId).find((item) => item.idempotencyKey === idempotencyKey);
-    const restStateBefore = this.restAuthority.exportState();
-    try {
-      const committed = this.restAuthority.acknowledge(
-        player.playerId,
-        player.displayName,
-        characterId,
-        idempotencyKey,
-        payload.success,
-        payload.updatedProfile,
-        typeof payload.reason === "string" ? payload.reason : void 0
-      );
-      try {
-        await this.persistNow();
-      } catch (error) {
-        this.restAuthority.restoreState(restStateBefore);
-        throw error;
-      }
-      const response = envelope("rest.committed", { requestId: committed.entry.requestId, committed });
-      this.broadcast(response);
-      this.emit({ type: "rest-created", entry: committed.entry });
-    } catch (error) {
-      const stillPending = this.restAuthority.listPendingOperations().some((item) => item.idempotencyKey === idempotencyKey);
-      if (stillPending && payload.success === false) {
-        try {
-          await this.persistNow();
-        } catch {
-          try {
-            this.restAuthority.restoreState(restStateBefore);
-          } catch {
-          }
-        }
-      }
-      peer.sendJson(envelope("request.rejected", {
-        requestId: pending?.requestId ?? requestId,
-        code: "rest-commit-rejected",
-        reason: error instanceof Error ? error.message.slice(0, 240) : "The host could not confirm this Rest commit."
-      }));
-    }
-  }
-  async handleForOthersCommitAck(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "You must be an approved, connected player to confirm a For Others Rest commit." }));
-      return;
-    }
-    const transactionId = typeof payload.transactionId === "string" ? payload.transactionId : "";
-    const parentIdempotencyKey = typeof payload.parentIdempotencyKey === "string" ? payload.parentIdempotencyKey : "";
-    const participantRole = payload.participantRole;
-    const characterId = typeof payload.characterId === "string" ? payload.characterId : "";
-    if (!transactionId || !parentIdempotencyKey || participantRole !== "source" && participantRole !== "target" || !characterId || typeof payload.success !== "boolean") {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "The coordinated For Others acknowledgement is invalid." }));
-      return;
-    }
-    const restStateBefore = this.restAuthority.exportState();
-    try {
-      const committed = this.restAuthority.acknowledgeForOthers(
-        player.playerId,
-        player.displayName,
-        transactionId,
-        parentIdempotencyKey,
-        participantRole,
-        characterId,
-        payload.success,
-        payload.updatedProfile,
-        typeof payload.reason === "string" ? payload.reason : void 0
-      );
-      await this.persistNow();
-      if (committed) {
-        const response = envelope("rest.committed", { requestId: committed.entry.requestId, committed });
-        this.broadcast(response);
-        this.emit({ type: "rest-created", entry: committed.entry });
-      } else {
-        const message = payload.success === true ? "This character has committed its local patch. The GM host is waiting for the other character to confirm." : `The coordinated Rest is paused because this character could not commit its patch: ${typeof payload.reason === "string" ? payload.reason.slice(0, 180) : "local Forge commit failed"}`;
-        this.broadcast(envelope("rest.for-others.status", {
-          transactionId,
-          status: payload.success === true ? "waiting" : "blocked",
-          message
-        }));
-      }
-    } catch (error) {
-      try {
-        this.restAuthority.restoreState(restStateBefore);
-      } catch {
-      }
-      const reason = error instanceof Error ? error.message.slice(0, 240) : "The host could not confirm the coordinated Rest commit.";
-      const pendingRequest = this.restAuthority.getForOthersPendingRequest(parentIdempotencyKey);
-      const sourcePlayer = pendingRequest ? [...this.players.values()].find((candidate) => candidate.playerId === pendingRequest.ownerPlayerId && candidate.online) : void 0;
-      if (pendingRequest && sourcePlayer) {
-        sourcePlayer.peer?.sendJson(envelope("request.rejected", {
-          requestId: pendingRequest.requestId,
-          code: "for-others-commit-rejected",
-          reason
-        }));
-      } else {
-        peer.sendJson(envelope("request.rejected", { requestId, code: "for-others-commit-rejected", reason }));
-      }
-      this.broadcast(envelope("rest.for-others.status", {
-        transactionId,
-        status: "blocked",
-        message: `The coordinated Rest remains pending. Retry with the original request ID after resolving the local save issue: ${reason}`.slice(0, 240)
-      }));
-    }
-  }
-  handleTemplateDiceSetRequest(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "template-dice-set-unauthorized", reason: "You must be an approved, connected player to load a Set Dice profile." }));
-      return;
-    }
-    const templateId = typeof payload.templateId === "string" ? payload.templateId.trim() : "";
-    if (!templateId || templateId.length > 128 || /[\\/\u0000-\u001f]/.test(templateId)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-template-identity", reason: "The selected character Template identity is invalid." }));
-      return;
-    }
-    const contract = this.verifiedCharacters.getTrustedTemplate(templateId);
-    if (!contract || !isForgeTemplateDiceSet(contract.diceSet)) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "template-not-enabled", reason: "The GM has not enabled this exact Template version for the current session." }));
-      return;
-    }
-    peer.sendJson(envelope("template.dice-set.response", {
-      requestId,
-      templateId,
-      templateFingerprint: contract.fingerprint,
-      diceSet: contract.diceSet
-    }));
-  }
-  async handleDicePoolRequest(peer, requestId, payload) {
-    const player = [...this.players.values()].find((candidate) => candidate.peer === peer && candidate.online);
-    if (!player) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "You must be an approved, connected player to roll." }));
-      return;
-    }
-    const characterId = typeof payload.characterId === "string" ? payload.characterId.trim().slice(0, 100) : "";
-    const characterName = cleanDisplayName(payload.characterName) ?? characterId;
-    const label = cleanDisplayName(payload.label) ?? "Dice Pool";
-    const visibility = payload.visibility;
-    let formula;
-    let diceSet;
-    try {
-      formula = buildManualDicePoolFormula(payload.dicePool, payload.modifier ?? 0, payload.options);
-    } catch (error) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "invalid-dice-pool",
-        reason: error instanceof Error ? error.message.slice(0, 200) : "The dice pool is invalid."
-      }));
-      return;
-    }
-    if (!characterId || /[\\/]/.test(characterId) || /\.md$/i.test(characterId) || !isRollVisibility(visibility)) {
-      peer.sendJson(envelope("request.rejected", { requestId, reason: "Roll request has an invalid character alias or visibility." }));
-      return;
-    }
-    const requestedSide = parseForgeDiceFormula(formula);
-    if (!requestedSide.ok) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-dice-pool", reason: requestedSide.message }));
-      return;
-    }
-    const requestedAdvantage = requestedSide.requestedAdvantage;
-    const suppliedTemplateId = payload.templateId;
-    const suppliedFingerprint = payload.templateFingerprint;
-    if (suppliedTemplateId === void 0 && suppliedFingerprint !== void 0 || suppliedTemplateId !== void 0 && (typeof suppliedTemplateId !== "string" || suppliedTemplateId.trim().length < 1 || suppliedTemplateId.length > 128 || /[\\/\u0000-\u001f]/.test(suppliedTemplateId)) || suppliedFingerprint !== void 0 && (typeof suppliedFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(suppliedFingerprint))) {
-      peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-template-identity", reason: "The selected character Template identity is invalid." }));
-      return;
-    }
-    const approvedProfile = this.verifiedCharacters.getApproved(player.playerId, characterId);
-    if (player.campaignRosterId && !approvedProfile) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "campaign-character-approval-required",
-        reason: "This campaign requires a GM-approved Forge character sheet. Open Session, submit the character for GM review, and wait for approval before rolling."
-      }));
-      return;
-    }
-    if (approvedProfile) {
-      if (suppliedTemplateId !== void 0 && approvedProfile.templateId !== suppliedTemplateId) {
-        peer.sendJson(envelope("request.rejected", { requestId, code: "template-profile-mismatch", reason: "The selected character does not match its GM-approved Template profile." }));
-        return;
-      }
-      if (suppliedFingerprint !== void 0 && approvedProfile.templateFingerprint !== suppliedFingerprint) {
-        peer.sendJson(envelope("request.rejected", { requestId, code: "template-profile-mismatch", reason: "The selected character does not match its GM-approved Template version." }));
-        return;
-      }
-      const trusted = this.verifiedCharacters.getTrustedTemplate(approvedProfile.templateId);
-      if (trusted && trusted.fingerprint === approvedProfile.templateFingerprint) diceSet = trusted.diceSet;
-    } else if (typeof suppliedTemplateId === "string") {
-      const trusted = this.verifiedCharacters.getTrustedTemplate(suppliedTemplateId);
-      if (trusted && (suppliedFingerprint === void 0 || trusted.fingerprint === suppliedFingerprint)) diceSet = trusted.diceSet;
-      else if (requestedAdvantage) {
-        peer.sendJson(envelope("request.rejected", { requestId, code: "template-not-enabled", reason: "The GM has not enabled this Template for the current session." }));
-        return;
-      }
-    }
-    if (requestedAdvantage && !diceSet) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "dice-set-required-for-advantage",
-        reason: "Advantage/Disadvantage requires a Forge character whose Template is selected by the GM for this session."
-      }));
-      return;
-    }
-    if (requestedAdvantage && diceSet && !diceSet[requestedAdvantage]) {
-      peer.sendJson(envelope("request.rejected", {
-        requestId,
-        code: "dice-set-advantage-unsupported",
-        reason: `The selected ${diceSet.name} Dice Set does not define ${requestedAdvantage}.`
-      }));
-      return;
-    }
-    await this.executeRoll(peer, player, requestId, { characterId, characterName, label, formula, ...diceSet ? { diceSet } : {}, visibility, sendToAtlas: true });
-  }
-  handlePeerClose(peer) {
-    this.peers.delete(peer);
-    const firstMessageTimer = this.firstMessageTimers.get(peer);
-    if (firstMessageTimer) clearTimeout(firstMessageTimer);
-    this.firstMessageTimers.delete(peer);
-    for (const [requestId, pending] of this.pending) {
-      if (pending.peer !== peer) continue;
-      clearTimeout(pending.timeout);
-      this.pending.delete(requestId);
-      this.emit({ type: "join-expired", requestId, displayName: pending.displayName });
-    }
-    for (const player of this.players.values()) {
-      if (player.peer !== peer) continue;
-      player.peer = null;
-      player.online = false;
-      player.lastSeenAt = Date.now();
-      this.broadcast(envelope("player.disconnected", { playerId: player.playerId }));
-      this.emit({ type: "player-disconnected", player: this.toPlayerSnapshot(player) });
-      if (!this.stopping) this.schedulePersist();
-      break;
-    }
-  }
-  sendRollHistory(peer, playerId) {
-    const visible = this.rollLog.list().filter((entry) => entry.visibility === "public" || entry.visibility === "private" && entry.playerId === playerId);
-    for (const entry of visible.slice(-100)) peer.sendJson(envelope("roll.result", { entry }));
-  }
-  sendRestHistory(peer) {
-    for (const entry of this.restAuthority.getLog().slice(-100)) {
-      peer.sendJson(envelope("rest.committed", { requestId: entry.requestId, committed: {
-        entry,
-        result: { receipt: entry.receipt, calculation: entry.calculation, replayed: true }
-      } }));
-    }
-  }
-  sendPendingForOthers(playerId) {
-    const player = this.players.get(playerId);
-    if (!player?.online || !player.peer || player.peer.closed) return;
-    for (const delivery of this.restAuthority.pendingForOthersDeliveries(playerId)) {
-      const message = envelope("rest.for-others.prepared", { delivery });
-      if (Buffer.byteLength(JSON.stringify(message), "utf8") > 14 * 1024) {
-        player.peer.sendJson(envelope("request.rejected", {
-          requestId: delivery.prepared.requestId,
-          code: "for-others-patch-too-large",
-          reason: "The prepared recipient patch is too large to transmit. Reduce the number of affected Resources or Counters."
-        }));
-        continue;
-      }
-      player.peer.sendJson(message);
-    }
-  }
-  broadcast(message) {
-    for (const player of this.players.values()) {
-      if (player.online) player.peer?.sendJson(message);
-    }
-  }
-  broadcastExcept(message, excludedPeer) {
-    for (const player of this.players.values()) {
-      if (player.online && player.peer !== excludedPeer) player.peer?.sendJson(message);
-    }
-  }
-  toPlayerSnapshot(player) {
-    return {
-      playerId: player.playerId,
-      displayName: player.displayName,
-      online: player.online,
-      connectedAt: player.connectedAt,
-      lastSeenAt: player.lastSeenAt,
-      ...player.campaignRosterId ? { campaignRosterId: player.campaignRosterId } : {}
-    };
-  }
-  emit(event) {
-    try {
-      this.onEvent(event);
-    } catch {
-    }
-  }
-};
-
-// src/client/pinnedTlsWebSocket.ts
-var import_node_crypto11 = require("node:crypto");
-var import_node_net = require("node:net");
-var import_node_tls = require("node:tls");
-var import_node_buffer2 = require("node:buffer");
-var WEBSOCKET_GUID2 = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-var MAX_MESSAGE_BYTES2 = 128 * 1024;
-var PinnedTlsWebSocketClient = class _PinnedTlsWebSocketClient {
-  static CONNECTING = 0;
-  static OPEN = 1;
-  static CLOSING = 2;
-  static CLOSED = 3;
-  readyState = _PinnedTlsWebSocketClient.CONNECTING;
-  listeners = /* @__PURE__ */ new Map();
-  socket;
-  expectedFingerprint;
-  buffer = import_node_buffer2.Buffer.alloc(0);
-  handshakeComplete = false;
-  expectedAccept = "";
-  fragmented = [];
-  fragmentedBytes = 0;
-  closeNotified = false;
-  connectSettled = false;
-  constructor(urlValue, expectedFingerprint, connectTimeoutMs = 1e4, transport) {
-    const url = new URL(urlValue);
-    if (url.protocol !== "wss:" || !url.hostname) throw new Error("Secure WebSocket requires a wss:// URL.");
-    if (!url.port && !transport) url.port = "443";
-    if (!Number.isInteger(connectTimeoutMs) || connectTimeoutMs < 50 || connectTimeoutMs > 6e4) {
-      throw new Error("TLS connection timeout must be between 50 ms and 60 seconds.");
-    }
-    this.expectedFingerprint = expectedFingerprint === null ? null : import_node_buffer2.Buffer.from(normalizeCertificateFingerprint(expectedFingerprint).slice("sha256:".length), "hex");
-    const tlsOptions = {
-      ...transport ? { socket: transport } : { host: url.hostname, port: Number(url.port) },
-      ...(0, import_node_net.isIP)(url.hostname) ? {} : { servername: url.hostname },
-      rejectUnauthorized: this.expectedFingerprint === null,
-      minVersion: "TLSv1.2"
-    };
-    this.socket = (0, import_node_tls.connect)(tlsOptions);
-    this.socket.setTimeout(connectTimeoutMs);
-    this.socket.on("secureConnect", () => {
-      try {
-        const certificate = this.socket.getPeerCertificate(true);
-        if (!certificate.raw) throw new Error("The TLS peer did not present a certificate.");
-        if (this.expectedFingerprint) {
-          const actual = (0, import_node_crypto11.createHash)("sha256").update(certificate.raw).digest();
-          if (!(0, import_node_crypto11.timingSafeEqual)(actual, this.expectedFingerprint)) throw new Error("The GM host certificate fingerprint does not match. Verify the fingerprint with the GM; the connection was rejected.");
-        } else if (!this.socket.authorized) {
-          throw new Error(`The relay TLS certificate is not trusted: ${this.socket.authorizationError ?? "unknown certificate error"}.`);
-        }
-        this.beginWebSocketHandshake(url);
-      } catch (error) {
-        this.fail(error instanceof Error ? error : new Error("Could not verify the GM host certificate."));
-      }
-    });
-    this.socket.on("data", (chunk) => this.consume(chunk));
-    this.socket.on("timeout", () => this.fail(new Error("The secure connection timed out.")));
-    this.socket.on("error", (error) => this.fail(error));
-    this.socket.on("close", () => this.finishClose());
-  }
-  addEventListener(type, callback, options) {
-    const entries = this.listeners.get(type) ?? [];
-    entries.push({ callback, once: options?.once === true });
-    this.listeners.set(type, entries);
-  }
-  removeEventListener(type, callback) {
-    const entries = this.listeners.get(type) ?? [];
-    this.listeners.set(type, entries.filter((entry) => entry.callback !== callback));
-  }
-  get bufferedAmount() {
-    return this.socket.writableLength;
-  }
-  send(data) {
-    if (this.readyState !== _PinnedTlsWebSocketClient.OPEN) throw new Error("The secure WebSocket is not open.");
-    const payload = import_node_buffer2.Buffer.from(data, "utf8");
-    if (payload.length > MAX_MESSAGE_BYTES2) throw new Error("WebSocket message exceeds the size limit.");
-    this.writeClientFrame(1, payload);
-  }
-  close(code = 1e3, reason = "") {
-    if (this.readyState >= _PinnedTlsWebSocketClient.CLOSING) return;
-    this.readyState = _PinnedTlsWebSocketClient.CLOSING;
-    if (this.handshakeComplete && !this.socket.destroyed) {
-      const reasonBytes = import_node_buffer2.Buffer.from(reason, "utf8").subarray(0, 100);
-      const payload = import_node_buffer2.Buffer.allocUnsafe(2 + reasonBytes.length);
-      payload.writeUInt16BE(code, 0);
-      reasonBytes.copy(payload, 2);
-      this.writeClientFrame(8, payload);
-      this.socket.end();
-    } else this.socket.destroy();
-    this.finishClose();
-  }
-  beginWebSocketHandshake(url) {
-    const key = (0, import_node_crypto11.randomBytes)(16).toString("base64");
-    this.expectedAccept = (0, import_node_crypto11.createHash)("sha1").update(key + WEBSOCKET_GUID2).digest("base64");
-    const host = url.port ? `${url.hostname.includes(":") ? `[${url.hostname}]` : url.hostname}:${url.port}` : url.hostname;
-    const path = `${url.pathname || "/"}${url.search}`;
-    this.socket.write([
-      `GET ${path} HTTP/1.1`,
-      `Host: ${host}`,
-      "Upgrade: websocket",
-      "Connection: Upgrade",
-      `Sec-WebSocket-Key: ${key}`,
-      "Sec-WebSocket-Version: 13",
-      "\r\n"
-    ].join("\r\n"));
-  }
-  consume(chunk) {
-    if (this.readyState === _PinnedTlsWebSocketClient.CLOSED) return;
-    this.buffer = this.buffer.length === 0 ? chunk : import_node_buffer2.Buffer.concat([this.buffer, chunk]);
-    if (!this.handshakeComplete) {
-      const boundary = this.buffer.indexOf("\r\n\r\n");
-      if (boundary < 0) {
-        if (this.buffer.length > 8192) this.fail(new Error("The GM host sent oversized TLS handshake headers."));
-        return;
-      }
-      const rawHeaders = this.buffer.subarray(0, boundary).toString("latin1");
-      this.buffer = this.buffer.subarray(boundary + 4);
-      const lines = rawHeaders.split("\r\n");
-      const status = lines.shift() ?? "";
-      const headers = /* @__PURE__ */ new Map();
-      for (const line of lines) {
-        const separator = line.indexOf(":");
-        if (separator > 0) headers.set(line.slice(0, separator).trim().toLowerCase(), line.slice(separator + 1).trim());
-      }
-      if (!/^HTTP\/1\.1 101\b/.test(status) || headers.get("upgrade")?.toLowerCase() !== "websocket" || !headers.get("connection")?.toLowerCase().split(/\s*,\s*/).includes("upgrade") || headers.get("sec-websocket-accept") !== this.expectedAccept) {
-        this.fail(new Error("The GM host rejected the secure WebSocket handshake."));
-        return;
-      }
-      this.handshakeComplete = true;
-      this.socket.setTimeout(0);
-      this.readyState = _PinnedTlsWebSocketClient.OPEN;
-      this.settleConnect();
-      this.dispatch("open", {});
-    }
-    this.consumeFrames();
-  }
-  consumeFrames() {
-    while (this.buffer.length >= 2 && this.readyState === _PinnedTlsWebSocketClient.OPEN) {
-      const first = this.buffer[0];
-      const second = this.buffer[1];
-      const fin = (first & 128) !== 0;
-      const reserved = first & 112;
-      const opcode = first & 15;
-      const masked = (second & 128) !== 0;
-      let length = second & 127;
-      let offset = 2;
-      if (reserved !== 0 || masked) {
-        this.fail(new Error("Invalid server WebSocket frame."));
-        return;
-      }
-      if (length === 126) {
-        if (this.buffer.length < 4) return;
-        length = this.buffer.readUInt16BE(2);
-        offset = 4;
-      } else if (length === 127) {
-        if (this.buffer.length < 10) return;
-        const wide = this.buffer.readBigUInt64BE(2);
-        if (wide > BigInt(MAX_MESSAGE_BYTES2)) {
-          this.fail(new Error("The GM host message exceeds the size limit."));
-          return;
-        }
-        length = Number(wide);
-        offset = 10;
-      }
-      if (length > MAX_MESSAGE_BYTES2 || opcode >= 8 && (!fin || length > 125)) {
-        this.fail(new Error("Invalid or oversized server WebSocket frame."));
-        return;
-      }
-      const frameLength = offset + length;
-      if (this.buffer.length < frameLength) return;
-      const payload = import_node_buffer2.Buffer.from(this.buffer.subarray(offset, frameLength));
-      this.buffer = this.buffer.subarray(frameLength);
-      if (opcode === 8) {
-        this.readyState = _PinnedTlsWebSocketClient.CLOSING;
-        if (!this.socket.destroyed) {
-          this.writeClientFrame(8, payload.subarray(0, 125));
-          this.socket.end();
-        }
-        this.finishClose();
-        return;
-      }
-      if (opcode === 9) {
-        this.writeClientFrame(10, payload);
-        continue;
-      }
-      if (opcode === 10) continue;
-      if (opcode === 2) {
-        this.fail(new Error("Binary WebSocket messages are not supported."));
-        return;
-      }
-      if (opcode === 1) {
-        if (this.fragmented.length > 0) {
-          this.fail(new Error("Unexpected WebSocket data frame."));
-          return;
-        }
-        if (fin) this.deliver(payload);
-        else {
-          this.fragmented = [payload];
-          this.fragmentedBytes = payload.length;
-        }
-        continue;
-      }
-      if (opcode === 0) {
-        if (this.fragmented.length === 0) {
-          this.fail(new Error("Unexpected WebSocket continuation frame."));
-          return;
-        }
-        this.fragmentedBytes += payload.length;
-        if (this.fragmentedBytes > MAX_MESSAGE_BYTES2) {
-          this.fail(new Error("Fragmented WebSocket message exceeds the size limit."));
-          return;
-        }
-        this.fragmented.push(payload);
-        if (fin) {
-          const complete = import_node_buffer2.Buffer.concat(this.fragmented, this.fragmentedBytes);
-          this.fragmented = [];
-          this.fragmentedBytes = 0;
-          this.deliver(complete);
-        }
-        continue;
-      }
-      this.fail(new Error("Unsupported server WebSocket opcode."));
-      return;
-    }
-  }
-  deliver(payload) {
-    try {
-      this.dispatch("message", { data: new TextDecoder("utf-8", { fatal: true }).decode(payload) });
-    } catch {
-      this.fail(new Error("The GM host sent invalid UTF-8."));
-    }
-  }
-  writeClientFrame(opcode, payload) {
-    if (this.socket.destroyed || !this.socket.writable) return;
-    const mask = (0, import_node_crypto11.randomBytes)(4);
-    let header;
-    if (payload.length < 126) {
-      header = import_node_buffer2.Buffer.from([128 | opcode, 128 | payload.length]);
-    } else if (payload.length <= 65535) {
-      header = import_node_buffer2.Buffer.allocUnsafe(4);
-      header[0] = 128 | opcode;
-      header[1] = 128 | 126;
-      header.writeUInt16BE(payload.length, 2);
-    } else {
-      header = import_node_buffer2.Buffer.allocUnsafe(10);
-      header[0] = 128 | opcode;
-      header[1] = 128 | 127;
-      header.writeBigUInt64BE(BigInt(payload.length), 2);
-    }
-    const masked = import_node_buffer2.Buffer.from(payload);
-    for (let index = 0; index < masked.length; index += 1) masked[index] ^= mask[index % 4];
-    this.socket.write(import_node_buffer2.Buffer.concat([header, mask, masked]));
-  }
-  fail(error) {
-    if (this.readyState === _PinnedTlsWebSocketClient.CLOSED) return;
-    this.dispatch("error", { error, message: error.message });
-    this.readyState = _PinnedTlsWebSocketClient.CLOSING;
-    this.socket.destroy();
-    this.finishClose();
-  }
-  settleConnect() {
-    this.connectSettled = true;
-  }
-  finishClose() {
-    if (this.closeNotified) return;
-    this.closeNotified = true;
-    this.readyState = _PinnedTlsWebSocketClient.CLOSED;
-    if (!this.connectSettled) this.dispatch("error", { error: new Error("The TLS WebSocket connection closed before opening.") });
-    this.dispatch("close", {});
-  }
-  dispatch(type, event) {
-    const entries = this.listeners.get(type) ?? [];
-    for (const entry of [...entries]) {
-      try {
-        entry.callback(event);
-      } catch {
-      }
-      if (entry.once) {
-        const current = this.listeners.get(type) ?? [];
-        const index = current.indexOf(entry);
-        if (index >= 0) current.splice(index, 1);
-        this.listeners.set(type, current);
-      }
-    }
-  }
-};
-
 // src/client/playerSessionClient.ts
+init_messages();
+init_dicePool();
+init_model2();
+init_restModel();
+init_verifiedCharacterProfiles();
+init_opaqueCharacterId();
+init_templateContracts();
 var PlayerRequestRejectedError = class extends Error {
   code;
   constructor(message, code = null) {
@@ -11440,6 +13075,30 @@ var PlayerRequestRejectedError = class extends Error {
     this.code = code;
   }
 };
+function normalizeSessionTemplateDescriptors(value) {
+  if (!Array.isArray(value)) return [];
+  const byId = /* @__PURE__ */ new Map();
+  for (const item of value) {
+    if (!isRecord10(item) || typeof item.templateId !== "string" || !item.templateId.trim() || item.templateId.length > 128 || typeof item.templateName !== "string" || !item.templateName.trim() || item.templateName.length > 120 || typeof item.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(item.fingerprint)) continue;
+    byId.set(item.templateId, { templateId: item.templateId, templateName: item.templateName, fingerprint: item.fingerprint });
+  }
+  return [...byId.values()].sort((a, b) => a.templateName.localeCompare(b.templateName));
+}
+function normalizePinnedFingerprint(value) {
+  const normalized = value.trim().toLowerCase().replace(/^sha256:/, "").replace(/:/g, "");
+  if (!/^[a-f0-9]{64}$/.test(normalized)) throw new Error("Enter the full SHA-256 certificate fingerprint supplied by the GM.");
+  return `sha256:${normalized}`;
+}
+function isNodeDesktopRuntime() {
+  return typeof process !== "undefined" && typeof process.versions?.node === "string";
+}
+async function createPinnedTlsSocket(url, fingerprint) {
+  if (!isNodeDesktopRuntime()) {
+    throw new Error("Direct LAN/TLS connections are available only on Obsidian Desktop. Join this session using the Supabase online invitation on Mobile.");
+  }
+  const { PinnedTlsWebSocketClient: PinnedTlsWebSocketClient2 } = await Promise.resolve().then(() => (init_pinnedTlsWebSocket(), pinnedTlsWebSocket_exports));
+  return new PinnedTlsWebSocketClient2(url, fingerprint);
+}
 function normalizeWebSocketUrl(value) {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 300) throw new Error("Enter a valid server address.");
@@ -11474,7 +13133,7 @@ function makeEnvelope(type, payload, messageId = globalThis.crypto.randomUUID())
     payload
   };
 }
-function isRecord14(value) {
+function isRecord10(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 var PlayerSessionClient = class {
@@ -11492,6 +13151,7 @@ var PlayerSessionClient = class {
   pendingCharacterChallenges = /* @__PURE__ */ new Map();
   pendingCharacterProposals = /* @__PURE__ */ new Map();
   pendingTemplateDiceSets = /* @__PURE__ */ new Map();
+  pendingSessionTemplatePackages = /* @__PURE__ */ new Map();
   pendingCampaignReturns = /* @__PURE__ */ new Map();
   pendingRestRequests = /* @__PURE__ */ new Map();
   applyingPreparedRest = /* @__PURE__ */ new Set();
@@ -11508,7 +13168,8 @@ var PlayerSessionClient = class {
     reason: null,
     notice: null,
     campaignRosterMember: false,
-    campaignRequiresCharacterApproval: false
+    campaignRequiresCharacterApproval: false,
+    availableTemplates: []
   };
   constructor(onEvent = () => void 0) {
     this.onEvent = onEvent;
@@ -11603,6 +13264,31 @@ var PlayerSessionClient = class {
         this.pendingTemplateDiceSets.delete(requestId);
         pending.reject(error instanceof Error ? error : new Error("Could not request the GM Set Dice profile."));
       }
+    }
+    return promise;
+  }
+  /** Downloads a Template explicitly made available by the GM for this session. */
+  requestSessionTemplatePackage(templateId, timeoutMs = 12e4) {
+    this.requireConnectedPlayer("download a session Template");
+    const id = templateId.trim();
+    const descriptor = this.snapshot.availableTemplates.find((item) => item.templateId === id);
+    if (!descriptor || !/^[a-f0-9]{64}$/.test(descriptor.fingerprint)) {
+      throw new Error("This Template is not available in the current GM-approved session catalog.");
+    }
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1e4 || timeoutMs > 3e5) throw new Error("Invalid session Template download timeout.");
+    const requestId = globalThis.crypto.randomUUID();
+    const promise = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.pendingSessionTemplatePackages.delete(requestId);
+        reject(new Error("The GM did not finish sending the Template package. Check the connection and try again."));
+      }, timeoutMs);
+      this.pendingSessionTemplatePackages.set(requestId, { templateId: id, resolve, reject, timeout, header: null, chunks: /* @__PURE__ */ new Map() });
+    });
+    try {
+      this.socket.send(JSON.stringify(makeEnvelope("template.package.request", { templateId: id }, requestId)));
+    } catch (error) {
+      const pending = this.pendingSessionTemplatePackages.get(requestId);
+      if (pending) this.rejectPendingSessionTemplatePackage(requestId, error instanceof Error ? error : new Error("Could not request the session Template."));
     }
     return promise;
   }
@@ -11836,7 +13522,7 @@ var PlayerSessionClient = class {
     this.approvedRestCharacterIds.clear();
     const hostUrl = normalizeWebSocketUrl(options.hostUrl);
     assertTransportPolicy(hostUrl);
-    const certificateFingerprint = hostUrl.startsWith("wss:") && !options.transport ? normalizeCertificateFingerprint(options.certificateFingerprint ?? "") : null;
+    const certificateFingerprint = hostUrl.startsWith("wss:") && !options.transport ? normalizePinnedFingerprint(options.certificateFingerprint ?? "") : null;
     const sessionCode = options.sessionCode.trim().replace(/\s+/g, "").toUpperCase();
     const displayName = options.displayName.trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
     const campaignReturnCode = options.campaignReturnCode?.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -11845,8 +13531,8 @@ var PlayerSessionClient = class {
     }
     if (!/^[A-F0-9]{8}$/.test(sessionCode)) throw new Error("The session code must contain 8 hexadecimal characters.");
     if (!displayName) throw new Error("Enter a display name.");
-    this.update({ state: "connecting", hostUrl, certificateFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false });
-    const socket = options.transport ?? (hostUrl.startsWith("wss:") ? new PinnedTlsWebSocketClient(hostUrl, certificateFingerprint) : new WebSocket(hostUrl));
+    this.update({ state: "connecting", hostUrl, certificateFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [] });
+    const socket = options.transport ?? (hostUrl.startsWith("wss:") ? await createPinnedTlsSocket(hostUrl, certificateFingerprint) : new WebSocket(hostUrl));
     this.socket = socket;
     socket.addEventListener("message", (event) => this.handleMessage(event.data));
     await new Promise((resolve, reject) => {
@@ -11868,7 +13554,7 @@ var PlayerSessionClient = class {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        const detail = isRecord14(event) && event.error instanceof Error ? event.error.message : "Could not connect to the GM host.";
+        const detail = isRecord10(event) && event.error instanceof Error ? event.error.message : "Could not connect to the GM host.";
         reject(new Error(detail));
       }, { once: true });
       socket.addEventListener("close", () => {
@@ -11902,16 +13588,16 @@ var PlayerSessionClient = class {
       throw error;
     });
   }
-  resume(hostUrl, resumeToken, certificateFingerprint, transport) {
+  async resume(hostUrl, resumeToken, certificateFingerprint, transport) {
     this.closeCurrentSocket();
     this.verifiedProfiles.clear();
     this.approvedRestCharacterIds.clear();
     const normalized = normalizeWebSocketUrl(hostUrl);
     assertTransportPolicy(normalized);
-    const normalizedFingerprint = normalized.startsWith("wss:") && !transport ? normalizeCertificateFingerprint(certificateFingerprint ?? "") : null;
+    const normalizedFingerprint = normalized.startsWith("wss:") && !transport ? normalizePinnedFingerprint(certificateFingerprint ?? "") : null;
     if (resumeToken.length < 32 || resumeToken.length > 256) throw new Error("Invalid resume token.");
-    this.update({ state: "connecting", hostUrl: normalized, certificateFingerprint: normalizedFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false });
-    const socket = transport ?? (normalized.startsWith("wss:") ? new PinnedTlsWebSocketClient(normalized, normalizedFingerprint) : new WebSocket(normalized));
+    this.update({ state: "connecting", hostUrl: normalized, certificateFingerprint: normalizedFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [] });
+    const socket = transport ?? (normalized.startsWith("wss:") ? await createPinnedTlsSocket(normalized, normalizedFingerprint) : new WebSocket(normalized));
     this.socket = socket;
     socket.addEventListener("message", (event) => this.handleMessage(event.data));
     return new Promise((resolve, reject) => {
@@ -11933,7 +13619,7 @@ var PlayerSessionClient = class {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        const detail = isRecord14(event) && event.error instanceof Error ? event.error.message : "Could not reconnect to the GM host.";
+        const detail = isRecord10(event) && event.error instanceof Error ? event.error.message : "Could not reconnect to the GM host.";
         reject(new Error(detail));
       }, { once: true });
       socket.addEventListener("close", () => {
@@ -12011,10 +13697,12 @@ var PlayerSessionClient = class {
       pending.reject(new Error("Disconnected before authorized For Others targets arrived."));
       this.pendingForOthersTargets.delete(id);
     }
+    for (const [id] of this.pendingSessionTemplatePackages) this.rejectPendingSessionTemplatePackage(id, new Error("Disconnected before the session Template download completed."));
     this.approvedRestCharacterIds.clear();
-    this.update({ state: "disconnected", hostUrl: null, certificateFingerprint: null, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false });
+    this.update({ state: "disconnected", hostUrl: null, certificateFingerprint: null, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [] });
   }
   closeCurrentSocket() {
+    for (const [id] of this.pendingSessionTemplatePackages) this.rejectPendingSessionTemplatePackage(id, new Error("The connection changed before the session Template download completed."));
     this.approvedRestCharacterIds.clear();
     const socket = this.socket;
     this.socket = null;
@@ -12046,6 +13734,92 @@ var PlayerSessionClient = class {
     }
     this.update({ ...this.snapshot, state: "disconnected" });
   }
+  handleSessionTemplatePackageStart(payload) {
+    const requestId = typeof payload.requestId === "string" ? payload.requestId : "";
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    if (!pending) return;
+    if (payload.templateId !== pending.templateId || typeof payload.templateName !== "string" || payload.templateName.length > 120 || typeof payload.fileName !== "string" || payload.fileName.length > 160 || !/^[^\\/:*?"<>|\u0000-\u001f]+\.forgetemplate$/i.test(payload.fileName) || typeof payload.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(payload.templateFingerprint) || typeof payload.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(payload.sha256) || !Number.isInteger(payload.sizeBytes) || Number(payload.sizeBytes) < 1 || Number(payload.sizeBytes) > 512 * 1024 || !Number.isInteger(payload.chunkCount) || Number(payload.chunkCount) < 1 || Number(payload.chunkCount) > 100) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error("The GM sent an invalid session Template package header."));
+      return;
+    }
+    const approved = this.snapshot.availableTemplates.find((item) => item.templateId === pending.templateId);
+    if (!approved || approved.fingerprint !== payload.templateFingerprint) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error("The Template package no longer matches the GM-approved session catalog."));
+      return;
+    }
+    pending.header = {
+      templateName: payload.templateName,
+      fileName: payload.fileName,
+      templateFingerprint: payload.templateFingerprint,
+      sha256: payload.sha256,
+      sizeBytes: Number(payload.sizeBytes),
+      chunkCount: Number(payload.chunkCount)
+    };
+    void this.tryAssembleSessionTemplatePackage(requestId);
+  }
+  handleSessionTemplatePackageChunk(payload) {
+    const requestId = typeof payload.requestId === "string" ? payload.requestId : "";
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    if (!pending) return;
+    if (!Number.isInteger(payload.index) || Number(payload.index) < 0 || Number(payload.index) >= 100 || typeof payload.data !== "string" || payload.data.length < 1 || payload.data.length > 9e3 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload.data)) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error("The GM sent an invalid Template package chunk."));
+      return;
+    }
+    const index = Number(payload.index);
+    const previous = pending.chunks.get(index);
+    if (previous && previous !== payload.data) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error("The GM sent conflicting Template package chunks."));
+      return;
+    }
+    pending.chunks.set(index, payload.data);
+    if (pending.chunks.size > 100) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error("The Template package contains too many chunks."));
+      return;
+    }
+    void this.tryAssembleSessionTemplatePackage(requestId);
+  }
+  async tryAssembleSessionTemplatePackage(requestId) {
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    const header = pending?.header;
+    if (!pending || !header || pending.chunks.size !== header.chunkCount) return;
+    try {
+      const encoded = Array.from({ length: header.chunkCount }, (_, index) => {
+        const chunk = pending.chunks.get(index);
+        if (!chunk) throw new Error("The Template package is missing a chunk.");
+        return chunk;
+      }).join("");
+      const binary = atob(encoded);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      if (bytes.byteLength !== header.sizeBytes) throw new Error("The Template package size does not match the GM metadata.");
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+      if (sha256 !== header.sha256) throw new Error("The Template package failed SHA-256 integrity verification.");
+      const contents = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      const result = {
+        version: 1,
+        templateId: pending.templateId,
+        templateName: header.templateName,
+        fileName: header.fileName,
+        templateFingerprint: header.templateFingerprint,
+        sha256: header.sha256,
+        sizeBytes: header.sizeBytes,
+        contents
+      };
+      clearTimeout(pending.timeout);
+      this.pendingSessionTemplatePackages.delete(requestId);
+      pending.resolve(result);
+    } catch (error) {
+      this.rejectPendingSessionTemplatePackage(requestId, error instanceof Error ? error : new Error("Could not assemble the session Template package."));
+    }
+  }
+  rejectPendingSessionTemplatePackage(requestId, error) {
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    this.pendingSessionTemplatePackages.delete(requestId);
+    pending.reject(error);
+  }
   handleMessage(raw) {
     if (typeof raw !== "string" || raw.length > 16 * 1024) {
       this.emit({ type: "error", message: "The host sent an invalid or oversized message." });
@@ -12058,7 +13832,7 @@ var PlayerSessionClient = class {
       this.emit({ type: "error", message: "The host sent invalid JSON." });
       return;
     }
-    if (!isRecord14(message) || message.protocol !== PROTOCOL_VERSION || typeof message.type !== "string" || !isRecord14(message.payload)) {
+    if (!isRecord10(message) || message.protocol !== PROTOCOL_VERSION || typeof message.type !== "string" || !isRecord10(message.payload)) {
       this.emit({ type: "error", message: "The host sent an unsupported protocol message." });
       return;
     }
@@ -12066,10 +13840,16 @@ var PlayerSessionClient = class {
     if (message.type === "session.pending" && typeof payload.requestId === "string") {
       this.update({ ...this.snapshot, state: "pending", requestId: payload.requestId, reason: null });
     } else if (message.type === "session.approved" && typeof payload.playerId === "string" && typeof payload.resumeToken === "string" && (payload.role === "gm" || payload.role === "player" || payload.role === "observer")) {
-      this.update({ ...this.snapshot, state: "connected", playerId: payload.playerId, resumeToken: payload.resumeToken, role: payload.role, reason: null, notice: null, campaignRosterMember: payload.campaignRosterMember === true, campaignRequiresCharacterApproval: payload.campaignRequiresCharacterApproval === true });
+      this.update({ ...this.snapshot, state: "connected", playerId: payload.playerId, resumeToken: payload.resumeToken, role: payload.role, reason: null, notice: null, campaignRosterMember: payload.campaignRosterMember === true, campaignRequiresCharacterApproval: payload.campaignRequiresCharacterApproval === true, availableTemplates: normalizeSessionTemplateDescriptors(payload.availableTemplates) });
     } else if (message.type === "session.rejected") {
       const reason = typeof payload.reason === "string" ? payload.reason.slice(0, 200) : "The GM rejected the connection.";
       this.update({ ...this.snapshot, state: "rejected", reason });
+    } else if (message.type === "template.catalog.updated" && Array.isArray(payload.templates)) {
+      this.update({ ...this.snapshot, availableTemplates: normalizeSessionTemplateDescriptors(payload.templates) });
+    } else if (message.type === "template.package.start" && typeof payload.requestId === "string") {
+      this.handleSessionTemplatePackageStart(payload);
+    } else if (message.type === "template.package.chunk" && typeof payload.requestId === "string") {
+      this.handleSessionTemplatePackageChunk(payload);
     } else if (message.type === "template.dice-set.response" && typeof payload.requestId === "string") {
       const pending = this.pendingTemplateDiceSets.get(payload.requestId);
       if (pending) {
@@ -12079,7 +13859,7 @@ var PlayerSessionClient = class {
         if (validIdentity && isForgeTemplateDiceSet(payload.diceSet)) pending.resolve(structuredClone(payload.diceSet));
         else pending.reject(new Error("The GM returned a Set Dice profile for a different or invalid Template."));
       }
-    } else if (message.type === "character.profile.challenge" && typeof payload.requestId === "string" && isRecord14(payload.challenge) && typeof payload.challenge.challengeId === "string" && typeof payload.challenge.nonce === "string" && typeof payload.challenge.issuedAt === "number" && typeof payload.challenge.expiresAt === "number") {
+    } else if (message.type === "character.profile.challenge" && typeof payload.requestId === "string" && isRecord10(payload.challenge) && typeof payload.challenge.challengeId === "string" && typeof payload.challenge.nonce === "string" && typeof payload.challenge.issuedAt === "number" && typeof payload.challenge.expiresAt === "number") {
       const pending = this.pendingCharacterChallenges.get(payload.requestId);
       if (pending) {
         clearTimeout(pending.timeout);
@@ -12122,7 +13902,7 @@ var PlayerSessionClient = class {
         clearTimeout(pending.timeout);
         this.pendingForOthersTargets.delete(payload.requestId);
         const targets = payload.targets.flatMap((target) => {
-          if (!isRecord14(target) || typeof target.characterId !== "string" || !isOpaqueCharacterId(target.characterId) || typeof target.characterName !== "string" || typeof target.playerName !== "string") return [];
+          if (!isRecord10(target) || typeof target.characterId !== "string" || !isOpaqueCharacterId(target.characterId) || typeof target.characterName !== "string" || typeof target.playerName !== "string") return [];
           return [{ characterId: target.characterId, characterName: target.characterName.slice(0, 80), playerName: target.playerName.slice(0, 40) }];
         });
         pending.resolve(targets);
@@ -12142,13 +13922,13 @@ var PlayerSessionClient = class {
       this.approvedRestCharacterIds.delete(payload.characterId);
       const reason = typeof payload.reason === "string" ? payload.reason.slice(0, 200) : "The GM rejected the Rest state.";
       this.update({ ...this.snapshot, notice: reason });
-    } else if (message.type === "rest.prepared" && isRecord14(payload.prepared)) {
+    } else if (message.type === "rest.prepared" && isRecord10(payload.prepared)) {
       void this.applyPreparedRest(payload.prepared);
-    } else if (message.type === "rest.for-others.prepared" && isRecord14(payload.delivery)) {
+    } else if (message.type === "rest.for-others.prepared" && isRecord10(payload.delivery)) {
       void this.applyPreparedForOthers(payload.delivery);
     } else if (message.type === "rest.for-others.status" && typeof payload.message === "string") {
       this.update({ ...this.snapshot, notice: payload.message.slice(0, 240) });
-    } else if (message.type === "rest.committed" && isRecord14(payload.committed)) {
+    } else if (message.type === "rest.committed" && isRecord10(payload.committed)) {
       const committed = payload.committed;
       if (isSharedRestLogEntry(committed.entry) && !this.receivedRestEventIds.has(committed.entry.eventId)) {
         this.receivedRestEventIds.add(committed.entry.eventId);
@@ -12224,6 +14004,8 @@ var PlayerSessionClient = class {
           this.pendingCampaignReturns.delete(payload.requestId);
           campaignReturn.reject(new PlayerRequestRejectedError(reason, rejectionCode));
         }
+        const templatePackage = this.pendingSessionTemplatePackages.get(payload.requestId);
+        if (templatePackage) this.rejectPendingSessionTemplatePackage(payload.requestId, new PlayerRequestRejectedError(reason, rejectionCode));
         const diceSet = this.pendingTemplateDiceSets.get(payload.requestId);
         if (diceSet) {
           clearTimeout(diceSet.timeout);
@@ -12373,10 +14155,11 @@ var PlayerSessionClient = class {
 };
 
 // src/integration/statblock-forge/remoteRestCommit.ts
-function isRecord15(value) {
+init_remoteProfile();
+function isRecord11(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function clone3(value) {
+function clone2(value) {
   return structuredClone(value);
 }
 async function refreshCommittedCharacter(api, characterId) {
@@ -12389,22 +14172,22 @@ async function refreshCommittedCharacter(api, characterId) {
 function whole2(value) {
   return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9;
 }
-function stableJson3(value) {
-  if (Array.isArray(value)) return `[${value.map(stableJson3).join(",")}]`;
-  if (isRecord15(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson3(value[key])}`).join(",")}}`;
+function stableJson2(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson2).join(",")}]`;
+  if (isRecord11(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson2(value[key])}`).join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
 function resourceValue(data, fieldKey) {
-  const tracked = isRecord15(data.__forgeResourceValues) ? data.__forgeResourceValues[fieldKey] : void 0;
+  const tracked = isRecord11(data.__forgeResourceValues) ? data.__forgeResourceValues[fieldKey] : void 0;
   return tracked ?? data[fieldKey];
 }
 function isSelfTrackedResourceField(field, fields) {
-  const configuredMaxKey = isRecord15(field.tracks) && typeof field.tracks.max === "string" ? field.tracks.max : null;
+  const configuredMaxKey = isRecord11(field.tracks) && typeof field.tracks.max === "string" ? field.tracks.max : null;
   const maxField = configuredMaxKey ? fields.get(configuredMaxKey) : void 0;
   return !maxField || maxField.type !== "number" || maxField.key === field.key;
 }
 function receiptMatchesPreparedPatch(receipt, request, current) {
-  if (receipt.idempotencyKey !== request.idempotencyKey || receipt.characterId !== request.characterId || receipt.event.id !== request.event.id || receipt.event.characterId !== request.event.characterId || stableJson3(receipt.event) !== stableJson3(request.event)) return false;
+  if (receipt.idempotencyKey !== request.idempotencyKey || receipt.characterId !== request.characterId || receipt.event.id !== request.event.id || receipt.event.characterId !== request.event.characterId || stableJson2(receipt.event) !== stableJson2(request.event)) return false;
   for (const change of request.event.resourceChanges) {
     const expected = resourceValue(request.nextData, change.field);
     const actual = resourceValue(current.data, change.field);
@@ -12414,11 +14197,11 @@ function receiptMatchesPreparedPatch(receipt, request, current) {
     const currentRows = current.data[change.field];
     const expectedRows = request.nextData[change.field];
     if (!Array.isArray(currentRows) || !Array.isArray(expectedRows)) return false;
-    const currentVisible = currentRows.filter((item) => isRecord15(item) && whole2(item.max) && item.max > 0);
-    const expectedVisible = expectedRows.filter((item) => isRecord15(item) && whole2(item.max) && item.max > 0);
+    const currentVisible = currentRows.filter((item) => isRecord11(item) && whole2(item.max) && item.max > 0);
+    const expectedVisible = expectedRows.filter((item) => isRecord11(item) && whole2(item.max) && item.max > 0);
     const currentRow = currentVisible[change.row];
     const expectedRow = expectedVisible[change.row];
-    if (!isRecord15(currentRow) || !isRecord15(expectedRow) || !whole2(currentRow.max) || !whole2(currentRow.used) || !whole2(expectedRow.max) || !whole2(expectedRow.used) || currentRow.max - currentRow.used !== change.to || expectedRow.max - expectedRow.used !== change.to) return false;
+    if (!isRecord11(currentRow) || !isRecord11(expectedRow) || !whole2(currentRow.max) || !whole2(currentRow.used) || !whole2(expectedRow.max) || !whole2(expectedRow.used) || currentRow.max - currentRow.used !== change.to || expectedRow.max - expectedRow.used !== change.to) return false;
   }
   return true;
 }
@@ -12439,14 +14222,14 @@ function mergeRestChangesIntoLocalSnapshot(current, request) {
   if (request.characterId !== current.characterId || request.event.characterId !== current.characterId || request.event.type !== "rest.completed" || request.event.id !== request.idempotencyKey) {
     throw new Error("The remote Rest commit does not match the currently selected Forge character.");
   }
-  if (!isRecord15(current.data) || !isRecord15(request.nextData)) throw new Error("The local Forge character data is invalid.");
+  if (!isRecord11(current.data) || !isRecord11(request.nextData)) throw new Error("The local Forge character data is invalid.");
   const fields = new Map(current.template.fields.map((field) => [field.key, field]));
   for (const key of Object.keys(request.nextData)) {
     if (key !== "__forgeResourceValues" && !fields.has(key)) {
       throw new Error(`The remote Rest commit contains an unknown Field: ${key}.`);
     }
   }
-  const nextData = clone3(current.data);
+  const nextData = clone2(current.data);
   const changedResourceFields = /* @__PURE__ */ new Set();
   for (const change of request.event.resourceChanges) {
     if (!change || typeof change.field !== "string" || !whole2(change.from) || !whole2(change.to) || !whole2(change.max)) {
@@ -12463,17 +14246,17 @@ function mergeRestChangesIntoLocalSnapshot(current, request) {
       if (!whole2(Number(nextValue)) || Number(nextValue) !== change.to) {
         throw new Error(`The remote Rest Resource result does not match Field ${change.field}.`);
       }
-      nextData[change.field] = clone3(nextValue);
-    } else if (!isRecord15(request.nextData.__forgeResourceValues) || !Object.prototype.hasOwnProperty.call(request.nextData.__forgeResourceValues, change.field)) {
+      nextData[change.field] = clone2(nextValue);
+    } else if (!isRecord11(request.nextData.__forgeResourceValues) || !Object.prototype.hasOwnProperty.call(request.nextData.__forgeResourceValues, change.field)) {
       throw new Error(`The remote Rest commit omitted the updated value for Resource ${change.field}.`);
     }
   }
   const sourceResourceValues = request.nextData.__forgeResourceValues;
-  if (sourceResourceValues !== void 0 && !isRecord15(sourceResourceValues)) {
+  if (sourceResourceValues !== void 0 && !isRecord11(sourceResourceValues)) {
     throw new Error("The remote Rest tracked Resource map is invalid.");
   }
-  if (changedResourceFields.size > 0 && isRecord15(sourceResourceValues)) {
-    const currentResourceValues = isRecord15(current.data.__forgeResourceValues) ? clone3(current.data.__forgeResourceValues) : {};
+  if (changedResourceFields.size > 0 && isRecord11(sourceResourceValues)) {
+    const currentResourceValues = isRecord11(current.data.__forgeResourceValues) ? clone2(current.data.__forgeResourceValues) : {};
     for (const fieldKey of changedResourceFields) {
       if (!Object.prototype.hasOwnProperty.call(sourceResourceValues, fieldKey)) continue;
       const nextValue = sourceResourceValues[fieldKey];
@@ -12498,12 +14281,12 @@ function mergeRestChangesIntoLocalSnapshot(current, request) {
     if (!field || field.type !== "counters" || !Array.isArray(rows)) {
       throw new Error(`The remote Rest commit targets an invalid Counter Field: ${change.field}.`);
     }
-    const visibleRows = rows.filter((item) => isRecord15(item) && whole2(item.max) && item.max > 0);
+    const visibleRows = rows.filter((item) => isRecord11(item) && whole2(item.max) && item.max > 0);
     const row = visibleRows[change.row];
-    if (!isRecord15(row) || !whole2(row.max) || !whole2(row.used) || row.max - row.used !== change.to) {
+    if (!isRecord11(row) || !whole2(row.max) || !whole2(row.used) || row.max - row.used !== change.to) {
       throw new Error(`The remote Rest Counter result does not match Field ${change.field}, row ${change.row}.`);
     }
-    nextData[change.field] = clone3(rows);
+    nextData[change.field] = clone2(rows);
   }
   return nextData;
 }
@@ -12523,7 +14306,7 @@ async function applyRemoteRestCommit(api, request, characterName) {
     throw new Error("The local Forge character changed after its Rest profile was synchronized. Reload the character and review the Rest again.");
   }
   const nextData = mergeRestChangesIntoLocalSnapshot(current, request);
-  const previewSnapshot = { ...clone3(current), data: clone3(nextData) };
+  const previewSnapshot = { ...clone2(current), data: clone2(nextData) };
   const previewProfile = await makeUpdatedProfile(api, request, previewSnapshot, characterName);
   let receipt;
   try {
@@ -12538,13 +14321,13 @@ async function applyRemoteRestCommit(api, request, characterName) {
   if (storedSnapshot) {
     updatedSnapshot = storedSnapshot;
   } else {
-    updatedSnapshot = { ...clone3(previewSnapshot), revision: receipt.revision };
+    updatedSnapshot = { ...clone2(previewSnapshot), revision: receipt.revision };
   }
   let updatedProfile;
   try {
     updatedProfile = await makeUpdatedProfile(api, request, updatedSnapshot, characterName);
   } catch {
-    updatedProfile = clone3(previewProfile);
+    updatedProfile = clone2(previewProfile);
     updatedProfile.snapshot.revision = updatedSnapshot.revision;
   }
   await refreshCommittedCharacter(api, request.characterId);
@@ -12552,6 +14335,8 @@ async function applyRemoteRestCommit(api, request, characterName) {
 }
 
 // src/core/formula/atlasCompiler.ts
+init_parser();
+init_roller();
 function advantageSuffix(value) {
   return value === "advantage" ? " adv" : value === "disadvantage" ? " dis" : "";
 }
@@ -12571,100 +14356,11 @@ function compileForgeFormulaForAtlas(source, diceSet) {
 }
 
 // src/storage/pluginDataRepository.ts
-var import_node_crypto15 = require("node:crypto");
-
-// src/security/resumeCredentialVault.ts
-var import_node_crypto12 = require("node:crypto");
-var AAD2 = Buffer.from("dice-roll-together:player-resume:v1", "utf8");
-var KEY_BYTES2 = 32;
-var SALT_BYTES2 = 16;
-var IV_BYTES2 = 12;
-var TAG_BYTES2 = 16;
-var SCRYPT_OPTIONS2 = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-function isRecord16(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function isBase64Url2(value, min, max) {
-  return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
-}
-function isEncryptedResumeCredential(value) {
-  return isRecord16(value) && value.version === 1 && isBase64Url2(value.salt, 20, 32) && isBase64Url2(value.iv, 16, 24) && isBase64Url2(value.tag, 20, 24) && isBase64Url2(value.ciphertext, 40, 4096);
-}
-function validatePayload(value) {
-  if (!isRecord16(value) || typeof value.hostUrl !== "string" || value.hostUrl.length > 300 || typeof value.playerId !== "string" || value.playerId.length < 1 || value.playerId.length > 128 || typeof value.resumeToken !== "string" || value.resumeToken.length < 32 || value.resumeToken.length > 256 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
-  let url;
-  try {
-    url = new URL(value.hostUrl);
-  } catch {
-    return false;
-  }
-  if (url.username || url.password || url.search || url.hash) return false;
-  if (url.protocol === "wss:") return isCertificateFingerprint(value.certificateFingerprint);
-  return url.protocol === "ws:" && (value.certificateFingerprint === void 0 || isCertificateFingerprint(value.certificateFingerprint));
-}
-function deriveKey2(passphrase, salt) {
-  return new Promise((resolve, reject) => {
-    (0, import_node_crypto12.scrypt)(passphrase, salt, KEY_BYTES2, SCRYPT_OPTIONS2, (error, key) => {
-      if (error) reject(error);
-      else resolve(key);
-    });
-  });
-}
-function validatePassphrase2(passphrase) {
-  if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 256 || passphrase.trim().length < 12 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
-    throw new Error("Use a local unlock passphrase with at least 12 characters. This passphrase is never sent to the GM.");
-  }
-}
-async function encryptResumeCredential(payload, passphrase) {
-  validatePassphrase2(passphrase);
-  const normalized = { ...payload, ...payload.certificateFingerprint ? { certificateFingerprint: normalizeCertificateFingerprint(payload.certificateFingerprint) } : {}, savedAt: payload.savedAt ?? Date.now() };
-  if (!validatePayload(normalized)) throw new Error("The player reconnection credential is invalid.");
-  const salt = (0, import_node_crypto12.randomBytes)(SALT_BYTES2);
-  const iv = (0, import_node_crypto12.randomBytes)(IV_BYTES2);
-  const key = await deriveKey2(passphrase, salt);
-  try {
-    const cipher = (0, import_node_crypto12.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES2 });
-    cipher.setAAD(AAD2);
-    const encrypted = Buffer.concat([cipher.update(JSON.stringify(normalized), "utf8"), cipher.final()]);
-    return {
-      version: 1,
-      salt: salt.toString("base64url"),
-      iv: iv.toString("base64url"),
-      tag: cipher.getAuthTag().toString("base64url"),
-      ciphertext: encrypted.toString("base64url")
-    };
-  } finally {
-    key.fill(0);
-  }
-}
-async function decryptResumeCredential(encrypted, passphrase) {
-  validatePassphrase2(passphrase);
-  if (!isEncryptedResumeCredential(encrypted)) throw new Error("The saved reconnection credential is malformed.");
-  const salt = Buffer.from(encrypted.salt, "base64url");
-  const iv = Buffer.from(encrypted.iv, "base64url");
-  const tag = Buffer.from(encrypted.tag, "base64url");
-  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
-  if (salt.length !== SALT_BYTES2 || iv.length !== IV_BYTES2 || tag.length !== TAG_BYTES2 || ciphertext.length > 3072) {
-    throw new Error("The saved reconnection credential has invalid cryptographic fields.");
-  }
-  const key = await deriveKey2(passphrase, salt);
-  try {
-    const decipher = (0, import_node_crypto12.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES2 });
-    decipher.setAAD(AAD2);
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-    const parsed = JSON.parse(plaintext);
-    if (!validatePayload(parsed)) throw new Error("The decrypted reconnection credential contains invalid data.");
-    return structuredClone(parsed);
-  } catch {
-    throw new Error("Could not unlock the saved connection. Check the local passphrase or clear the damaged credential.");
-  } finally {
-    key.fill(0);
-  }
-}
+init_portableCrypto();
 
 // src/campaigns/model.ts
-var import_node_crypto13 = require("node:crypto");
+init_portableCrypto();
+init_model2();
 function isCampaignPlayer(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value;
@@ -12679,7 +14375,7 @@ function makeCampaign(name) {
   const cleanName = name.trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
   if (!cleanName) throw new Error("Enter a campaign name.");
   return {
-    id: (0, import_node_crypto13.randomUUID)(),
+    id: secureRandomUUID(),
     name: cleanName,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -12689,143 +14385,8 @@ function makeCampaign(name) {
   };
 }
 
-// src/security/supabaseAuthSessionVault.ts
-var import_node_crypto14 = require("node:crypto");
-var KEY_BYTES3 = 32;
-var SALT_BYTES3 = 16;
-var IV_BYTES3 = 12;
-var TAG_BYTES3 = 16;
-var SCRYPT_OPTIONS3 = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-function isRecord17(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function isB64Url(value, min, max) {
-  return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
-}
-function isEncryptedSupabaseAuthSession(value) {
-  return isRecord17(value) && value.version === 1 && isB64Url(value.salt, 20, 32) && isB64Url(value.iv, 16, 24) && isB64Url(value.tag, 20, 24) && isB64Url(value.ciphertext, 80, 22e3);
-}
-function validateProjectUrl(projectUrl) {
-  let url;
-  try {
-    url = new URL(projectUrl);
-  } catch {
-    throw new Error("The saved Supabase project URL is invalid.");
-  }
-  const localHttp = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "https:" && !localHttp) throw new Error("Saved Supabase sessions require HTTPS.");
-  if (url.username || url.password || url.search || url.hash || url.pathname !== "/" && url.pathname !== "") throw new Error("The saved Supabase project URL must contain only the project origin.");
-  url.pathname = "";
-  return url.origin;
-}
-function validatePassphrase3(passphrase) {
-  if (typeof passphrase !== "string" || passphrase.trim().length < 12 || passphrase.length > 256 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
-    throw new Error("Use a local vault passphrase with at least 12 characters. It is never sent to Supabase.");
-  }
-}
-function validatePayload2(value) {
-  if (!isRecord17(value) || typeof value.projectUrl !== "string" || typeof value.accessToken !== "string" || value.accessToken.length < 20 || value.accessToken.length > 8192 || typeof value.refreshToken !== "string" || value.refreshToken.length < 20 || value.refreshToken.length > 8192 || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt) || typeof value.userId !== "string" || !/^[0-9a-f-]{36}$/i.test(value.userId) || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
-  try {
-    return validateProjectUrl(value.projectUrl) === value.projectUrl;
-  } catch {
-    return false;
-  }
-}
-function aad(projectUrl) {
-  return Buffer.from(`dice-roll-together:supabase-auth-session:v1:${validateProjectUrl(projectUrl)}`, "utf8");
-}
-function deriveKey3(passphrase, salt) {
-  return new Promise((resolve, reject) => {
-    (0, import_node_crypto14.scrypt)(passphrase, salt, KEY_BYTES3, SCRYPT_OPTIONS3, (error, key) => error ? reject(error) : resolve(key));
-  });
-}
-async function encryptSupabaseAuthSession(payload, passphrase) {
-  validatePassphrase3(passphrase);
-  const normalized = {
-    ...payload,
-    projectUrl: validateProjectUrl(payload.projectUrl),
-    savedAt: payload.savedAt ?? Date.now()
-  };
-  if (!validatePayload2(normalized)) throw new Error("The Supabase Auth session is invalid and cannot be saved.");
-  const salt = (0, import_node_crypto14.randomBytes)(SALT_BYTES3);
-  const iv = (0, import_node_crypto14.randomBytes)(IV_BYTES3);
-  const key = await deriveKey3(passphrase, salt);
-  try {
-    const cipher = (0, import_node_crypto14.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES3 });
-    cipher.setAAD(aad(normalized.projectUrl));
-    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(normalized), "utf8"), cipher.final()]);
-    return { version: 1, salt: salt.toString("base64url"), iv: iv.toString("base64url"), tag: cipher.getAuthTag().toString("base64url"), ciphertext: ciphertext.toString("base64url") };
-  } finally {
-    key.fill(0);
-  }
-}
-async function decryptSupabaseAuthSession(encrypted, projectUrl, passphrase) {
-  validatePassphrase3(passphrase);
-  const normalizedProjectUrl = validateProjectUrl(projectUrl);
-  if (!isEncryptedSupabaseAuthSession(encrypted)) throw new Error("The saved Supabase identity is malformed.");
-  const salt = Buffer.from(encrypted.salt, "base64url");
-  const iv = Buffer.from(encrypted.iv, "base64url");
-  const tag = Buffer.from(encrypted.tag, "base64url");
-  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
-  if (salt.length !== SALT_BYTES3 || iv.length !== IV_BYTES3 || tag.length !== TAG_BYTES3 || ciphertext.length > 16 * 1024) throw new Error("The saved Supabase identity contains invalid cryptographic fields.");
-  const key = await deriveKey3(passphrase, salt);
-  try {
-    const decipher = (0, import_node_crypto14.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES3 });
-    decipher.setAAD(aad(normalizedProjectUrl));
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-    const parsed = JSON.parse(plaintext);
-    if (!validatePayload2(parsed) || parsed.projectUrl !== normalizedProjectUrl) throw new Error("Saved Supabase identity does not match this project.");
-    return structuredClone(parsed);
-  } catch {
-    throw new Error("Could not unlock the saved Supabase identity. Check the local passphrase and project URL.");
-  } finally {
-    key.fill(0);
-  }
-}
-async function encryptSupabaseVaultValue(projectUrl, purpose, value, passphrase) {
-  validatePassphrase3(passphrase);
-  const normalizedProjectUrl = validateProjectUrl(projectUrl);
-  if (!/^[a-z0-9-]{1,40}$/i.test(purpose)) throw new Error("Invalid local Supabase vault purpose.");
-  const plaintext = Buffer.from(JSON.stringify(value), "utf8");
-  if (plaintext.length < 2 || plaintext.length > 16 * 1024) throw new Error("The local Supabase vault item is empty or too large.");
-  const salt = (0, import_node_crypto14.randomBytes)(SALT_BYTES3);
-  const iv = (0, import_node_crypto14.randomBytes)(IV_BYTES3);
-  const key = await deriveKey3(passphrase, salt);
-  try {
-    const cipher = (0, import_node_crypto14.createCipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES3 });
-    cipher.setAAD(Buffer.from(`dice-roll-together:supabase-vault:v1:${purpose}:${normalizedProjectUrl}`, "utf8"));
-    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-    return { version: 1, salt: salt.toString("base64url"), iv: iv.toString("base64url"), tag: cipher.getAuthTag().toString("base64url"), ciphertext: ciphertext.toString("base64url") };
-  } finally {
-    key.fill(0);
-    plaintext.fill(0);
-  }
-}
-async function decryptSupabaseVaultValue(encrypted, projectUrl, purpose, passphrase) {
-  validatePassphrase3(passphrase);
-  const normalizedProjectUrl = validateProjectUrl(projectUrl);
-  if (!/^[a-z0-9-]{1,40}$/i.test(purpose) || !isEncryptedSupabaseAuthSession(encrypted)) throw new Error("The saved local Supabase vault item is malformed.");
-  const salt = Buffer.from(encrypted.salt, "base64url");
-  const iv = Buffer.from(encrypted.iv, "base64url");
-  const tag = Buffer.from(encrypted.tag, "base64url");
-  const ciphertext = Buffer.from(encrypted.ciphertext, "base64url");
-  if (salt.length !== SALT_BYTES3 || iv.length !== IV_BYTES3 || tag.length !== TAG_BYTES3 || ciphertext.length > 16 * 1024) throw new Error("The saved local Supabase vault item has invalid cryptographic fields.");
-  const key = await deriveKey3(passphrase, salt);
-  try {
-    const decipher = (0, import_node_crypto14.createDecipheriv)("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES3 });
-    decipher.setAAD(Buffer.from(`dice-roll-together:supabase-vault:v1:${purpose}:${normalizedProjectUrl}`, "utf8"));
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-    return JSON.parse(plaintext);
-  } catch {
-    throw new Error("Could not unlock this saved Supabase item. Check the local passphrase and project URL.");
-  } finally {
-    key.fill(0);
-  }
-}
-
 // src/storage/pluginDataRepository.ts
+init_model2();
 var DEFAULT_DATA = {
   schemaVersion: 7,
   settings: { language: "en", supabaseUrl: "", supabasePublicKey: "", customRelayUrl: "" },
@@ -12842,17 +14403,17 @@ var DEFAULT_DATA = {
   activeCampaignId: null
 };
 var MAX_PLUGIN_DATA_BYTES = 16 * 1024 * 1024;
-function isRecord18(value) {
+function isRecord15(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function hasLegacyCampaignSheetApproval(hostState, playerId, campaignPlayerId) {
-  if (!playerId || !isRecord18(hostState) || !Array.isArray(hostState.players) || !isRecord18(hostState.verifiedCharacters)) return false;
-  const wasLinkedToThisRoster = hostState.players.some((candidate) => isRecord18(candidate) && candidate.playerId === playerId && candidate.campaignRosterId === campaignPlayerId);
+  if (!playerId || !isRecord15(hostState) || !Array.isArray(hostState.players) || !isRecord15(hostState.verifiedCharacters)) return false;
+  const wasLinkedToThisRoster = hostState.players.some((candidate) => isRecord15(candidate) && candidate.playerId === playerId && candidate.campaignRosterId === campaignPlayerId);
   const approvedProfiles = hostState.verifiedCharacters.approved;
-  return wasLinkedToThisRoster && Array.isArray(approvedProfiles) && approvedProfiles.some((profile) => isRecord18(profile) && profile.ownerPlayerId === playerId);
+  return wasLinkedToThisRoster && Array.isArray(approvedProfiles) && approvedProfiles.some((profile) => isRecord15(profile) && profile.ownerPlayerId === playerId);
 }
 function isCharacterAliasMap(value) {
-  if (!isRecord18(value)) return false;
+  if (!isRecord15(value)) return false;
   const entries = Object.entries(value);
   if (entries.length > 512) return false;
   const aliases = /* @__PURE__ */ new Set();
@@ -12862,23 +14423,34 @@ function isCharacterAliasMap(value) {
   }
   return true;
 }
-function clone4(value) {
+function clone3(value) {
   return structuredClone(value);
 }
+function isEncryptedLegacyVaultRecord(value, maxCiphertext = 22e3) {
+  if (!isRecord15(value) || value.version !== 1) return false;
+  const encoded = (item, min, max) => typeof item === "string" && item.length >= min && item.length <= max && /^[A-Za-z0-9_-]+$/.test(item);
+  return encoded(value.salt, 20, 32) && encoded(value.iv, 16, 24) && encoded(value.tag, 20, 24) && encoded(value.ciphertext, 4, maxCiphertext);
+}
+function isEncryptedResumeCredentialShape(value) {
+  return isRecord15(value) && value.version === 1 && typeof value.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt) && typeof value.iv === "string" && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv) && typeof value.tag === "string" && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag) && typeof value.ciphertext === "string" && /^[A-Za-z0-9_-]{40,4096}$/.test(value.ciphertext);
+}
+function isEncryptedHostTlsIdentityShape(value) {
+  return isRecord15(value) && value.version === 1 && typeof value.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt) && typeof value.iv === "string" && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv) && typeof value.tag === "string" && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag) && typeof value.ciphertext === "string" && /^[A-Za-z0-9_-]{40,32768}$/.test(value.ciphertext);
+}
 function isSupabaseAuthSessionMap(value) {
-  if (!isRecord18(value) || Object.keys(value).length > 10) return false;
-  return Object.entries(value).every(([projectUrl, encrypted]) => projectUrl.length <= 300 && isEncryptedSupabaseAuthSession(encrypted));
+  if (!isRecord15(value) || Object.keys(value).length > 10) return false;
+  return Object.entries(value).every(([projectUrl, encrypted]) => projectUrl.length <= 300 && isEncryptedLegacyVaultRecord(encrypted));
 }
 function isSupabasePlayerOutbox(value) {
   if (!Array.isArray(value) || value.length > 100) return false;
-  return value.every((item) => isRecord18(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.messageId === "string" && /^[0-9a-f-]{36}$/i.test(item.messageId) && typeof item.messageType === "string" && /^[a-z][a-z0-9.-]{1,79}$/.test(item.messageType) && typeof item.senderUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.senderUserId) && isRecord18(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length >= 16 && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
+  return value.every((item) => isRecord15(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.messageId === "string" && /^[0-9a-f-]{36}$/i.test(item.messageId) && typeof item.messageType === "string" && /^[a-z][a-z0-9.-]{1,79}$/.test(item.messageType) && typeof item.senderUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.senderUserId) && isRecord15(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length >= 16 && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
 }
 function isSupabaseOutbox(value) {
   if (!Array.isArray(value) || value.length > 5e3) return false;
-  return value.every((item) => isRecord18(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.eventId === "string" && /^[0-9a-f-]{36}$/i.test(item.eventId) && typeof item.eventType === "string" && item.eventType.length > 0 && item.eventType.length <= 80 && (item.visibility === "public" || item.visibility === "private" || item.visibility === "gm") && (item.recipientUserId === null || typeof item.recipientUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.recipientUserId)) && isRecord18(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
+  return value.every((item) => isRecord15(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.eventId === "string" && /^[0-9a-f-]{36}$/i.test(item.eventId) && typeof item.eventType === "string" && item.eventType.length > 0 && item.eventType.length <= 80 && (item.visibility === "public" || item.visibility === "private" || item.visibility === "gm") && (item.recipientUserId === null || typeof item.recipientUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.recipientUserId)) && isRecord15(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
 }
 var PluginDataRepository = class {
-  data = clone4(DEFAULT_DATA);
+  data = clone3(DEFAULT_DATA);
   writeQueue = Promise.resolve();
   loaded = false;
   readData;
@@ -12891,16 +14463,16 @@ var PluginDataRepository = class {
     if (this.loaded) return;
     const raw = await this.readData();
     if (raw === null || raw === void 0) {
-      this.data = clone4(DEFAULT_DATA);
+      this.data = clone3(DEFAULT_DATA);
       this.loaded = true;
       return;
     }
-    if (!isRecord18(raw)) throw new Error("Dice Roll Together plugin data is not a valid object. It was not overwritten.");
+    if (!isRecord15(raw)) throw new Error("Dice Roll Together plugin data is not a valid object. It was not overwritten.");
     const schemaVersion = raw.schemaVersion;
     if (typeof schemaVersion === "number" && schemaVersion > 7) {
       throw new Error(`Dice Roll Together data schema ${schemaVersion} is newer than this plugin. Update the plugin before writing host data.`);
     }
-    const settingsSource = isRecord18(raw.settings) ? raw.settings : raw;
+    const settingsSource = isRecord15(raw.settings) ? raw.settings : raw;
     const language = settingsSource.language === "pt-BR" ? "pt-BR" : "en";
     const supabaseUrl = typeof settingsSource.supabaseUrl === "string" && settingsSource.supabaseUrl.length <= 300 ? settingsSource.supabaseUrl : "";
     const supabasePublicKey = typeof settingsSource.supabasePublicKey === "string" && settingsSource.supabasePublicKey.length <= 4096 ? settingsSource.supabasePublicKey : "";
@@ -12924,10 +14496,10 @@ var PluginDataRepository = class {
     if (!isCharacterAliasMap(characterAliases)) {
       throw new Error("Dice Roll Together character alias data is invalid. It was not overwritten.");
     }
-    if (resumeCredential !== null && !isEncryptedResumeCredential(resumeCredential)) {
+    if (resumeCredential !== null && !isEncryptedResumeCredentialShape(resumeCredential)) {
       throw new Error("Saved player reconnection credential is invalid. It was not overwritten.");
     }
-    if (hostTlsIdentity !== null && !isEncryptedHostTlsIdentity(hostTlsIdentity)) {
+    if (hostTlsIdentity !== null && !isEncryptedHostTlsIdentityShape(hostTlsIdentity)) {
       throw new Error("Saved GM host TLS identity is invalid. It was not overwritten.");
     }
     if (!isSupabaseAuthSessionMap(supabaseAuthSessions) || !isSupabaseAuthSessionMap(supabaseHostInvites) || !isSupabaseAuthSessionMap(supabaseIssuedInvites) || !isSupabaseOutbox(supabaseOutbox) || !isSupabasePlayerOutbox(supabasePlayerOutbox)) {
@@ -12937,15 +14509,15 @@ var PluginDataRepository = class {
       schemaVersion: 7,
       settings: { language, supabaseUrl, supabasePublicKey, customRelayUrl },
       hostState: raw.hostState ?? null,
-      characterAliases: clone4(characterAliases),
-      resumeCredential: resumeCredential === null ? null : clone4(resumeCredential),
-      hostTlsIdentity: hostTlsIdentity === null ? null : clone4(hostTlsIdentity),
-      supabaseAuthSessions: clone4(supabaseAuthSessions),
-      supabaseHostInvites: clone4(supabaseHostInvites),
-      supabaseIssuedInvites: clone4(supabaseIssuedInvites),
-      supabaseOutbox: clone4(supabaseOutbox),
-      supabasePlayerOutbox: clone4(supabasePlayerOutbox),
-      campaigns: clone4(campaigns),
+      characterAliases: clone3(characterAliases),
+      resumeCredential: resumeCredential === null ? null : clone3(resumeCredential),
+      hostTlsIdentity: hostTlsIdentity === null ? null : clone3(hostTlsIdentity),
+      supabaseAuthSessions: clone3(supabaseAuthSessions),
+      supabaseHostInvites: clone3(supabaseHostInvites),
+      supabaseIssuedInvites: clone3(supabaseIssuedInvites),
+      supabaseOutbox: clone3(supabaseOutbox),
+      supabasePlayerOutbox: clone3(supabasePlayerOutbox),
+      campaigns: clone3(campaigns),
       activeCampaignId
     };
     this.loaded = true;
@@ -12962,7 +14534,7 @@ var PluginDataRepository = class {
     }
     const existing = this.data.characterAliases[localCharacterId];
     if (existing) return existing;
-    const candidate = (0, import_node_crypto15.randomUUID)();
+    const candidate = secureRandomUUID();
     await this.update((draft) => {
       if (!draft.characterAliases[localCharacterId]) draft.characterAliases[localCharacterId] = candidate;
     });
@@ -12989,7 +14561,8 @@ var PluginDataRepository = class {
   }
   async saveResumeCredential(payload, passphrase) {
     this.requireLoaded();
-    const encrypted = await encryptResumeCredential(payload, passphrase);
+    const { encryptResumeCredential: encryptResumeCredential2 } = await Promise.resolve().then(() => (init_resumeCredentialVault(), resumeCredentialVault_exports));
+    const encrypted = await encryptResumeCredential2(payload, passphrase);
     await this.update((draft) => {
       draft.resumeCredential = encrypted;
     });
@@ -12997,7 +14570,8 @@ var PluginDataRepository = class {
   async unlockResumeCredential(passphrase) {
     this.requireLoaded();
     if (!this.data.resumeCredential) return null;
-    return decryptResumeCredential(clone4(this.data.resumeCredential), passphrase);
+    const { decryptResumeCredential: decryptResumeCredential2 } = await Promise.resolve().then(() => (init_resumeCredentialVault(), resumeCredentialVault_exports));
+    return decryptResumeCredential2(clone3(this.data.resumeCredential), passphrase);
   }
   async clearResumeCredential() {
     await this.update((draft) => {
@@ -13010,7 +14584,8 @@ var PluginDataRepository = class {
   }
   async saveSupabaseAuthSession(projectUrl, session, passphrase) {
     this.requireLoaded();
-    const encrypted = await encryptSupabaseAuthSession({ ...session, projectUrl }, passphrase);
+    const { encryptSupabaseAuthSession: encryptSupabaseAuthSession2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
+    const encrypted = await encryptSupabaseAuthSession2({ ...session, projectUrl }, passphrase);
     await this.update((draft) => {
       draft.supabaseAuthSessions[projectUrl] = encrypted;
     });
@@ -13019,7 +14594,8 @@ var PluginDataRepository = class {
     this.requireLoaded();
     const encrypted = this.data.supabaseAuthSessions[projectUrl];
     if (!encrypted) return null;
-    const payload = await decryptSupabaseAuthSession(clone4(encrypted), projectUrl, passphrase);
+    const { decryptSupabaseAuthSession: decryptSupabaseAuthSession2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
+    const payload = await decryptSupabaseAuthSession2(clone3(encrypted), projectUrl, passphrase);
     return { accessToken: payload.accessToken, refreshToken: payload.refreshToken, expiresAt: payload.expiresAt, userId: payload.userId };
   }
   async clearSupabaseAuthSession(projectUrl) {
@@ -13033,7 +14609,8 @@ var PluginDataRepository = class {
   }
   async saveSupabaseHostInvite(projectUrl, invite, passphrase) {
     this.requireLoaded();
-    const encrypted = await encryptSupabaseVaultValue(projectUrl, "host-room-invite", invite, passphrase);
+    const { encryptSupabaseVaultValue: encryptSupabaseVaultValue2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
+    const encrypted = await encryptSupabaseVaultValue2(projectUrl, "host-room-invite", invite, passphrase);
     await this.update((draft) => {
       draft.supabaseHostInvites[projectUrl] = encrypted;
     });
@@ -13042,7 +14619,8 @@ var PluginDataRepository = class {
     this.requireLoaded();
     const encrypted = this.data.supabaseHostInvites[projectUrl];
     if (!encrypted) return null;
-    return decryptSupabaseVaultValue(clone4(encrypted), projectUrl, "host-room-invite", passphrase);
+    const { decryptSupabaseVaultValue: decryptSupabaseVaultValue2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
+    return decryptSupabaseVaultValue2(clone3(encrypted), projectUrl, "host-room-invite", passphrase);
   }
   async clearSupabaseHostInvite(projectUrl) {
     await this.update((draft) => {
@@ -13059,11 +14637,12 @@ var PluginDataRepository = class {
       throw new Error("The saved player invitation list is invalid or exceeds the 24-invitation limit.");
     }
     for (const invite of invites) {
-      if (!isRecord18(invite) || invite.roomId !== roomId || invite.provider !== "supabase" || typeof invite.inviteToken !== "string" || invite.inviteToken.length < 32 || invite.inviteToken.length > 256 || typeof invite.roomSecret !== "string" || invite.roomSecret.length < 20 || invite.roomSecret.length > 256 || typeof invite.gmUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(invite.gmUserId) || typeof invite.createdAt !== "number" || !Number.isFinite(invite.createdAt)) {
+      if (!isRecord15(invite) || invite.roomId !== roomId || invite.provider !== "supabase" || typeof invite.inviteToken !== "string" || invite.inviteToken.length < 32 || invite.inviteToken.length > 256 || typeof invite.roomSecret !== "string" || invite.roomSecret.length < 20 || invite.roomSecret.length > 256 || typeof invite.gmUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(invite.gmUserId) || typeof invite.createdAt !== "number" || !Number.isFinite(invite.createdAt)) {
         throw new Error("A player invitation cannot be saved because its room binding or credentials are invalid.");
       }
     }
-    const encrypted = await encryptSupabaseVaultValue(projectUrl, "issued-player-invites", { roomId, invites }, passphrase);
+    const { encryptSupabaseVaultValue: encryptSupabaseVaultValue2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
+    const encrypted = await encryptSupabaseVaultValue2(projectUrl, "issued-player-invites", { roomId, invites }, passphrase);
     await this.update((draft) => {
       draft.supabaseIssuedInvites[projectUrl] = encrypted;
     });
@@ -13072,11 +14651,12 @@ var PluginDataRepository = class {
     this.requireLoaded();
     const encrypted = this.data.supabaseIssuedInvites[projectUrl];
     if (!encrypted) return null;
-    const payload = await decryptSupabaseVaultValue(clone4(encrypted), projectUrl, "issued-player-invites", passphrase);
-    if (!isRecord18(payload) || payload.roomId !== roomId || !Array.isArray(payload.invites) || payload.invites.length > 24) {
+    const { decryptSupabaseVaultValue: decryptSupabaseVaultValue2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
+    const payload = await decryptSupabaseVaultValue2(clone3(encrypted), projectUrl, "issued-player-invites", passphrase);
+    if (!isRecord15(payload) || payload.roomId !== roomId || !Array.isArray(payload.invites) || payload.invites.length > 24) {
       throw new Error("The saved player invitation list does not match the resumed room.");
     }
-    return clone4(payload.invites);
+    return clone3(payload.invites);
   }
   async clearSupabaseIssuedInvites(projectUrl) {
     await this.update((draft) => {
@@ -13087,7 +14667,7 @@ var PluginDataRepository = class {
     this.requireLoaded();
     await this.update((draft) => {
       const existing = draft.supabaseOutbox.findIndex((entry) => entry.roomId === item.roomId && entry.eventId === item.eventId);
-      const next = { ...clone4(item), attempts: 0 };
+      const next = { ...clone3(item), attempts: 0 };
       if (existing >= 0) draft.supabaseOutbox[existing] = next;
       else draft.supabaseOutbox.push(next);
       if (draft.supabaseOutbox.length > 5e3) throw new Error("The pending cloud-event queue is full. Reconnect to Supabase before creating more shared events.");
@@ -13095,7 +14675,7 @@ var PluginDataRepository = class {
   }
   listSupabaseOutbox(roomId) {
     this.requireLoaded();
-    return this.data.supabaseOutbox.filter((item) => !roomId || item.roomId === roomId).map((item) => clone4(item));
+    return this.data.supabaseOutbox.filter((item) => !roomId || item.roomId === roomId).map((item) => clone3(item));
   }
   async removeSupabaseOutboxItem(roomId, eventId) {
     await this.update((draft) => {
@@ -13130,12 +14710,12 @@ var PluginDataRepository = class {
       if (item.messageType === "session.join" || item.messageType === "session.resume") {
         draft.supabasePlayerOutbox = draft.supabasePlayerOutbox.filter((entry) => !(entry.roomId === item.roomId && entry.senderUserId === item.senderUserId && (entry.messageType === "session.join" || entry.messageType === "session.resume")));
       }
-      draft.supabasePlayerOutbox.push({ ...clone4(item), attempts: 0 });
+      draft.supabasePlayerOutbox.push({ ...clone3(item), attempts: 0 });
     });
   }
   listSupabasePlayerOutbox(roomId, senderUserId) {
     this.requireLoaded();
-    return this.data.supabasePlayerOutbox.filter((item) => (!roomId || item.roomId === roomId) && (!senderUserId || item.senderUserId === senderUserId)).map((item) => clone4(item));
+    return this.data.supabasePlayerOutbox.filter((item) => (!roomId || item.roomId === roomId) && (!senderUserId || item.senderUserId === senderUserId)).map((item) => clone3(item));
   }
   async removeSupabasePlayerOutboxItem(roomId, messageId) {
     await this.update((draft) => {
@@ -13158,12 +14738,12 @@ var PluginDataRepository = class {
   }
   getCampaigns() {
     this.requireLoaded();
-    return this.data.campaigns.map((campaign) => clone4(campaign));
+    return this.data.campaigns.map((campaign) => clone3(campaign));
   }
   getCampaign(campaignId) {
     this.requireLoaded();
     const campaign = this.data.campaigns.find((item) => item.id === campaignId);
-    return campaign ? clone4(campaign) : null;
+    return campaign ? clone3(campaign) : null;
   }
   getActiveCampaignId() {
     this.requireLoaded();
@@ -13186,14 +14766,14 @@ var PluginDataRepository = class {
       draft.campaigns.push(campaign);
       draft.activeCampaignId = campaign.id;
     });
-    return clone4(campaign);
+    return clone3(campaign);
   }
   async saveCampaign(campaign) {
     this.requireLoaded();
     if (!isCampaign(campaign)) throw new Error("Campaign data is invalid.");
     await this.update((draft) => {
       const index = draft.campaigns.findIndex((item) => item.id === campaign.id);
-      const saved = { ...clone4(campaign), updatedAt: Date.now(), diceLog: campaign.diceLog.slice(-1e3) };
+      const saved = { ...clone3(campaign), updatedAt: Date.now(), diceLog: campaign.diceLog.slice(-1e3) };
       if (index < 0) {
         if (draft.campaigns.length >= 50) throw new Error("The GM Vault can store up to 50 campaigns.");
         draft.campaigns.push(saved);
@@ -13212,7 +14792,7 @@ var PluginDataRepository = class {
     await this.update((draft) => {
       const campaign = draft.campaigns.find((item) => item.id === campaignId);
       if (!campaign || campaign.diceLog.some((item) => item.eventId === entry.eventId)) return;
-      campaign.diceLog.push(clone4(entry));
+      campaign.diceLog.push(clone3(entry));
       if (campaign.diceLog.length > 1e3) campaign.diceLog.splice(0, campaign.diceLog.length - 1e3);
       campaign.updatedAt = Date.now();
     });
@@ -13228,7 +14808,7 @@ var PluginDataRepository = class {
         if (player.playerId) existing.playerId = player.playerId;
       } else {
         if (campaign.players.length >= 100) throw new Error("A campaign can contain up to 100 players.");
-        campaign.players.push(clone4(player));
+        campaign.players.push(clone3(player));
       }
       campaign.updatedAt = Date.now();
     });
@@ -13259,10 +14839,10 @@ var PluginDataRepository = class {
   async issueCampaignReturnCode(campaignId, campaignPlayerId) {
     this.requireLoaded();
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = (0, import_node_crypto15.randomBytes)(12);
+    const bytes = secureRandomBytes(12);
     const rawCode = Array.from(bytes, (byte) => alphabet[byte & 31]).join("");
     const code = `${rawCode.slice(0, 4)}-${rawCode.slice(4, 8)}-${rawCode.slice(8, 12)}`;
-    const hash = (0, import_node_crypto15.createHash)("sha256").update(rawCode, "utf8").digest("hex");
+    const hash = sha256Hex(rawCode);
     await this.update((draft) => {
       const campaign = draft.campaigns.find((item) => item.id === campaignId);
       if (!campaign) throw new Error("The selected campaign no longer exists.");
@@ -13293,7 +14873,7 @@ var PluginDataRepository = class {
     if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/.test(normalized) || !/^[0-9a-f-]{36}$/i.test(sessionPlayerId) || !sessionDisplayName.trim() || sessionDisplayName.length > 64) {
       throw new Error("The campaign return code or player session identity is invalid.");
     }
-    const hash = (0, import_node_crypto15.createHash)("sha256").update(normalized, "utf8").digest("hex");
+    const hash = sha256Hex(normalized);
     let claimed = null;
     await this.update((draft) => {
       if (!activeCampaignId) throw new Error("The GM is not hosting a campaign right now.");
@@ -13328,7 +14908,8 @@ var PluginDataRepository = class {
   }
   async saveHostTlsIdentity(identity, passphrase) {
     this.requireLoaded();
-    const encrypted = await encryptHostTlsIdentity(identity, passphrase);
+    const { encryptHostTlsIdentity: encryptHostTlsIdentity2 } = await Promise.resolve().then(() => (init_hostTlsIdentityVault(), hostTlsIdentityVault_exports));
+    const encrypted = await encryptHostTlsIdentity2(identity, passphrase);
     await this.update((draft) => {
       draft.hostTlsIdentity = encrypted;
     });
@@ -13336,7 +14917,8 @@ var PluginDataRepository = class {
   async unlockHostTlsIdentity(passphrase) {
     this.requireLoaded();
     if (!this.data.hostTlsIdentity) return null;
-    return decryptHostTlsIdentity(clone4(this.data.hostTlsIdentity), passphrase);
+    const { decryptHostTlsIdentity: decryptHostTlsIdentity2 } = await Promise.resolve().then(() => (init_hostTlsIdentityVault(), hostTlsIdentityVault_exports));
+    return decryptHostTlsIdentity2(clone3(this.data.hostTlsIdentity), passphrase);
   }
   async clearHostTlsIdentity() {
     await this.update((draft) => {
@@ -13345,11 +14927,11 @@ var PluginDataRepository = class {
   }
   async loadHostState() {
     this.requireLoaded();
-    return this.data.hostState === null ? null : clone4(this.data.hostState);
+    return this.data.hostState === null ? null : clone3(this.data.hostState);
   }
   async saveHostState(state) {
     this.requireLoaded();
-    const cloned = clone4(state);
+    const cloned = clone3(state);
     const serialized = JSON.stringify(cloned);
     const size = new TextEncoder().encode(serialized).length;
     if (size > MAX_PLUGIN_DATA_BYTES) {
@@ -13365,7 +14947,7 @@ var PluginDataRepository = class {
   async update(mutator) {
     this.requireLoaded();
     const operation = this.writeQueue.then(async () => {
-      const draft = clone4(this.data);
+      const draft = clone3(this.data);
       mutator(draft);
       const serialized = JSON.stringify(draft);
       if (new TextEncoder().encode(serialized).length > MAX_PLUGIN_DATA_BYTES) {
@@ -13456,7 +15038,7 @@ async function probeSupabaseProject(config, fetcher = globalThis.fetch.bind(glob
     else throw new Error(`Supabase Data API check failed (${data.status}). ${detail.message}`);
   }
   if (roomTable === "missing") {
-    return { projectHost: base.host, authApi: "reachable", dataApi: "reachable", roomTable, schemaStatus: "missing", schemaVersion: null, requiredSchemaVersion: 6, checkedAt: Date.now() };
+    return { projectHost: base.host, authApi: "reachable", dataApi: "reachable", roomTable, schemaStatus: "missing", schemaVersion: null, requiredSchemaVersion: 7, checkedAt: Date.now() };
   }
   const healthUrl = new URL("/rest/v1/rpc/drt_health_check", base);
   const health = await requestWithTimeout(fetcher, healthUrl.toString(), key, timeoutMs);
@@ -13469,23 +15051,23 @@ async function probeSupabaseProject(config, fetcher = globalThis.fetch.bind(glob
     const row = Array.isArray(body) ? body[0] : body;
     const record = typeof row === "object" && row !== null && !Array.isArray(row) ? row : {};
     const version = Number.isInteger(record.schema_version) ? Number(record.schema_version) : null;
-    const schemaStatus = version === 6 && record.status === "ready" ? "ready" : "outdated";
-    return { projectHost: base.host, authApi: "reachable", dataApi: "reachable", roomTable, schemaStatus, schemaVersion: version, requiredSchemaVersion: 6, checkedAt: Date.now() };
+    const schemaStatus = version === 7 && record.status === "ready" ? "ready" : "outdated";
+    return { projectHost: base.host, authApi: "reachable", dataApi: "reachable", roomTable, schemaStatus, schemaVersion: version, requiredSchemaVersion: 7, checkedAt: Date.now() };
   }
   const healthError = await readApiError(health);
   const healthMissing = health.status === 404 || healthError.code === "PGRST202" || healthError.code === "42883" || /function .*drt_health_check.*(not found|does not exist)|could not find the function/i.test(healthError.message);
   const healthBlocked = health.status === 401 || health.status === 403 || healthError.code === "42501" || /permission denied/i.test(healthError.message);
   if (healthMissing || healthBlocked) {
-    return { projectHost: base.host, authApi: "reachable", dataApi: "reachable", roomTable, schemaStatus: "outdated", schemaVersion: null, requiredSchemaVersion: 6, checkedAt: Date.now() };
+    return { projectHost: base.host, authApi: "reachable", dataApi: "reachable", roomTable, schemaStatus: "outdated", schemaVersion: null, requiredSchemaVersion: 7, checkedAt: Date.now() };
   }
   throw new Error(`Supabase schema check failed (${health.status}). ${healthError.message}`);
 }
 
 // src/cloud/supabaseSetupSql.ts
-var SUPABASE_SETUP_SQL = "-- Dice Roll Together \u2014 Supabase BYOS foundation\n-- Apply this script in Supabase Dashboard \u2192 SQL Editor.\n-- Do not put a service_role/secret key in the Obsidian plugin.\n\ncreate extension if not exists pgcrypto with schema extensions;\n\ncreate table if not exists public.drt_rooms (\n  id uuid primary key,\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  invite_hash bytea not null,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  ended_at timestamptz,\n  schema_version integer not null default 6\n);\n\n-- Upgrade room metadata for the alpha.36 durable player inbox contract.\nalter table public.drt_rooms alter column schema_version set default 6;\nupdate public.drt_rooms set schema_version = 6 where schema_version < 6;\n\ncreate table if not exists public.drt_room_members (\n  id uuid primary key default gen_random_uuid(),\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  user_id uuid not null references auth.users(id) on delete cascade,\n  role text not null check (role in ('gm', 'player')),\n  display_name text not null check (char_length(display_name) between 1 and 64),\n  approval_status text not null default 'approved' check (approval_status in ('pending', 'approved', 'rejected')),\n  joined_at timestamptz not null default now(),\n  unique (room_id, user_id)\n);\n\ncreate table if not exists public.drt_room_invites (\n  id uuid primary key default gen_random_uuid(),\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  token_hash bytea not null,\n  created_by uuid not null references auth.users(id) on delete cascade,\n  created_at timestamptz not null default now(),\n  expires_at timestamptz not null,\n  revoked_at timestamptz,\n  used_by uuid references auth.users(id) on delete set null,\n  unique (room_id, token_hash),\n  check (expires_at > created_at)\n);\n\ncreate table if not exists public.drt_room_events (\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  event_id uuid not null,\n  actor_user_id uuid not null references auth.users(id) on delete restrict,\n  event_type text not null check (char_length(event_type) between 1 and 80),\n  visibility text not null default 'public' check (visibility in ('public', 'private', 'gm')),\n  recipient_user_id uuid references auth.users(id) on delete set null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now(),\n  primary key (room_id, event_id),\n  check (octet_length(payload::text) <= 65536)\n);\n\n-- Durable player -> GM inbox. Payloads are already AES-GCM encrypted by the plugin.\n-- Realtime is only a low-latency wake-up; this table is the recovery source of truth.\ncreate table if not exists public.drt_room_inbox (\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  message_id text not null check (char_length(message_id) between 1 and 100),\n  sender_user_id uuid not null references auth.users(id) on delete cascade,\n  message_type text not null check (message_type in (\n    'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'campaign.return.request', 'dice.field.roll',\n    'character.profile.challenge.request', 'character.profile.propose',\n    'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n    'rest.commit.ack', 'rest.for-others.commit.ack'\n  )),\n  payload jsonb not null check (octet_length(payload::text) <= 65536),\n  created_at timestamptz not null default now(),\n  acknowledged_at timestamptz,\n  primary key (room_id, message_id)\n);\n\nalter table public.drt_room_inbox drop constraint if exists drt_room_inbox_message_type_check;\n-- Drop queued alpha.51 free-form formula requests; alpha.52 no longer executes this message type.\ndelete from public.drt_room_inbox where message_type = 'roll.request';\nalter table public.drt_room_inbox add constraint drt_room_inbox_message_type_check check (message_type in (\n  'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'campaign.return.request', 'dice.field.roll',\n  'character.profile.challenge.request', 'character.profile.propose',\n  'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n  'rest.commit.ack', 'rest.for-others.commit.ack'\n));\n\n-- Migrate early alpha.33 tables without discarding persisted events.\nalter table public.drt_room_members add column if not exists approval_status text not null default 'approved';\nalter table public.drt_room_members drop constraint if exists drt_room_members_approval_status_check;\nalter table public.drt_room_members add constraint drt_room_members_approval_status_check check (approval_status in ('pending', 'approved', 'rejected'));\nalter table public.drt_room_events\n  add column if not exists visibility text not null default 'public';\nalter table public.drt_room_events\n  add column if not exists recipient_user_id uuid references auth.users(id) on delete set null;\nalter table public.drt_room_events\n  drop constraint if exists drt_room_events_visibility_check;\nalter table public.drt_room_events\n  add constraint drt_room_events_visibility_check check (visibility in ('public', 'private', 'gm'));\n\ncreate index if not exists drt_room_events_created_idx\n  on public.drt_room_events (room_id, created_at desc);\ncreate index if not exists drt_room_events_history_idx\n  on public.drt_room_events (room_id, created_at asc, event_id asc);\ncreate index if not exists drt_room_invites_expiry_idx\n  on public.drt_room_invites (room_id, expires_at) where revoked_at is null;\ncreate index if not exists drt_room_members_user_idx\n  on public.drt_room_members (user_id, room_id);\ncreate index if not exists drt_room_inbox_pending_idx\n  on public.drt_room_inbox (room_id, created_at, message_id) where acknowledged_at is null;\ncreate index if not exists drt_room_inbox_sender_pending_idx\n  on public.drt_room_inbox (room_id, sender_user_id, created_at) where acknowledged_at is null;\n\ncreate or replace function public.drt_is_room_participant(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = (select auth.uid()) and m.role = 'player'\n  );\n$$;\n\ncreate or replace function public.drt_is_room_member(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = (select auth.uid())\n      and (m.role = 'gm' or (m.role = 'player' and m.approval_status = 'approved'))\n  );\n$$;\n\ncreate or replace function public.drt_is_room_gm(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id\n      and m.user_id = (select auth.uid())\n      and m.role = 'gm'\n  );\n$$;\n\ncreate or replace function public.drt_create_room(\n  p_room_id uuid,\n  p_invite_token text,\n  p_display_name text\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_member_id uuid;\nbegin\n  if v_user_id is null then raise exception 'Sign-in required'; end if;\n  if p_room_id is null then raise exception 'Room ID required'; end if;\n  if p_invite_token is null or char_length(p_invite_token) < 32 or char_length(p_invite_token) > 256 then\n    raise exception 'Invite token must contain 32 to 256 characters';\n  end if;\n  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 64 then\n    raise exception 'Display name must contain 1 to 64 characters';\n  end if;\n  insert into public.drt_rooms (id, owner_id, invite_hash)\n    values (p_room_id, v_user_id, extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256'));\n  insert into public.drt_room_members (room_id, user_id, role, display_name, approval_status)\n    values (p_room_id, v_user_id, 'gm', trim(p_display_name), 'approved')\n    returning id into v_member_id;\n  return v_member_id;\nend;\n$$;\n\ncreate or replace function public.drt_join_room(\n  p_room_id uuid,\n  p_invite_token text,\n  p_display_name text\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_member_id uuid;\n  v_invite_id uuid;\n  v_invite_used_by uuid;\n  v_invite_expires_at timestamptz;\n  v_invite_revoked_at timestamptz;\n  v_valid_legacy boolean;\nbegin\n  if v_user_id is null then raise exception 'Sign-in required'; end if;\n  if p_invite_token is null or char_length(p_invite_token) < 32 or char_length(p_invite_token) > 256 then\n    raise exception 'Invite token is invalid';\n  end if;\n  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 64 then\n    raise exception 'Display name must contain 1 to 64 characters';\n  end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'Room invite is invalid or the room has ended';\n  end if;\n\n  select i.id, i.used_by, i.expires_at, i.revoked_at\n    into v_invite_id, v_invite_used_by, v_invite_expires_at, v_invite_revoked_at\n    from public.drt_room_invites i\n    where i.room_id = p_room_id\n      and i.token_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256')\n    for update;\n\n  if v_invite_id is not null then\n    if v_invite_revoked_at is not null then raise exception 'This player invitation was revoked'; end if;\n    if v_invite_used_by is not null and v_invite_used_by <> v_user_id then raise exception 'This player invitation was already used by another account'; end if;\n    if v_invite_expires_at <= now() and v_invite_used_by is null then raise exception 'This player invitation has expired'; end if;\n    update public.drt_room_invites set used_by = coalesce(used_by, v_user_id) where id = v_invite_id;\n  else\n    select exists (\n      select 1 from public.drt_rooms r\n      where r.id = p_room_id and r.ended_at is null\n        and r.invite_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256')\n    ) into v_valid_legacy;\n    if not v_valid_legacy then raise exception 'Room invite is invalid or the room has ended'; end if;\n  end if;\n\n  if exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = v_user_id and m.role = 'gm'\n  ) then raise exception 'The room owner cannot join as a player'; end if;\n  insert into public.drt_room_members (room_id, user_id, role, display_name, approval_status)\n    values (p_room_id, v_user_id, 'player', trim(p_display_name), 'pending')\n  on conflict (room_id, user_id) do update set\n    display_name = excluded.display_name,\n    approval_status = case\n      when public.drt_room_members.approval_status = 'approved' then 'approved'\n      else 'pending'\n    end\n  returning id into v_member_id;\n  return v_member_id;\nend;\n$$;\n\ncreate or replace function public.drt_create_player_invite(\n  p_room_id uuid,\n  p_invite_token text,\n  p_expires_in_seconds integer default 86400\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_id uuid;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can create player invitations'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then raise exception 'The session has ended'; end if;\n  if p_invite_token is null or char_length(p_invite_token) not between 32 and 256 then raise exception 'Invalid player invitation token'; end if;\n  if p_expires_in_seconds is null or p_expires_in_seconds not between 60 and 604800 then raise exception 'Player invitation expiry must be between 1 minute and 7 days'; end if;\n  insert into public.drt_room_invites (room_id, token_hash, created_by, expires_at)\n    values (p_room_id, extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256'), auth.uid(), now() + make_interval(secs => p_expires_in_seconds))\n    returning id into v_id;\n  return v_id;\nend;\n$$;\n\ncreate or replace function public.drt_revoke_player_invite(p_room_id uuid, p_invite_token text)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can revoke player invitations'; end if;\n  update public.drt_room_invites set revoked_at = coalesce(revoked_at, now())\n    where room_id = p_room_id and token_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256') and revoked_at is null;\n  get diagnostics v_updated = row_count;\n  return v_updated = 1;\nend;\n$$;\n\ncreate or replace function public.drt_resume_room(p_room_id uuid)\nreturns boolean\nlanguage plpgsql\nstable\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  return public.drt_is_room_gm(p_room_id)\n    and exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.owner_id = auth.uid() and r.ended_at is null);\nend;\n$$;\n\ncreate or replace function public.drt_approve_room_member(p_room_id uuid, p_user_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can approve room members'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  update public.drt_room_members set approval_status = 'approved'\n    where room_id = p_room_id and user_id = p_user_id and role = 'player' and approval_status = 'pending';\n  get diagnostics v_updated = row_count;\n  return v_updated = 1 or exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = p_user_id and m.role = 'player' and m.approval_status = 'approved'\n  );\nend;\n$$;\n\ncreate or replace function public.drt_reject_room_member(p_room_id uuid, p_user_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can reject room members'; end if;\n  update public.drt_room_members set approval_status = 'rejected'\n    where room_id = p_room_id and user_id = p_user_id and role = 'player' and approval_status = 'pending';\n  get diagnostics v_updated = row_count;\n  return v_updated = 1;\nend;\n$$;\n\n-- Remove previous draft signatures before installing the authoritative online-session RPCs.\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb);\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb, text);\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb, text, uuid);\n\ncreate or replace function public.drt_write_event(\n  p_room_id uuid,\n  p_event_id uuid,\n  p_event_type text,\n  p_payload jsonb,\n  p_visibility text default 'public',\n  p_recipient_user_id uuid default null\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_inserted integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can persist authoritative room events'; end if;\n  if p_event_id is null then raise exception 'Event ID required'; end if;\n  if p_event_type is null or char_length(p_event_type) not between 1 and 80 then raise exception 'Invalid event type'; end if;\n  if p_visibility is null or p_visibility not in ('public', 'private', 'gm') then raise exception 'Invalid event visibility'; end if;\n  if p_visibility = 'private' then\n    if p_recipient_user_id is null or not exists (\n      select 1 from public.drt_room_members m\n      where m.room_id = p_room_id and m.user_id = p_recipient_user_id and m.role = 'player' and m.approval_status = 'approved'\n    ) then raise exception 'A private event requires an approved player recipient in this room'; end if;\n  elsif p_recipient_user_id is not null then\n    raise exception 'A recipient is only valid for private events';\n  end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536 then raise exception 'Event payload is missing or too large'; end if;\n  insert into public.drt_room_events (room_id, event_id, actor_user_id, event_type, visibility, recipient_user_id, payload)\n    values (p_room_id, p_event_id, auth.uid(), p_event_type, p_visibility, p_recipient_user_id, p_payload)\n    on conflict (room_id, event_id) do nothing;\n  get diagnostics v_inserted = row_count;\n  if v_inserted = 1 and p_visibility <> 'gm' then\n    perform realtime.send(\n      payload => jsonb_build_object(\n        'sender_user_id', auth.uid(),\n        'recipient_user_id', p_recipient_user_id,\n        'message_id', p_event_id::text,\n        'message_type', p_event_type,\n        'payload', p_payload\n      ),\n      event => 'gm_message',\n      topic => case when p_visibility = 'private'\n        then 'drt:' || p_room_id::text || ':player:' || p_recipient_user_id::text\n        else 'drt:' || p_room_id::text || ':events'\n      end,\n      private => true\n    );\n  end if;\n  return v_inserted = 1;\nend;\n$$;\n\ncreate or replace function public.drt_send_player_message(\n  p_room_id uuid,\n  p_message_id text,\n  p_message_type text,\n  p_payload jsonb\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_existing public.drt_room_inbox%rowtype;\n  v_inserted integer := 0;\n  v_sender_pending integer;\n  v_room_pending integer;\nbegin\n  if v_user_id is null or not public.drt_is_room_participant(p_room_id) or public.drt_is_room_gm(p_room_id) then\n    raise exception 'Only a room player can send player messages';\n  end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 then raise exception 'Invalid message ID'; end if;\n  if p_message_type is null or p_message_type not in (\n    'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'campaign.return.request', 'dice.field.roll',\n    'character.profile.challenge.request', 'character.profile.propose',\n    'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n    'rest.commit.ack', 'rest.for-others.commit.ack'\n  ) then raise exception 'Player message type is not allowed'; end if;\n  if not public.drt_is_room_member(p_room_id) and p_message_type not in ('session.join', 'session.resume') then\n    raise exception 'This player is pending GM approval and may only request admission';\n  end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536\n    or coalesce(p_payload->>'version', '') <> '1'\n    or coalesce(p_payload->>'iv', '') !~ '^[A-Za-z0-9_-]{16,24}$'\n    -- PostgreSQL's regex engine limits bounded repetition counts. Keep the\n    -- minimum-length check separate; the JSON byte limit above is the upper bound.\n    or char_length(coalesce(p_payload->>'ciphertext', '')) < 20\n    or coalesce(p_payload->>'ciphertext', '') ~ '[^A-Za-z0-9_-]' then\n    raise exception 'Player message must contain a bounded encrypted payload';\n  end if;\n\n  select * into v_existing from public.drt_room_inbox i\n    where i.room_id = p_room_id and i.message_id = p_message_id for update;\n  if found then\n    if v_existing.sender_user_id <> v_user_id or v_existing.message_type <> p_message_type or v_existing.payload <> p_payload then\n      raise exception 'Message ID was already used for a different player request';\n    end if;\n    if v_existing.acknowledged_at is not null then return true; end if;\n  else\n    select count(*) into v_sender_pending from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.sender_user_id = v_user_id and i.acknowledged_at is null;\n    if v_sender_pending >= 200 then raise exception 'This player has too many pending requests. Wait for the GM to reconnect.'; end if;\n    select count(*) into v_room_pending from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.acknowledged_at is null;\n    if v_room_pending >= 5000 then raise exception 'The room request inbox is full. The GM must reconnect and process pending requests.'; end if;\n    insert into public.drt_room_inbox (room_id, message_id, sender_user_id, message_type, payload)\n      values (p_room_id, p_message_id, v_user_id, p_message_type, p_payload);\n  end if;\n\n  -- Broadcast is a wake-up only. The encrypted row above remains until the GM\n  -- acknowledges a correlated response, and can be replayed after host restart.\n  perform realtime.send(\n    payload => jsonb_build_object(\n      'sender_user_id', v_user_id,\n      'message_id', p_message_id,\n      'message_type', p_message_type,\n      'payload', p_payload\n    ),\n    event => 'player_message',\n    topic => 'drt:' || p_room_id::text || ':requests',\n    private => true\n  );\n  return true;\nend;\n$$;\n\ncreate or replace function public.drt_list_pending_player_messages(\n  p_room_id uuid,\n  p_after_created_at timestamptz default null,\n  p_after_message_id text default null,\n  p_limit integer default 100\n)\nreturns table (\n  message_id text,\n  sender_user_id uuid,\n  message_type text,\n  payload jsonb,\n  created_at timestamptz\n)\nlanguage plpgsql\nstable\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can read pending player messages'; end if;\n  if (p_after_created_at is null) <> (p_after_message_id is null) then raise exception 'Both inbox cursor values must be supplied together'; end if;\n  if p_limit is null or p_limit not between 1 and 200 then raise exception 'Inbox page size must be between 1 and 200'; end if;\n  return query\n    select i.message_id, i.sender_user_id, i.message_type, i.payload, i.created_at\n    from public.drt_room_inbox i\n    where i.room_id = p_room_id and i.acknowledged_at is null\n      and (p_after_created_at is null or (i.created_at, i.message_id) > (p_after_created_at, p_after_message_id))\n    order by i.created_at asc, i.message_id asc\n    limit p_limit;\nend;\n$$;\n\ncreate or replace function public.drt_ack_player_message(\n  p_room_id uuid,\n  p_message_id text,\n  p_sender_user_id uuid\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can acknowledge player messages'; end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 or p_sender_user_id is null then\n    raise exception 'Invalid player message acknowledgement';\n  end if;\n  update public.drt_room_inbox set acknowledged_at = coalesce(acknowledged_at, now())\n    where room_id = p_room_id and message_id = p_message_id and sender_user_id = p_sender_user_id;\n  get diagnostics v_updated = row_count;\n  if v_updated = 1 then\n    -- Retain a short acknowledgement window for idempotent retries, then prune\n    -- old completed inbox rows. Unacknowledged rows are never pruned here.\n    delete from public.drt_room_inbox\n      where room_id = p_room_id and acknowledged_at < now() - interval '30 days';\n    return true;\n  end if;\n  return exists (\n    select 1 from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.message_id = p_message_id\n        and i.sender_user_id = p_sender_user_id and i.acknowledged_at is not null\n  );\nend;\n$$;\n\ncreate or replace function public.drt_send_gm_message(\n  p_room_id uuid,\n  p_recipient_user_id uuid,\n  p_message_id text,\n  p_message_type text,\n  p_payload jsonb\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can send room responses'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  if p_recipient_user_id is null or not exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = p_recipient_user_id and m.role = 'player'\n  ) then raise exception 'The message recipient is not a player in this room'; end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 then raise exception 'Invalid message ID'; end if;\n  if p_message_type is null or char_length(p_message_type) not between 1 and 80 then raise exception 'Invalid GM message type'; end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536 then raise exception 'GM message is missing or too large'; end if;\n  perform realtime.send(\n    payload => jsonb_build_object(\n      'sender_user_id', auth.uid(),\n      'recipient_user_id', p_recipient_user_id,\n      'message_id', p_message_id,\n      'message_type', p_message_type,\n      'payload', p_payload\n    ),\n    event => 'gm_message',\n    topic => 'drt:' || p_room_id::text || ':player:' || p_recipient_user_id::text,\n    private => true\n  );\n  return true;\nend;\n$$;\n\ncreate or replace function public.drt_end_room(p_room_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can end this room'; end if;\n  update public.drt_rooms set ended_at = coalesce(ended_at, now()), updated_at = now()\n    where id = p_room_id and owner_id = auth.uid();\n  get diagnostics v_updated = row_count;\n  if v_updated = 1 then\n    delete from public.drt_room_inbox where room_id = p_room_id;\n  end if;\n  return v_updated = 1;\nend;\n$$;\n\ncreate or replace function public.drt_health_check()\nreturns jsonb\nlanguage sql\nstable\nsecurity invoker\nset search_path = ''\nas $$\n  select jsonb_build_object('schema_version', 6, 'status', 'ready');\n$$;\n\nalter table public.drt_rooms enable row level security;\nalter table public.drt_room_members enable row level security;\nalter table public.drt_room_events enable row level security;\nalter table public.drt_room_invites enable row level security;\nalter table public.drt_room_inbox enable row level security;\n\n-- Members can inspect only rooms they have joined.\ndrop policy if exists drt_rooms_member_select on public.drt_rooms;\ncreate policy drt_rooms_member_select on public.drt_rooms\n  for select to authenticated using (public.drt_is_room_member(id));\n\ndrop policy if exists drt_members_member_select on public.drt_room_members;\ncreate policy drt_members_member_select on public.drt_room_members\n  for select to authenticated using (public.drt_is_room_member(room_id));\n\ndrop policy if exists drt_events_member_select on public.drt_room_events;\ncreate policy drt_events_member_select on public.drt_room_events\n  for select to authenticated\n  using (\n    public.drt_is_room_gm(room_id)\n    or (visibility = 'public' and public.drt_is_room_member(room_id))\n    or (visibility = 'private' and recipient_user_id = (select auth.uid()) and public.drt_is_room_member(room_id))\n  );\n\nrevoke all on public.drt_rooms, public.drt_room_members, public.drt_room_events, public.drt_room_invites, public.drt_room_inbox from anon, authenticated;\ngrant select on public.drt_rooms, public.drt_room_members, public.drt_room_events to authenticated;\nrevoke all on function public.drt_is_room_participant(uuid) from public, anon;\nrevoke all on function public.drt_is_room_member(uuid) from public, anon;\nrevoke all on function public.drt_is_room_gm(uuid) from public, anon;\nrevoke all on function public.drt_create_room(uuid, text, text) from public, anon;\nrevoke all on function public.drt_join_room(uuid, text, text) from public, anon;\nrevoke all on function public.drt_create_player_invite(uuid, text, integer) from public, anon;\nrevoke all on function public.drt_revoke_player_invite(uuid, text) from public, anon;\nrevoke all on function public.drt_resume_room(uuid) from public, anon;\nrevoke all on function public.drt_approve_room_member(uuid, uuid) from public, anon;\nrevoke all on function public.drt_reject_room_member(uuid, uuid) from public, anon;\nrevoke all on function public.drt_write_event(uuid, uuid, text, jsonb, text, uuid) from public, anon;\nrevoke all on function public.drt_send_player_message(uuid, text, text, jsonb) from public, anon;\nrevoke all on function public.drt_list_pending_player_messages(uuid, timestamptz, text, integer) from public, anon;\nrevoke all on function public.drt_ack_player_message(uuid, text, uuid) from public, anon;\nrevoke all on function public.drt_send_gm_message(uuid, uuid, text, text, jsonb) from public, anon;\nrevoke all on function public.drt_end_room(uuid) from public, anon;\nrevoke all on function public.drt_health_check() from public;\n\ngrant execute on function public.drt_is_room_participant(uuid) to authenticated;\ngrant execute on function public.drt_is_room_member(uuid) to authenticated;\ngrant execute on function public.drt_is_room_gm(uuid) to authenticated;\ngrant execute on function public.drt_create_room(uuid, text, text) to authenticated;\ngrant execute on function public.drt_join_room(uuid, text, text) to authenticated;\ngrant execute on function public.drt_create_player_invite(uuid, text, integer) to authenticated;\ngrant execute on function public.drt_revoke_player_invite(uuid, text) to authenticated;\ngrant execute on function public.drt_resume_room(uuid) to authenticated;\ngrant execute on function public.drt_approve_room_member(uuid, uuid) to authenticated;\ngrant execute on function public.drt_reject_room_member(uuid, uuid) to authenticated;\ngrant execute on function public.drt_write_event(uuid, uuid, text, jsonb, text, uuid) to authenticated;\ngrant execute on function public.drt_send_player_message(uuid, text, text, jsonb) to authenticated;\ngrant execute on function public.drt_list_pending_player_messages(uuid, timestamptz, text, integer) to authenticated;\ngrant execute on function public.drt_ack_player_message(uuid, text, uuid) to authenticated;\ngrant execute on function public.drt_send_gm_message(uuid, uuid, text, text, jsonb) to authenticated;\ngrant execute on function public.drt_end_room(uuid) to authenticated;\ngrant execute on function public.drt_health_check() to anon, authenticated;\n\n-- Realtime private channels. In the Supabase dashboard, disable public access\n-- for Realtime channels after applying these policies.\ndrop policy if exists drt_realtime_member_receive on realtime.messages;\ncreate policy drt_realtime_member_receive on realtime.messages\n  for select to authenticated\n  using (\n    realtime.messages.extension = 'broadcast'\n    and (\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:events$'\n        and public.drt_is_room_member(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:requests$'\n        and public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:player:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'\n        and nullif(split_part(realtime.topic(), ':', 4), '')::uuid = (select auth.uid())\n        and public.drt_is_room_participant(split_part(realtime.topic(), ':', 2)::uuid))\n    )\n  );\n\ndrop policy if exists drt_realtime_role_publish on realtime.messages;\ncreate policy drt_realtime_role_publish on realtime.messages\n  for insert to authenticated\n  with check (\n    realtime.messages.extension = 'broadcast'\n    and (\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:requests$'\n        and public.drt_is_room_participant(split_part(realtime.topic(), ':', 2)::uuid)\n        and not public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:events$'\n        and public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n    )\n  );\n";
+var SUPABASE_SETUP_SQL = "-- Dice Roll Together \u2014 Supabase BYOS foundation\n-- Apply this script in Supabase Dashboard \u2192 SQL Editor.\n-- Do not put a service_role/secret key in the Obsidian plugin.\n\ncreate extension if not exists pgcrypto with schema extensions;\n\ncreate table if not exists public.drt_rooms (\n  id uuid primary key,\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  invite_hash bytea not null,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  ended_at timestamptz,\n  schema_version integer not null default 7\n);\n\n-- Upgrade room metadata for the session Template package request contract (schema 7).\nalter table public.drt_rooms alter column schema_version set default 7;\nupdate public.drt_rooms set schema_version = 7 where schema_version < 7;\n\ncreate table if not exists public.drt_room_members (\n  id uuid primary key default gen_random_uuid(),\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  user_id uuid not null references auth.users(id) on delete cascade,\n  role text not null check (role in ('gm', 'player')),\n  display_name text not null check (char_length(display_name) between 1 and 64),\n  approval_status text not null default 'approved' check (approval_status in ('pending', 'approved', 'rejected')),\n  joined_at timestamptz not null default now(),\n  unique (room_id, user_id)\n);\n\ncreate table if not exists public.drt_room_invites (\n  id uuid primary key default gen_random_uuid(),\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  token_hash bytea not null,\n  created_by uuid not null references auth.users(id) on delete cascade,\n  created_at timestamptz not null default now(),\n  expires_at timestamptz not null,\n  revoked_at timestamptz,\n  used_by uuid references auth.users(id) on delete set null,\n  unique (room_id, token_hash),\n  check (expires_at > created_at)\n);\n\ncreate table if not exists public.drt_room_events (\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  event_id uuid not null,\n  actor_user_id uuid not null references auth.users(id) on delete restrict,\n  event_type text not null check (char_length(event_type) between 1 and 80),\n  visibility text not null default 'public' check (visibility in ('public', 'private', 'gm')),\n  recipient_user_id uuid references auth.users(id) on delete set null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now(),\n  primary key (room_id, event_id),\n  check (octet_length(payload::text) <= 65536)\n);\n\n-- Durable player -> GM inbox. Payloads are already AES-GCM encrypted by the plugin.\n-- Realtime is only a low-latency wake-up; this table is the recovery source of truth.\ncreate table if not exists public.drt_room_inbox (\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  message_id text not null check (char_length(message_id) between 1 and 100),\n  sender_user_id uuid not null references auth.users(id) on delete cascade,\n  message_type text not null check (message_type in (\n    'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll',\n    'character.profile.challenge.request', 'character.profile.propose',\n    'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n    'rest.commit.ack', 'rest.for-others.commit.ack'\n  )),\n  payload jsonb not null check (octet_length(payload::text) <= 65536),\n  created_at timestamptz not null default now(),\n  acknowledged_at timestamptz,\n  primary key (room_id, message_id)\n);\n\nalter table public.drt_room_inbox drop constraint if exists drt_room_inbox_message_type_check;\n-- Drop queued alpha.51 free-form formula requests; alpha.52 no longer executes this message type.\ndelete from public.drt_room_inbox where message_type = 'roll.request';\nalter table public.drt_room_inbox add constraint drt_room_inbox_message_type_check check (message_type in (\n  'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll',\n  'character.profile.challenge.request', 'character.profile.propose',\n  'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n  'rest.commit.ack', 'rest.for-others.commit.ack'\n));\n\n-- Migrate early alpha.33 tables without discarding persisted events.\nalter table public.drt_room_members add column if not exists approval_status text not null default 'approved';\nalter table public.drt_room_members drop constraint if exists drt_room_members_approval_status_check;\nalter table public.drt_room_members add constraint drt_room_members_approval_status_check check (approval_status in ('pending', 'approved', 'rejected'));\nalter table public.drt_room_events\n  add column if not exists visibility text not null default 'public';\nalter table public.drt_room_events\n  add column if not exists recipient_user_id uuid references auth.users(id) on delete set null;\nalter table public.drt_room_events\n  drop constraint if exists drt_room_events_visibility_check;\nalter table public.drt_room_events\n  add constraint drt_room_events_visibility_check check (visibility in ('public', 'private', 'gm'));\n\ncreate index if not exists drt_room_events_created_idx\n  on public.drt_room_events (room_id, created_at desc);\ncreate index if not exists drt_room_events_history_idx\n  on public.drt_room_events (room_id, created_at asc, event_id asc);\ncreate index if not exists drt_room_invites_expiry_idx\n  on public.drt_room_invites (room_id, expires_at) where revoked_at is null;\ncreate index if not exists drt_room_members_user_idx\n  on public.drt_room_members (user_id, room_id);\ncreate index if not exists drt_room_inbox_pending_idx\n  on public.drt_room_inbox (room_id, created_at, message_id) where acknowledged_at is null;\ncreate index if not exists drt_room_inbox_sender_pending_idx\n  on public.drt_room_inbox (room_id, sender_user_id, created_at) where acknowledged_at is null;\n\ncreate or replace function public.drt_is_room_participant(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = (select auth.uid()) and m.role = 'player'\n  );\n$$;\n\ncreate or replace function public.drt_is_room_member(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = (select auth.uid())\n      and (m.role = 'gm' or (m.role = 'player' and m.approval_status = 'approved'))\n  );\n$$;\n\ncreate or replace function public.drt_is_room_gm(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id\n      and m.user_id = (select auth.uid())\n      and m.role = 'gm'\n  );\n$$;\n\ncreate or replace function public.drt_create_room(\n  p_room_id uuid,\n  p_invite_token text,\n  p_display_name text\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_member_id uuid;\nbegin\n  if v_user_id is null then raise exception 'Sign-in required'; end if;\n  if p_room_id is null then raise exception 'Room ID required'; end if;\n  if p_invite_token is null or char_length(p_invite_token) < 32 or char_length(p_invite_token) > 256 then\n    raise exception 'Invite token must contain 32 to 256 characters';\n  end if;\n  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 64 then\n    raise exception 'Display name must contain 1 to 64 characters';\n  end if;\n  insert into public.drt_rooms (id, owner_id, invite_hash)\n    values (p_room_id, v_user_id, extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256'));\n  insert into public.drt_room_members (room_id, user_id, role, display_name, approval_status)\n    values (p_room_id, v_user_id, 'gm', trim(p_display_name), 'approved')\n    returning id into v_member_id;\n  return v_member_id;\nend;\n$$;\n\ncreate or replace function public.drt_join_room(\n  p_room_id uuid,\n  p_invite_token text,\n  p_display_name text\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_member_id uuid;\n  v_invite_id uuid;\n  v_invite_used_by uuid;\n  v_invite_expires_at timestamptz;\n  v_invite_revoked_at timestamptz;\n  v_valid_legacy boolean;\nbegin\n  if v_user_id is null then raise exception 'Sign-in required'; end if;\n  if p_invite_token is null or char_length(p_invite_token) < 32 or char_length(p_invite_token) > 256 then\n    raise exception 'Invite token is invalid';\n  end if;\n  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 64 then\n    raise exception 'Display name must contain 1 to 64 characters';\n  end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'Room invite is invalid or the room has ended';\n  end if;\n\n  select i.id, i.used_by, i.expires_at, i.revoked_at\n    into v_invite_id, v_invite_used_by, v_invite_expires_at, v_invite_revoked_at\n    from public.drt_room_invites i\n    where i.room_id = p_room_id\n      and i.token_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256')\n    for update;\n\n  if v_invite_id is not null then\n    if v_invite_revoked_at is not null then raise exception 'This player invitation was revoked'; end if;\n    if v_invite_used_by is not null and v_invite_used_by <> v_user_id then raise exception 'This player invitation was already used by another account'; end if;\n    if v_invite_expires_at <= now() and v_invite_used_by is null then raise exception 'This player invitation has expired'; end if;\n    update public.drt_room_invites set used_by = coalesce(used_by, v_user_id) where id = v_invite_id;\n  else\n    select exists (\n      select 1 from public.drt_rooms r\n      where r.id = p_room_id and r.ended_at is null\n        and r.invite_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256')\n    ) into v_valid_legacy;\n    if not v_valid_legacy then raise exception 'Room invite is invalid or the room has ended'; end if;\n  end if;\n\n  if exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = v_user_id and m.role = 'gm'\n  ) then raise exception 'The room owner cannot join as a player'; end if;\n  insert into public.drt_room_members (room_id, user_id, role, display_name, approval_status)\n    values (p_room_id, v_user_id, 'player', trim(p_display_name), 'pending')\n  on conflict (room_id, user_id) do update set\n    display_name = excluded.display_name,\n    approval_status = case\n      when public.drt_room_members.approval_status = 'approved' then 'approved'\n      else 'pending'\n    end\n  returning id into v_member_id;\n  return v_member_id;\nend;\n$$;\n\ncreate or replace function public.drt_create_player_invite(\n  p_room_id uuid,\n  p_invite_token text,\n  p_expires_in_seconds integer default 86400\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_id uuid;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can create player invitations'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then raise exception 'The session has ended'; end if;\n  if p_invite_token is null or char_length(p_invite_token) not between 32 and 256 then raise exception 'Invalid player invitation token'; end if;\n  if p_expires_in_seconds is null or p_expires_in_seconds not between 60 and 604800 then raise exception 'Player invitation expiry must be between 1 minute and 7 days'; end if;\n  insert into public.drt_room_invites (room_id, token_hash, created_by, expires_at)\n    values (p_room_id, extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256'), auth.uid(), now() + make_interval(secs => p_expires_in_seconds))\n    returning id into v_id;\n  return v_id;\nend;\n$$;\n\ncreate or replace function public.drt_revoke_player_invite(p_room_id uuid, p_invite_token text)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can revoke player invitations'; end if;\n  update public.drt_room_invites set revoked_at = coalesce(revoked_at, now())\n    where room_id = p_room_id and token_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256') and revoked_at is null;\n  get diagnostics v_updated = row_count;\n  return v_updated = 1;\nend;\n$$;\n\ncreate or replace function public.drt_resume_room(p_room_id uuid)\nreturns boolean\nlanguage plpgsql\nstable\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  return public.drt_is_room_gm(p_room_id)\n    and exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.owner_id = auth.uid() and r.ended_at is null);\nend;\n$$;\n\ncreate or replace function public.drt_approve_room_member(p_room_id uuid, p_user_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can approve room members'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  update public.drt_room_members set approval_status = 'approved'\n    where room_id = p_room_id and user_id = p_user_id and role = 'player' and approval_status = 'pending';\n  get diagnostics v_updated = row_count;\n  return v_updated = 1 or exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = p_user_id and m.role = 'player' and m.approval_status = 'approved'\n  );\nend;\n$$;\n\ncreate or replace function public.drt_reject_room_member(p_room_id uuid, p_user_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can reject room members'; end if;\n  update public.drt_room_members set approval_status = 'rejected'\n    where room_id = p_room_id and user_id = p_user_id and role = 'player' and approval_status = 'pending';\n  get diagnostics v_updated = row_count;\n  return v_updated = 1;\nend;\n$$;\n\n-- Remove previous draft signatures before installing the authoritative online-session RPCs.\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb);\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb, text);\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb, text, uuid);\n\ncreate or replace function public.drt_write_event(\n  p_room_id uuid,\n  p_event_id uuid,\n  p_event_type text,\n  p_payload jsonb,\n  p_visibility text default 'public',\n  p_recipient_user_id uuid default null\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_inserted integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can persist authoritative room events'; end if;\n  if p_event_id is null then raise exception 'Event ID required'; end if;\n  if p_event_type is null or char_length(p_event_type) not between 1 and 80 then raise exception 'Invalid event type'; end if;\n  if p_visibility is null or p_visibility not in ('public', 'private', 'gm') then raise exception 'Invalid event visibility'; end if;\n  if p_visibility = 'private' then\n    if p_recipient_user_id is null or not exists (\n      select 1 from public.drt_room_members m\n      where m.room_id = p_room_id and m.user_id = p_recipient_user_id and m.role = 'player' and m.approval_status = 'approved'\n    ) then raise exception 'A private event requires an approved player recipient in this room'; end if;\n  elsif p_recipient_user_id is not null then\n    raise exception 'A recipient is only valid for private events';\n  end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536 then raise exception 'Event payload is missing or too large'; end if;\n  insert into public.drt_room_events (room_id, event_id, actor_user_id, event_type, visibility, recipient_user_id, payload)\n    values (p_room_id, p_event_id, auth.uid(), p_event_type, p_visibility, p_recipient_user_id, p_payload)\n    on conflict (room_id, event_id) do nothing;\n  get diagnostics v_inserted = row_count;\n  if v_inserted = 1 and p_visibility <> 'gm' then\n    perform realtime.send(\n      payload => jsonb_build_object(\n        'sender_user_id', auth.uid(),\n        'recipient_user_id', p_recipient_user_id,\n        'message_id', p_event_id::text,\n        'message_type', p_event_type,\n        'payload', p_payload\n      ),\n      event => 'gm_message',\n      topic => case when p_visibility = 'private'\n        then 'drt:' || p_room_id::text || ':player:' || p_recipient_user_id::text\n        else 'drt:' || p_room_id::text || ':events'\n      end,\n      private => true\n    );\n  end if;\n  return v_inserted = 1;\nend;\n$$;\n\ncreate or replace function public.drt_send_player_message(\n  p_room_id uuid,\n  p_message_id text,\n  p_message_type text,\n  p_payload jsonb\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_existing public.drt_room_inbox%rowtype;\n  v_inserted integer := 0;\n  v_sender_pending integer;\n  v_room_pending integer;\nbegin\n  if v_user_id is null or not public.drt_is_room_participant(p_room_id) or public.drt_is_room_gm(p_room_id) then\n    raise exception 'Only a room player can send player messages';\n  end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 then raise exception 'Invalid message ID'; end if;\n  if p_message_type is null or p_message_type not in (\n    'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll',\n    'character.profile.challenge.request', 'character.profile.propose',\n    'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n    'rest.commit.ack', 'rest.for-others.commit.ack'\n  ) then raise exception 'Player message type is not allowed'; end if;\n  if not public.drt_is_room_member(p_room_id) and p_message_type not in ('session.join', 'session.resume') then\n    raise exception 'This player is pending GM approval and may only request admission';\n  end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536\n    or coalesce(p_payload->>'version', '') <> '1'\n    or coalesce(p_payload->>'iv', '') !~ '^[A-Za-z0-9_-]{16,24}$'\n    -- PostgreSQL's regex engine limits bounded repetition counts. Keep the\n    -- minimum-length check separate; the JSON byte limit above is the upper bound.\n    or char_length(coalesce(p_payload->>'ciphertext', '')) < 20\n    or coalesce(p_payload->>'ciphertext', '') ~ '[^A-Za-z0-9_-]' then\n    raise exception 'Player message must contain a bounded encrypted payload';\n  end if;\n\n  select * into v_existing from public.drt_room_inbox i\n    where i.room_id = p_room_id and i.message_id = p_message_id for update;\n  if found then\n    if v_existing.sender_user_id <> v_user_id or v_existing.message_type <> p_message_type or v_existing.payload <> p_payload then\n      raise exception 'Message ID was already used for a different player request';\n    end if;\n    if v_existing.acknowledged_at is not null then return true; end if;\n  else\n    select count(*) into v_sender_pending from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.sender_user_id = v_user_id and i.acknowledged_at is null;\n    if v_sender_pending >= 200 then raise exception 'This player has too many pending requests. Wait for the GM to reconnect.'; end if;\n    select count(*) into v_room_pending from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.acknowledged_at is null;\n    if v_room_pending >= 5000 then raise exception 'The room request inbox is full. The GM must reconnect and process pending requests.'; end if;\n    insert into public.drt_room_inbox (room_id, message_id, sender_user_id, message_type, payload)\n      values (p_room_id, p_message_id, v_user_id, p_message_type, p_payload);\n  end if;\n\n  -- Broadcast is a wake-up only. The encrypted row above remains until the GM\n  -- acknowledges a correlated response, and can be replayed after host restart.\n  perform realtime.send(\n    payload => jsonb_build_object(\n      'sender_user_id', v_user_id,\n      'message_id', p_message_id,\n      'message_type', p_message_type,\n      'payload', p_payload\n    ),\n    event => 'player_message',\n    topic => 'drt:' || p_room_id::text || ':requests',\n    private => true\n  );\n  return true;\nend;\n$$;\n\ncreate or replace function public.drt_list_pending_player_messages(\n  p_room_id uuid,\n  p_after_created_at timestamptz default null,\n  p_after_message_id text default null,\n  p_limit integer default 100\n)\nreturns table (\n  message_id text,\n  sender_user_id uuid,\n  message_type text,\n  payload jsonb,\n  created_at timestamptz\n)\nlanguage plpgsql\nstable\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can read pending player messages'; end if;\n  if (p_after_created_at is null) <> (p_after_message_id is null) then raise exception 'Both inbox cursor values must be supplied together'; end if;\n  if p_limit is null or p_limit not between 1 and 200 then raise exception 'Inbox page size must be between 1 and 200'; end if;\n  return query\n    select i.message_id, i.sender_user_id, i.message_type, i.payload, i.created_at\n    from public.drt_room_inbox i\n    where i.room_id = p_room_id and i.acknowledged_at is null\n      and (p_after_created_at is null or (i.created_at, i.message_id) > (p_after_created_at, p_after_message_id))\n    order by i.created_at asc, i.message_id asc\n    limit p_limit;\nend;\n$$;\n\ncreate or replace function public.drt_ack_player_message(\n  p_room_id uuid,\n  p_message_id text,\n  p_sender_user_id uuid\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can acknowledge player messages'; end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 or p_sender_user_id is null then\n    raise exception 'Invalid player message acknowledgement';\n  end if;\n  update public.drt_room_inbox set acknowledged_at = coalesce(acknowledged_at, now())\n    where room_id = p_room_id and message_id = p_message_id and sender_user_id = p_sender_user_id;\n  get diagnostics v_updated = row_count;\n  if v_updated = 1 then\n    -- Retain a short acknowledgement window for idempotent retries, then prune\n    -- old completed inbox rows. Unacknowledged rows are never pruned here.\n    delete from public.drt_room_inbox\n      where room_id = p_room_id and acknowledged_at < now() - interval '30 days';\n    return true;\n  end if;\n  return exists (\n    select 1 from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.message_id = p_message_id\n        and i.sender_user_id = p_sender_user_id and i.acknowledged_at is not null\n  );\nend;\n$$;\n\ncreate or replace function public.drt_send_gm_message(\n  p_room_id uuid,\n  p_recipient_user_id uuid,\n  p_message_id text,\n  p_message_type text,\n  p_payload jsonb\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can send room responses'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  if p_recipient_user_id is null or not exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = p_recipient_user_id and m.role = 'player'\n  ) then raise exception 'The message recipient is not a player in this room'; end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 then raise exception 'Invalid message ID'; end if;\n  if p_message_type is null or char_length(p_message_type) not between 1 and 80 then raise exception 'Invalid GM message type'; end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536 then raise exception 'GM message is missing or too large'; end if;\n  perform realtime.send(\n    payload => jsonb_build_object(\n      'sender_user_id', auth.uid(),\n      'recipient_user_id', p_recipient_user_id,\n      'message_id', p_message_id,\n      'message_type', p_message_type,\n      'payload', p_payload\n    ),\n    event => 'gm_message',\n    topic => 'drt:' || p_room_id::text || ':player:' || p_recipient_user_id::text,\n    private => true\n  );\n  return true;\nend;\n$$;\n\ncreate or replace function public.drt_end_room(p_room_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can end this room'; end if;\n  update public.drt_rooms set ended_at = coalesce(ended_at, now()), updated_at = now()\n    where id = p_room_id and owner_id = auth.uid();\n  get diagnostics v_updated = row_count;\n  if v_updated = 1 then\n    delete from public.drt_room_inbox where room_id = p_room_id;\n  end if;\n  return v_updated = 1;\nend;\n$$;\n\ncreate or replace function public.drt_health_check()\nreturns jsonb\nlanguage sql\nstable\nsecurity invoker\nset search_path = ''\nas $$\n  select jsonb_build_object('schema_version', 7, 'status', 'ready');\n$$;\n\nalter table public.drt_rooms enable row level security;\nalter table public.drt_room_members enable row level security;\nalter table public.drt_room_events enable row level security;\nalter table public.drt_room_invites enable row level security;\nalter table public.drt_room_inbox enable row level security;\n\n-- Members can inspect only rooms they have joined.\ndrop policy if exists drt_rooms_member_select on public.drt_rooms;\ncreate policy drt_rooms_member_select on public.drt_rooms\n  for select to authenticated using (public.drt_is_room_member(id));\n\ndrop policy if exists drt_members_member_select on public.drt_room_members;\ncreate policy drt_members_member_select on public.drt_room_members\n  for select to authenticated using (public.drt_is_room_member(room_id));\n\ndrop policy if exists drt_events_member_select on public.drt_room_events;\ncreate policy drt_events_member_select on public.drt_room_events\n  for select to authenticated\n  using (\n    public.drt_is_room_gm(room_id)\n    or (visibility = 'public' and public.drt_is_room_member(room_id))\n    or (visibility = 'private' and recipient_user_id = (select auth.uid()) and public.drt_is_room_member(room_id))\n  );\n\nrevoke all on public.drt_rooms, public.drt_room_members, public.drt_room_events, public.drt_room_invites, public.drt_room_inbox from anon, authenticated;\ngrant select on public.drt_rooms, public.drt_room_members, public.drt_room_events to authenticated;\nrevoke all on function public.drt_is_room_participant(uuid) from public, anon;\nrevoke all on function public.drt_is_room_member(uuid) from public, anon;\nrevoke all on function public.drt_is_room_gm(uuid) from public, anon;\nrevoke all on function public.drt_create_room(uuid, text, text) from public, anon;\nrevoke all on function public.drt_join_room(uuid, text, text) from public, anon;\nrevoke all on function public.drt_create_player_invite(uuid, text, integer) from public, anon;\nrevoke all on function public.drt_revoke_player_invite(uuid, text) from public, anon;\nrevoke all on function public.drt_resume_room(uuid) from public, anon;\nrevoke all on function public.drt_approve_room_member(uuid, uuid) from public, anon;\nrevoke all on function public.drt_reject_room_member(uuid, uuid) from public, anon;\nrevoke all on function public.drt_write_event(uuid, uuid, text, jsonb, text, uuid) from public, anon;\nrevoke all on function public.drt_send_player_message(uuid, text, text, jsonb) from public, anon;\nrevoke all on function public.drt_list_pending_player_messages(uuid, timestamptz, text, integer) from public, anon;\nrevoke all on function public.drt_ack_player_message(uuid, text, uuid) from public, anon;\nrevoke all on function public.drt_send_gm_message(uuid, uuid, text, text, jsonb) from public, anon;\nrevoke all on function public.drt_end_room(uuid) from public, anon;\nrevoke all on function public.drt_health_check() from public;\n\ngrant execute on function public.drt_is_room_participant(uuid) to authenticated;\ngrant execute on function public.drt_is_room_member(uuid) to authenticated;\ngrant execute on function public.drt_is_room_gm(uuid) to authenticated;\ngrant execute on function public.drt_create_room(uuid, text, text) to authenticated;\ngrant execute on function public.drt_join_room(uuid, text, text) to authenticated;\ngrant execute on function public.drt_create_player_invite(uuid, text, integer) to authenticated;\ngrant execute on function public.drt_revoke_player_invite(uuid, text) to authenticated;\ngrant execute on function public.drt_resume_room(uuid) to authenticated;\ngrant execute on function public.drt_approve_room_member(uuid, uuid) to authenticated;\ngrant execute on function public.drt_reject_room_member(uuid, uuid) to authenticated;\ngrant execute on function public.drt_write_event(uuid, uuid, text, jsonb, text, uuid) to authenticated;\ngrant execute on function public.drt_send_player_message(uuid, text, text, jsonb) to authenticated;\ngrant execute on function public.drt_list_pending_player_messages(uuid, timestamptz, text, integer) to authenticated;\ngrant execute on function public.drt_ack_player_message(uuid, text, uuid) to authenticated;\ngrant execute on function public.drt_send_gm_message(uuid, uuid, text, text, jsonb) to authenticated;\ngrant execute on function public.drt_end_room(uuid) to authenticated;\ngrant execute on function public.drt_health_check() to anon, authenticated;\n\n-- Realtime private channels. In the Supabase dashboard, disable public access\n-- for Realtime channels after applying these policies.\ndrop policy if exists drt_realtime_member_receive on realtime.messages;\ncreate policy drt_realtime_member_receive on realtime.messages\n  for select to authenticated\n  using (\n    realtime.messages.extension = 'broadcast'\n    and (\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:events$'\n        and public.drt_is_room_member(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:requests$'\n        and public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:player:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'\n        and nullif(split_part(realtime.topic(), ':', 4), '')::uuid = (select auth.uid())\n        and public.drt_is_room_participant(split_part(realtime.topic(), ':', 2)::uuid))\n    )\n  );\n\ndrop policy if exists drt_realtime_role_publish on realtime.messages;\ncreate policy drt_realtime_role_publish on realtime.messages\n  for insert to authenticated\n  with check (\n    realtime.messages.extension = 'broadcast'\n    and (\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:requests$'\n        and public.drt_is_room_participant(split_part(realtime.topic(), ':', 2)::uuid)\n        and not public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:events$'\n        and public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n    )\n  );\n";
 
 // src/cloud/roomPayloadCrypto.ts
-function isRecord19(value) {
+function isRecord16(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function base64UrlEncode(bytes) {
@@ -13542,7 +15124,7 @@ async function encryptRoomPayload(roomSecret, roomId, value) {
   return { version: 1, iv: base64UrlEncode(iv), ciphertext: base64UrlEncode(new Uint8Array(ciphertext)) };
 }
 async function decryptRoomPayload(roomSecret, roomId, value) {
-  if (!isRecord19(value) || value.version !== 1 || typeof value.iv !== "string" || typeof value.ciphertext !== "string") {
+  if (!isRecord16(value) || value.version !== 1 || typeof value.iv !== "string" || typeof value.ciphertext !== "string") {
     throw new Error("Invalid encrypted room payload.");
   }
   const iv = base64UrlDecode(value.iv);
@@ -13559,7 +15141,7 @@ async function decryptRoomPayload(roomSecret, roomId, value) {
 }
 
 // src/cloud/supabaseRoomTransport.ts
-function isRecord20(value) {
+function isRecord17(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function base64UrlEncode2(bytes) {
@@ -13595,8 +15177,8 @@ function parseProjectUrl(value) {
   return url;
 }
 function extractUserId(value) {
-  if (isRecord20(value) && isRecord20(value.user) && typeof value.user.id === "string") return value.user.id;
-  if (isRecord20(value) && typeof value.id === "string") return value.id;
+  if (isRecord17(value) && isRecord17(value.user) && typeof value.user.id === "string") return value.user.id;
+  if (isRecord17(value) && typeof value.id === "string") return value.id;
   throw new Error("Supabase Auth did not return a user ID.");
 }
 function isUuid(value) {
@@ -13609,6 +15191,20 @@ function responseError(text) {
   } catch {
   }
   return text.replace(/[\r\n\t]+/g, " ").slice(0, 180);
+}
+function isMissingTemplateDownloadSchema(message) {
+  return /player message type is not allowed|drt_room_inbox_message_type_check|violates check constraint|could not find the function.*drt_send_player_message|schema cache.*drt_send_player_message/i.test(message);
+}
+function permanentTemplatePackageRequestFailure(error) {
+  if (!(error instanceof Error)) return null;
+  if (!/Supabase operation drt_send_player_message failed \((?:400|404|409|413)\)/i.test(error.message) && !/Supabase database schema is missing.*session Template downloads/i.test(error.message)) return null;
+  if (isMissingTemplateDownloadSchema(error.message)) {
+    return {
+      code: "supabase-template-download-schema-outdated",
+      reason: "The Supabase database does not yet allow session Template download requests. Run SUPABASE-MIGRATION-SCHEMA-7-TEMPLATE-DOWNLOAD.sql in the Supabase SQL Editor, then retry the download."
+    };
+  }
+  return { code: "template-package-request-rejected", reason: error.message.slice(0, 240) };
 }
 var SupabaseByosClient = class {
   config;
@@ -13739,7 +15335,7 @@ var SupabaseByosClient = class {
       p_after_message_id: cursor?.messageId ?? null,
       p_limit: Math.max(1, Math.min(200, Math.floor(limit)))
     });
-    if (!Array.isArray(rows) || rows.some((row) => !isRecord20(row) || typeof row.message_id !== "string" || row.message_id.length < 1 || row.message_id.length > 100 || !isUuid(row.sender_user_id) || typeof row.message_type !== "string" || !PLAYER_MESSAGE_TYPES.has(row.message_type) || typeof row.created_at !== "string" || !isRecord20(row.payload) || row.payload.version !== 1 || typeof row.payload.iv !== "string" || typeof row.payload.ciphertext !== "string")) {
+    if (!Array.isArray(rows) || rows.some((row) => !isRecord17(row) || typeof row.message_id !== "string" || row.message_id.length < 1 || row.message_id.length > 100 || !isUuid(row.sender_user_id) || typeof row.message_type !== "string" || !PLAYER_MESSAGE_TYPES.has(row.message_type) || typeof row.created_at !== "string" || !isRecord17(row.payload) || row.payload.version !== 1 || typeof row.payload.iv !== "string" || typeof row.payload.ciphertext !== "string")) {
       throw new Error("Supabase returned an invalid pending player-message page.");
     }
     return rows;
@@ -13786,7 +15382,7 @@ var SupabaseByosClient = class {
     const body = await response.text();
     if (!response.ok) throw new Error(`Could not load saved session history (${response.status}). ${responseError(body)}`);
     const rows = JSON.parse(body);
-    if (!Array.isArray(rows) || rows.some((row) => !isRecord20(row) || typeof row.event_id !== "string" || typeof row.event_type !== "string")) {
+    if (!Array.isArray(rows) || rows.some((row) => !isRecord17(row) || typeof row.event_id !== "string" || typeof row.event_type !== "string")) {
       throw new Error("Supabase returned an invalid session history response.");
     }
     const events = [];
@@ -13823,7 +15419,13 @@ var SupabaseByosClient = class {
       cache: "no-store"
     });
     const body = await response.text();
-    if (!response.ok) throw new Error(`Supabase operation ${name} failed (${response.status}). ${responseError(body)}`);
+    if (!response.ok) {
+      const detail = responseError(body);
+      if (name === "drt_send_player_message" && args.p_message_type === "template.package.request" && response.status === 400 && isMissingTemplateDownloadSchema(detail)) {
+        throw new Error(`Supabase database schema is missing support for session Template downloads. Run SUPABASE-MIGRATION-SCHEMA-7-TEMPLATE-DOWNLOAD.sql in the Supabase SQL Editor, then retry. Database response: ${detail}`);
+      }
+      throw new Error(`Supabase operation ${name} failed (${response.status}). ${detail}`);
+    }
     if (!body) return void 0;
     try {
       return JSON.parse(body);
@@ -13849,13 +15451,13 @@ var SupabaseByosClient = class {
     const text = await response.text();
     if (!response.ok) throw new Error(`Supabase Auth failed (${response.status}). ${responseError(text)}`);
     const data = JSON.parse(text);
-    if (!isRecord20(data) || typeof data.access_token !== "string" || typeof data.refresh_token !== "string") {
+    if (!isRecord17(data) || typeof data.access_token !== "string" || typeof data.refresh_token !== "string") {
       throw new Error("Supabase Auth did not return a usable anonymous session. Enable Anonymous Sign-Ins in Supabase Authentication settings.");
     }
     return data;
   }
   toSession(value) {
-    if (!isRecord20(value) || typeof value.access_token !== "string" || typeof value.refresh_token !== "string") throw new Error("Supabase Auth returned an invalid session.");
+    if (!isRecord17(value) || typeof value.access_token !== "string" || typeof value.refresh_token !== "string") throw new Error("Supabase Auth returned an invalid session.");
     const expiresIn = typeof value.expires_in === "number" ? value.expires_in : 3600;
     const userId = extractUserId(value);
     return { accessToken: value.access_token, refreshToken: value.refresh_token, expiresAt: Date.now() + Math.max(60, expiresIn) * 1e3, userId };
@@ -13995,20 +15597,20 @@ var SupabaseRealtimeConnection = class {
     } catch {
       return;
     }
-    if (!isRecord20(message) || typeof message.event !== "string") return;
+    if (!isRecord17(message) || typeof message.event !== "string") return;
     const ref = typeof message.ref === "string" ? message.ref : null;
     if (message.event === "phx_reply" && ref) {
       const pending = this.pending.get(ref);
       if (!pending) return;
       clearTimeout(pending.timer);
       this.pending.delete(ref);
-      const payload = isRecord20(message.payload) ? message.payload : {};
+      const payload = isRecord17(message.payload) ? message.payload : {};
       if (payload.status === "ok") pending.resolve();
       else pending.reject(new Error("Supabase Realtime channel authorization failed. Check the SQL policies and private-channel setting."));
       return;
     }
     if (message.event === "system") {
-      const payload = isRecord20(message.payload) ? message.payload : {};
+      const payload = isRecord17(message.payload) ? message.payload : {};
       if (payload.status === "error") this.failAll(new Error(typeof payload.message === "string" ? payload.message : "Supabase Realtime reported a channel error."));
       return;
     }
@@ -14016,8 +15618,8 @@ var SupabaseRealtimeConnection = class {
     const topic = message.topic.replace(/^realtime:/, "");
     const channel = this.channels.get(topic);
     if (!channel) return;
-    const outer = isRecord20(message.payload) ? message.payload : {};
-    const inner = isRecord20(outer.payload) ? outer.payload : outer;
+    const outer = isRecord17(message.payload) ? message.payload : {};
+    const inner = isRecord17(outer.payload) ? outer.payload : outer;
     for (const handler of channel.handlers) handler(inner);
   }
   failAll(error) {
@@ -14047,7 +15649,7 @@ function parseSupabaseInvite(value) {
   } catch {
     throw new Error("Paste the complete Dice Roll Together Supabase invitation.");
   }
-  if (!isRecord20(raw) || raw.version !== 1 || raw.provider !== "supabase" || typeof raw.projectUrl !== "string" || typeof raw.publishableKey !== "string" || !isUuid(raw.roomId) || typeof raw.inviteToken !== "string" || typeof raw.roomSecret !== "string" || !/^[A-F0-9]{8}$/i.test(String(raw.sessionCode)) || !isUuid(raw.gmUserId) || typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt) || raw.createdAt <= 0) throw new Error("This is not a valid Supabase session invitation.");
+  if (!isRecord17(raw) || raw.version !== 1 || raw.provider !== "supabase" || typeof raw.projectUrl !== "string" || typeof raw.publishableKey !== "string" || !isUuid(raw.roomId) || typeof raw.inviteToken !== "string" || typeof raw.roomSecret !== "string" || !/^[A-F0-9]{8}$/i.test(String(raw.sessionCode)) || !isUuid(raw.gmUserId) || typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt) || raw.createdAt <= 0) throw new Error("This is not a valid Supabase session invitation.");
   base64UrlDecode2(raw.inviteToken);
   base64UrlDecode2(raw.roomSecret);
   parseProjectUrl(raw.projectUrl);
@@ -14063,6 +15665,7 @@ var PLAYER_MESSAGE_TYPES = /* @__PURE__ */ new Set([
   "session.resume",
   "dice.pool.request",
   "template.dice-set.request",
+  "template.package.request",
   "campaign.return.request",
   "dice.field.roll",
   "character.profile.challenge.request",
@@ -14110,7 +15713,7 @@ var SupabaseExternalPeer = class {
     if (this.closedValue) return;
     try {
       const decoded = JSON.parse(message);
-      if (isRecord20(decoded) && typeof decoded.messageId === "string" && inboxMessageId) {
+      if (isRecord17(decoded) && typeof decoded.messageId === "string" && inboxMessageId) {
         this.inboxByRequestId.set(decoded.messageId, inboxMessageId);
         if (decoded.type === "session.join" || decoded.type === "session.resume") this.currentJoinInboxId = inboxMessageId;
       }
@@ -14120,13 +15723,13 @@ var SupabaseExternalPeer = class {
   }
   sendJson(value) {
     if (this.closedValue) return false;
-    const record = isRecord20(value) ? value : null;
+    const record = isRecord17(value) ? value : null;
     const type = record && typeof record.type === "string" ? record.type : "server.message";
     const messageId = record && typeof record.messageId === "string" ? record.messageId : globalThis.crypto.randomUUID();
-    const payload = record && isRecord20(record.payload) ? record.payload : {};
+    const payload = record && isRecord17(record.payload) ? record.payload : {};
     if (type === "roll.accepted" && payload.visibility !== "gm-only") return true;
-    const nestedEntry = isRecord20(payload.entry) ? payload.entry : {};
-    const nestedPrepared = isRecord20(payload.prepared) ? payload.prepared : {};
+    const nestedEntry = isRecord17(payload.entry) ? payload.entry : {};
+    const nestedPrepared = isRecord17(payload.prepared) ? payload.prepared : {};
     const requestId = typeof payload.requestId === "string" ? payload.requestId : typeof nestedEntry.requestId === "string" ? nestedEntry.requestId : typeof nestedPrepared.requestId === "string" ? nestedPrepared.requestId : "";
     if (type === "session.pending" && requestId && this.currentJoinInboxId) {
       this.joinInboxByRequestId.set(requestId, this.currentJoinInboxId);
@@ -14427,7 +16030,7 @@ var SupabaseRoomHostBridge = class {
         await discardMalformedInboxItem();
         return;
       }
-      if (!isRecord20(decoded) || decoded.protocol !== 1 || typeof decoded.type !== "string" || typeof decoded.messageId !== "string" || !isRecord20(decoded.payload)) {
+      if (!isRecord17(decoded) || decoded.protocol !== 1 || typeof decoded.type !== "string" || typeof decoded.messageId !== "string" || !isRecord17(decoded.payload)) {
         await discardMalformedInboxItem();
         return;
       }
@@ -14587,7 +16190,7 @@ var SupabasePlayerSocket = class _SupabasePlayerSocket {
     } catch {
       throw new Error("Player protocol message must be valid JSON.");
     }
-    if (!isRecord20(message) || message.protocol !== 1 || typeof message.type !== "string" || typeof message.messageId !== "string" || !isRecord20(message.payload)) {
+    if (!isRecord17(message) || message.protocol !== 1 || typeof message.type !== "string" || typeof message.messageId !== "string" || !isRecord17(message.payload)) {
       throw new Error("Player protocol envelope is invalid.");
     }
     if (!PLAYER_MESSAGE_TYPES.has(message.type)) throw new Error("This message type is not permitted from a player.");
@@ -14652,6 +16255,19 @@ var SupabasePlayerSocket = class _SupabasePlayerSocket {
           await this.outboxStore.removeSupabasePlayerOutboxItem(item.roomId, item.messageId);
         } catch (error) {
           await this.outboxStore.recordSupabasePlayerOutboxFailure(item.roomId, item.messageId, error instanceof Error ? error.message : String(error));
+          if (item.messageType === "template.package.request") {
+            const permanent = permanentTemplatePackageRequestFailure(error);
+            if (permanent) {
+              await this.outboxStore.removeSupabasePlayerOutboxItem(item.roomId, item.messageId);
+              this.dispatch(new MessageEvent("message", { data: JSON.stringify({
+                protocol: 1,
+                type: "request.rejected",
+                messageId: globalThis.crypto.randomUUID(),
+                sentAt: Date.now(),
+                payload: { requestId: item.messageId, reason: permanent.reason, code: permanent.code }
+              }) }));
+            }
+          }
           break;
         } finally {
           this.playerOutboxInFlight.delete(item.messageId);
@@ -14693,7 +16309,7 @@ var SupabasePlayerSocket = class _SupabasePlayerSocket {
     } catch {
       return;
     }
-    if (!isRecord20(decoded)) return;
+    if (!isRecord17(decoded)) return;
     if (typeof decoded.type === "string") {
       if (decoded.type === "transport.close") {
         this.close(1e3, "GM ended the connection");
@@ -14770,11 +16386,12 @@ function makeSupabaseRoomInviteUri(invite) {
 }
 
 // src/roll-log/playerDicePoolPresentation.ts
-function isRecord21(value) {
+init_model2();
+function isRecord18(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function consumeOwnCustomDicePoolResult(payload, pendingRequestIds, playerId) {
-  if (!isRecord21(payload) || payload.replayed === true || !isSharedRollLogEntry(payload.entry)) return null;
+  if (!isRecord18(payload) || payload.replayed === true || !isSharedRollLogEntry(payload.entry)) return null;
   const entry = payload.entry;
   if (!pendingRequestIds.has(entry.requestId)) return null;
   pendingRequestIds.delete(entry.requestId);
@@ -14783,20 +16400,32 @@ function consumeOwnCustomDicePoolResult(payload, pendingRequestIds, playerId) {
 }
 
 // src/campaigns/joinCode.ts
-var import_node_buffer3 = require("node:buffer");
 var PREFIX = "DRTCAMP1.";
 var MAX_CODE_LENGTH = 2e4;
-function isRecord22(value) {
+function isRecord19(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function base64UrlEncode3(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function base64UrlDecode3(value) {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid campaign code encoding.");
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 function validCampaignSecret(value) {
   return typeof value === "string" && /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/i.test(value.replace(/-/g, ""));
 }
 function validateTransport(value) {
-  if (!isRecord22(value) || typeof value.mode !== "string") return false;
+  if (!isRecord19(value) || typeof value.mode !== "string") return false;
   if (value.mode === "supabase") {
     const invite = value.invite;
-    return isRecord22(invite) && invite.version === 1 && invite.provider === "supabase" && typeof invite.projectUrl === "string" && typeof invite.publishableKey === "string" && typeof invite.roomId === "string" && typeof invite.inviteToken === "string" && typeof invite.roomSecret === "string" && typeof invite.sessionCode === "string" && typeof invite.gmUserId === "string" && typeof invite.createdAt === "number";
+    return isRecord19(invite) && invite.version === 1 && invite.provider === "supabase" && typeof invite.projectUrl === "string" && typeof invite.publishableKey === "string" && typeof invite.roomId === "string" && typeof invite.inviteToken === "string" && typeof invite.roomSecret === "string" && typeof invite.sessionCode === "string" && typeof invite.gmUserId === "string" && typeof invite.createdAt === "number";
   }
   if (value.mode === "lan") {
     return Array.isArray(value.hostUrls) && value.hostUrls.length >= 1 && value.hostUrls.length <= 8 && value.hostUrls.every((item) => typeof item === "string" && item.length <= 300 && /^https:\/\//i.test(item)) && typeof value.sessionCode === "string" && /^[A-F0-9]{8}$/i.test(value.sessionCode) && typeof value.certificateFingerprint === "string" && /^(?:sha256:)?[a-f0-9:]{64,96}$/i.test(value.certificateFingerprint);
@@ -14810,8 +16439,7 @@ function encodeCampaignJoinCode(payload) {
   if (payload.version !== 1 || !validCampaignSecret(payload.returnCode) || !payload.displayName.trim() || payload.displayName.length > 64 || !validateTransport(payload.transport)) {
     throw new Error("Campaign entry details are invalid.");
   }
-  const encoded = import_node_buffer3.Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const code = `${PREFIX}${encoded}`;
+  const code = `${PREFIX}${base64UrlEncode3(JSON.stringify(payload))}`;
   if (code.length > MAX_CODE_LENGTH) throw new Error("The campaign entry code is unexpectedly large.");
   return code;
 }
@@ -14822,536 +16450,68 @@ function parseCampaignJoinCode(value) {
   }
   let parsed;
   try {
-    parsed = JSON.parse(import_node_buffer3.Buffer.from(source.slice(PREFIX.length), "base64url").toString("utf8"));
+    parsed = JSON.parse(base64UrlDecode3(source.slice(PREFIX.length)));
   } catch {
     throw new Error("The campaign entry code is damaged or incomplete. Ask the GM to copy it again.");
   }
-  if (!isRecord22(parsed) || parsed.version !== 1 || !validCampaignSecret(parsed.returnCode) || typeof parsed.displayName !== "string" || !parsed.displayName.trim() || parsed.displayName.length > 64 || !validateTransport(parsed.transport)) {
+  if (!isRecord19(parsed) || parsed.version !== 1 || !validCampaignSecret(parsed.returnCode) || typeof parsed.displayName !== "string" || !parsed.displayName.trim() || parsed.displayName.length > 64 || !validateTransport(parsed.transport)) {
     throw new Error("This is not a valid campaign entry code. Ask the GM to generate a new one.");
   }
   return parsed;
 }
 
-// src/relay/relayAgentClient.ts
-var import_node_net2 = require("node:net");
-var import_node_crypto17 = require("node:crypto");
+// main.ts
+init_templateContracts();
 
-// src/relay/relayTunnelStream.ts
-var import_node_stream = require("node:stream");
-var import_node_buffer4 = require("node:buffer");
-var import_node_crypto16 = require("node:crypto");
-var MAX_CHUNK_BYTES = 6 * 1024;
-var MAX_BUFFERED_BYTES = 256 * 1024;
-var MAX_INBOUND_QUEUE_BYTES = 512 * 1024;
-function envelope2(type, payload) {
-  return JSON.stringify({ protocol: 1, type, messageId: (0, import_node_crypto16.randomUUID)(), sentAt: Date.now(), payload });
-}
-function decodeChunk(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > Math.ceil(MAX_CHUNK_BYTES * 4 / 3) + 8) return null;
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null;
-  const decoded = import_node_buffer4.Buffer.from(value, "base64");
-  if (decoded.length === 0 || decoded.length > MAX_CHUNK_BYTES || decoded.toString("base64") !== value) return null;
-  return decoded;
-}
-var RelayTunnelStream = class extends import_node_stream.Duplex {
-  ended = false;
-  readPaused = false;
-  remoteEnded = false;
-  inboundQueue = [];
-  inboundQueueBytes = 0;
-  peer;
-  streamId;
-  role;
-  onMessage = (event) => {
-    if (this.destroyed || typeof event.data !== "string") return;
-    let message;
-    try {
-      message = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    if (!message || message.protocol !== 1 || !message.payload || typeof message.payload !== "object") return;
-    const payload = message.payload;
-    if (payload.streamId !== this.streamId) return;
-    if (message.type === "relay.stream.data") {
-      const chunk = decodeChunk(payload.data);
-      if (!chunk) {
-        this.destroy(new Error("The relay sent an invalid or oversized tunnel chunk."));
-        return;
-      }
-      if (this.readPaused) {
-        if (this.inboundQueueBytes + chunk.length > MAX_INBOUND_QUEUE_BYTES) {
-          this.destroy(new Error("The relay tunnel exceeded the bounded inbound queue."));
-          return;
-        }
-        this.inboundQueue.push(chunk);
-        this.inboundQueueBytes += chunk.length;
-      } else if (!this.push(chunk)) {
-        this.readPaused = true;
-      }
-    } else if (message.type === "relay.stream.closed") {
-      this.ended = true;
-      this.remoteEnded = true;
-      if (!this.readPaused && this.inboundQueue.length === 0) this.push(null);
-      if (!this.writableEnded) this.end();
-    }
-  };
-  onPeerClose = () => {
-    this.ended = true;
-    this.destroy(new Error("The relay connection closed."));
-  };
-  onPeerError = (event) => {
-    const error = event.error instanceof Error ? event.error : new Error(event.message || "Relay connection failed.");
-    this.destroy(error);
-  };
-  constructor(peer, streamId, role) {
-    super({ allowHalfOpen: false, readableHighWaterMark: 64 * 1024, writableHighWaterMark: 64 * 1024 });
-    if (!streamId || streamId.length > 100) throw new Error("Invalid relay stream identifier.");
-    this.peer = peer;
-    this.streamId = streamId;
-    this.role = role;
-    peer.addEventListener("message", this.onMessage);
-    peer.addEventListener("close", this.onPeerClose, { once: true });
-    peer.addEventListener("error", this.onPeerError);
-  }
-  _read() {
-    this.readPaused = false;
-    while (this.inboundQueue.length > 0) {
-      const chunk = this.inboundQueue.shift();
-      this.inboundQueueBytes -= chunk.length;
-      if (!this.push(chunk)) {
-        this.readPaused = true;
-        return;
-      }
-    }
-    if (this.remoteEnded) this.push(null);
-  }
-  _write(chunk, encoding, callback) {
-    if (this.ended || this.peer.readyState !== 1) {
-      callback(new Error("The relay tunnel is not open."));
-      return;
-    }
-    const source = import_node_buffer4.Buffer.isBuffer(chunk) ? chunk : import_node_buffer4.Buffer.from(chunk, encoding);
-    if (source.length === 0) {
-      callback();
-      return;
-    }
-    if ((this.peer.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) {
-      callback(new Error("The relay connection is backpressured."));
-      return;
-    }
-    try {
-      for (let offset = 0; offset < source.length; offset += MAX_CHUNK_BYTES) {
-        const data = source.subarray(offset, Math.min(source.length, offset + MAX_CHUNK_BYTES)).toString("base64");
-        const payload = { streamId: this.streamId, data };
-        this.peer.send(envelope2("relay.stream.data", payload));
-      }
-      callback();
-    } catch (error) {
-      callback(error instanceof Error ? error : new Error("Could not forward tunnel bytes through the relay."));
-    }
-  }
-  _final(callback) {
-    this.sendClose();
-    callback();
-  }
-  _destroy(error, callback) {
-    this.sendClose();
-    this.inboundQueue.length = 0;
-    this.inboundQueueBytes = 0;
-    this.peer.removeEventListener("message", this.onMessage);
-    this.peer.removeEventListener("close", this.onPeerClose);
-    this.peer.removeEventListener("error", this.onPeerError);
-    callback(error);
-  }
-  sendClose() {
-    if (this.ended) return;
-    this.ended = true;
-    if (this.peer.readyState === 1) {
-      try {
-        this.peer.send(envelope2("relay.stream.close", { streamId: this.streamId, role: this.role }));
-      } catch {
-      }
-    }
-  }
+// src/platform/mobileHostServerStub.ts
+var EMPTY_SNAPSHOT = {
+  running: false,
+  sessionId: null,
+  sessionCode: null,
+  port: null,
+  bindAddress: null,
+  addresses: [],
+  pending: [],
+  players: [],
+  maxPlayers: 0,
+  recoveredFromDisk: false,
+  persistenceError: null,
+  tlsFingerprint: null,
+  tlsIdentityPersistent: false
 };
-
-// src/relay/relayAgentClient.ts
-function relayEndpoint(value, path) {
-  const url = new URL(value.trim());
-  if (url.protocol !== "wss:" || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== "/" && url.pathname !== "") {
-    throw new Error("Enter the public relay origin as wss://relay.example.com (without a path, credentials or query).");
-  }
-  if (!url.port) url.port = "443";
-  url.pathname = path;
-  return url.toString();
+function unavailable() {
+  throw new Error("Hosting and LAN administration are available only in Obsidian Desktop. Join an online session to use Dice Roll Together on mobile.");
 }
-function validateConfig(config) {
-  if (!/^[a-f0-9]{32}$/.test(config.roomId)) throw new Error("Relay room ID must contain 32 lowercase hexadecimal characters.");
-  if (!/^[A-Za-z0-9_-]{40,64}$/.test(config.agentToken)) throw new Error("Relay agent token is invalid.");
-  if (!Number.isInteger(config.localHostPort) || config.localHostPort < 1 || config.localHostPort > 65535) throw new Error("The local GM host port is invalid.");
-}
-function send(peer, type, payload) {
-  peer.send(JSON.stringify({ protocol: 1, type, messageId: (0, import_node_crypto17.randomUUID)(), sentAt: Date.now(), payload }));
-}
-var RelayAgentClient = class {
-  peer = null;
-  config;
-  onChange;
-  socketFactory;
-  streams = /* @__PURE__ */ new Map();
-  heartbeat = null;
-  retry = null;
-  started = false;
-  fatal = false;
-  attempt = 0;
-  status = { status: "stopped", message: null, connectedAt: null, activeStreams: 0 };
-  endpoint;
-  constructor(config, onChange = () => void 0, socketFactory = (url) => new PinnedTlsWebSocketClient(url, null)) {
-    this.config = config;
-    this.onChange = onChange;
-    this.socketFactory = socketFactory;
-    validateConfig(config);
-    this.endpoint = relayEndpoint(config.relayUrl, "/agent");
-  }
-  getSnapshot() {
-    return { ...this.status, activeStreams: this.streams.size };
-  }
-  async start() {
-    if (this.started) return;
-    this.started = true;
-    this.fatal = false;
-    this.setStatus("connecting", null);
-    try {
-      await this.openAndRegister();
-    } catch (error) {
-      this.started = false;
-      this.setStatus("error", error instanceof Error ? error.message : String(error));
-      throw error;
-    }
-  }
-  async stop() {
-    this.started = false;
-    this.fatal = true;
-    if (this.retry) clearTimeout(this.retry);
-    if (this.heartbeat) clearInterval(this.heartbeat);
-    this.retry = null;
-    this.heartbeat = null;
-    for (const entry of this.streams.values()) {
-      entry.socket.destroy();
-      entry.tunnel.destroy();
-    }
-    this.streams.clear();
-    this.peer?.close(1e3, "GM relay agent stopped");
-    this.peer = null;
-    this.setStatus("stopped", null);
-  }
-  openAndRegister() {
-    return new Promise((resolve, reject) => {
-      const peer = this.socketFactory(this.endpoint);
-      this.peer = peer;
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          peer.close();
-          reject(new Error("Timed out connecting the GM relay agent."));
-        }
-      }, 12e3);
-      peer.addEventListener("open", () => {
-        try {
-          send(peer, "relay.agent.register", { roomId: this.config.roomId, agentToken: this.config.agentToken });
-        } catch (error) {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            reject(error instanceof Error ? error : new Error("Could not authenticate the GM relay agent."));
-          }
-        }
-      }, { once: true });
-      peer.addEventListener("message", (event) => {
-        let message;
-        try {
-          message = JSON.parse(event.data);
-        } catch {
-          return;
-        }
-        if (message?.protocol !== 1 || !message.payload) return;
-        if (message.type === "relay.agent.ready") {
-          this.attempt = 0;
-          this.setStatus("connected", null);
-          this.startHeartbeat(peer);
-          if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            resolve();
-          }
-        } else if (message.type === "relay.rejected") {
-          this.fatal = true;
-          const reason = typeof message.payload.reason === "string" ? message.payload.reason : "The relay rejected the GM agent.";
-          this.setStatus("error", reason);
-          if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            reject(new Error(reason));
-          }
-          peer.close(1008, "Relay rejected agent");
-        } else if (message.type === "relay.stream.open" && typeof message.payload.streamId === "string") {
-          void this.openLocalStream(peer, message.payload.streamId);
-        } else if (message.type === "relay.stream.closed" && typeof message.payload.streamId === "string") {
-          this.closeLocalStream(message.payload.streamId);
-        }
-      });
-      peer.addEventListener("error", (event) => {
-        const error = event.error instanceof Error ? event.error : new Error(event.message || "Relay connection error.");
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          reject(error);
-        }
-      });
-      peer.addEventListener("close", () => {
-        clearTimeout(timeout);
-        if (this.peer === peer) this.peer = null;
-        if (this.heartbeat) clearInterval(this.heartbeat);
-        this.heartbeat = null;
-        this.closeAllStreams();
-        if (!settled) {
-          settled = true;
-          reject(new Error("The relay closed before the GM agent was registered."));
-        }
-        if (this.started && !this.fatal) this.scheduleReconnect();
-      });
-    });
-  }
-  startHeartbeat(peer) {
-    if (this.heartbeat) clearInterval(this.heartbeat);
-    this.heartbeat = setInterval(() => {
-      if (peer.readyState === PinnedTlsWebSocketClient.OPEN) {
-        try {
-          send(peer, "relay.heartbeat", {});
-        } catch {
-          peer.close(1011, "Heartbeat failed");
-        }
-      }
-    }, 25e3);
-  }
-  scheduleReconnect() {
-    if (this.retry || !this.started || this.fatal) return;
-    this.attempt += 1;
-    const delay = Math.min(3e4, 1e3 * 2 ** Math.min(this.attempt - 1, 5));
-    this.setStatus("reconnecting", `Relay disconnected. Reconnecting in ${Math.ceil(delay / 1e3)} seconds.`);
-    this.retry = setTimeout(() => {
-      this.retry = null;
-      if (!this.started || this.fatal) return;
-      void this.openAndRegister().catch((error) => {
-        this.setStatus("reconnecting", error instanceof Error ? error.message : String(error));
-        this.scheduleReconnect();
-      });
-    }, delay);
-  }
-  async openLocalStream(peer, streamId) {
-    if (!this.started || peer !== this.peer || peer.readyState !== PinnedTlsWebSocketClient.OPEN || this.streams.has(streamId)) return;
-    const socket = (0, import_node_net2.createConnection)({ host: "127.0.0.1", port: this.config.localHostPort });
-    socket.setNoDelay(true);
-    socket.once("error", () => {
-      try {
-        send(peer, "relay.stream.close", { streamId });
-      } catch {
-      }
-      this.closeLocalStream(streamId);
-    });
-    socket.once("connect", () => {
-      if (!this.started || peer !== this.peer || peer.readyState !== PinnedTlsWebSocketClient.OPEN) {
-        socket.destroy();
-        return;
-      }
-      const tunnel = new RelayTunnelStream(peer, streamId, "agent");
-      this.streams.set(streamId, { socket, tunnel });
-      socket.pipe(tunnel).pipe(socket);
-      tunnel.on("error", () => socket.destroy());
-      socket.on("close", () => this.closeLocalStream(streamId, false));
-      try {
-        send(peer, "relay.stream.accept", { streamId });
-      } catch {
-        this.closeLocalStream(streamId);
-      }
-      this.setStatus("connected", null);
-    });
-  }
-  closeLocalStream(streamId, destroySocket = true) {
-    const entry = this.streams.get(streamId);
-    if (!entry) return;
-    this.streams.delete(streamId);
-    if (destroySocket && !entry.socket.destroyed) entry.socket.destroy();
-    if (!entry.tunnel.destroyed) entry.tunnel.destroy();
-    this.setStatus(this.status.status, this.status.message);
-  }
-  closeAllStreams() {
-    for (const [id, entry] of this.streams) {
-      this.streams.delete(id);
-      entry.socket.destroy();
-      entry.tunnel.destroy();
-    }
-    this.setStatus(this.status.status, this.status.message);
-  }
-  setStatus(status, message) {
-    this.status = { status, message, connectedAt: status === "connected" ? this.status.connectedAt ?? Date.now() : null, activeStreams: this.streams.size };
-    try {
-      this.onChange(this.getSnapshot());
-    } catch {
-    }
-  }
-};
-
-// src/relay/playerRelayTunnel.ts
-var import_node_crypto18 = require("node:crypto");
-function makeEndpoint(value) {
-  const url = new URL(value.trim());
-  if (url.protocol !== "wss:" || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== "/" && url.pathname !== "") {
-    throw new Error("Enter the relay origin as wss://relay.example.com without a path, credentials or query.");
-  }
-  if (!url.port) url.port = "443";
-  url.pathname = "/player";
-  return url.toString();
-}
-function validate(config) {
-  if (!/^[a-f0-9]{32}$/.test(config.roomId)) throw new Error("Relay room ID must contain 32 lowercase hexadecimal characters.");
-  if (!/^[A-Za-z0-9_-]{40,64}$/.test(config.playerToken)) throw new Error("Relay player token is invalid.");
-  if (!Number.isInteger(config.hostPort) || config.hostPort < 1 || config.hostPort > 65535) throw new Error("GM host port is invalid.");
-  normalizeCertificateFingerprint(config.hostFingerprint);
-}
-function send2(peer, type, payload) {
-  peer.send(JSON.stringify({ protocol: 1, type, messageId: (0, import_node_crypto18.randomUUID)(), sentAt: Date.now(), payload }));
-}
-async function waitForRelayStream(peer, roomId, playerToken, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (error, streamId) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      peer.removeEventListener("message", onMessage);
-      peer.removeEventListener("close", onClose);
-      if (error) reject(error);
-      else resolve(streamId);
-    };
-    const onMessage = (event) => {
-      if (typeof event.data !== "string") return;
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (message?.protocol !== 1 || !message.payload) return;
-      if (message.type === "relay.rejected") {
-        finish(new Error(typeof message.payload.reason === "string" ? message.payload.reason : "The relay rejected the player connection."));
-      } else if (message.type === "relay.stream.ready" && typeof message.payload.streamId === "string") {
-        finish(void 0, message.payload.streamId);
-      }
-    };
-    const onClose = () => finish(new Error("The relay closed before opening the player tunnel."));
-    const timeout = setTimeout(() => finish(new Error("Timed out waiting for the GM relay agent.")), timeoutMs);
-    peer.addEventListener("message", onMessage);
-    peer.addEventListener("close", onClose, { once: true });
-    try {
-      send2(peer, "relay.player.open", { roomId, playerToken });
-    } catch (error) {
-      finish(error instanceof Error ? error : new Error("Could not open the relay stream."));
-    }
-  });
-}
-async function createPlayerRelaySocket(config, socketFactory = (url, fingerprint, timeout, transport) => new PinnedTlsWebSocketClient(url, fingerprint, timeout, transport)) {
-  validate(config);
-  const relayPeer = socketFactory(makeEndpoint(config.relayUrl), null);
-  try {
-    await new Promise((resolve, reject) => {
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          relayPeer.close();
-          reject(new Error("Timed out connecting to the relay."));
-        }
-      }, 12e3);
-      relayPeer.addEventListener("open", () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        resolve();
-      }, { once: true });
-      relayPeer.addEventListener("error", (event) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        reject(event.error instanceof Error ? event.error : new Error(event.message || "Could not connect to the relay."));
-      }, { once: true });
-    });
-    const streamId = await waitForRelayStream(relayPeer, config.roomId, config.playerToken, 2e4);
-    const tunnel = new RelayTunnelStream(relayPeer, streamId, "player");
-    const hostUrl = `wss://127.0.0.1:${config.hostPort}/ws`;
-    const hostSocket = socketFactory(hostUrl, config.hostFingerprint, 15e3, tunnel);
-    const heartbeat = setInterval(() => {
-      if (relayPeer.readyState === PinnedTlsWebSocketClient.OPEN) {
-        try {
-          send2(relayPeer, "relay.heartbeat", {});
-        } catch {
-          relayPeer.close(1011, "Relay heartbeat failed");
-        }
-      }
-    }, 25e3);
-    hostSocket.addEventListener("close", () => {
-      clearInterval(heartbeat);
-      relayPeer.close(1e3, "Player host tunnel closed");
-    }, { once: true });
-    hostSocket.addEventListener("error", () => {
-      clearInterval(heartbeat);
-      queueMicrotask(() => relayPeer.close(1011, "GM TLS tunnel failed"));
-    }, { once: true });
-    relayPeer.addEventListener("close", () => {
-      clearInterval(heartbeat);
-      if (hostSocket.readyState < PinnedTlsWebSocketClient.CLOSING) hostSocket.close(1012, "Relay connection lost");
-    }, { once: true });
-    await new Promise((resolve, reject) => {
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          hostSocket.close();
-          reject(new Error("Timed out establishing the pinned TLS connection to the GM through the relay."));
-        }
-      }, 18e3);
-      hostSocket.addEventListener("open", () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        resolve();
-      }, { once: true });
-      hostSocket.addEventListener("error", (event) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        reject(event.error instanceof Error ? event.error : new Error(event.message || "The GM TLS tunnel could not be established."));
-      }, { once: true });
-      hostSocket.addEventListener("close", () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          reject(new Error("The GM closed the relayed TLS tunnel before the session opened."));
-        }
-      }, { once: true });
-      if (hostSocket.readyState === PinnedTlsWebSocketClient.OPEN && !settled) {
-        settled = true;
-        clearTimeout(timeout);
-        resolve();
-      }
-    });
-    return hostSocket;
-  } catch (error) {
-    relayPeer.close(1011, "Could not establish the GM tunnel");
-    throw error;
-  }
+function createMobileHostServerStub() {
+  const stub = {
+    running: false,
+    getSnapshot: () => ({ ...EMPTY_SNAPSHOT }),
+    getRollLog: () => [],
+    getRestLog: () => [],
+    getTrustedTemplateContracts: () => [],
+    getCharacterProfileProposals: () => [],
+    getApprovedCharacterProfiles: () => [],
+    getRestStateProposals: () => [],
+    getRestCharacterDirectory: () => [],
+    getForOthersGrants: () => [],
+    getPendingRestOperations: () => [],
+    retryPendingRestDeliveries: () => ({ sent: 0, waiting: 0, blocked: 0 }),
+    rejectJoin: unavailable,
+    approveJoin: unavailable,
+    removePlayer: unavailable,
+    syncTrustedTemplateContracts: unavailable,
+    approveCharacterProfile: unavailable,
+    rejectCharacterProfile: unavailable,
+    revokeCharacterProfile: unavailable,
+    approveRestStateProposal: unavailable,
+    rejectRestStateProposal: unavailable,
+    setForOthersPermission: unavailable,
+    rollDiceFieldAsGM: unavailable,
+    rollForgeLinkAsGM: unavailable,
+    start: unavailable,
+    stop: async () => void 0
+  };
+  return stub;
 }
 
 // main.ts
@@ -15414,6 +16574,7 @@ function rolledFormulaFromAtlas(raw, fallbackFormula, requestedAdvantage) {
 var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
   settings = DEFAULT_SETTINGS;
   hostServer;
+  mobileRuntime = import_obsidian2.Platform.isMobile;
   activeHostCampaignId = null;
   playerClient;
   dataRepository;
@@ -15440,47 +16601,8 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     this.activeHostCampaignId = this.dataRepository.getActiveCampaignId();
     this.settings = { ...DEFAULT_SETTINGS, ...this.dataRepository.getSettings() };
     this.addSettingTab(new DiceRollTogetherSettingTab(this.app, this));
-    this.hostServer = new LocalSessionServer((event) => {
-      this.app.workspace.trigger("dice-roll-together:session-state-changed");
-      if (event.type === "roll-created" && this.activeHostCampaignId) {
-        const campaignId = this.activeHostCampaignId;
-        void this.dataRepository.appendCampaignRoll(campaignId, event.entry).then(() => {
-          this.app.workspace.trigger("dice-roll-together:session-state-changed");
-        }).catch((error) => {
-          console.error("[Dice Roll Together] Could not add roll to campaign log:", error);
-          this.app.workspace.trigger("dice-roll-together:notice", error instanceof Error ? error.message : String(error));
-        });
-      } else if (event.type === "player-connected" && this.activeHostCampaignId) {
-        void this.dataRepository.linkCampaignPlayer(this.activeHostCampaignId, event.player.playerId, event.player.displayName, event.player.campaignRosterId).catch((error) => {
-          console.error("[Dice Roll Together] Could not link player to campaign:", error);
-        });
-      }
-      void this.supabaseHostBridge?.handleHostEvent(event).catch((error) => {
-        console.error("[Dice Roll Together] Could not persist/broadcast a Supabase room event:", error);
-        this.app.workspace.trigger("dice-roll-together:notice", error instanceof Error ? error.message : String(error));
-      });
-    }, this.dataRepository, async (request) => {
-      const forgeApi = this.getForgeApi();
-      if (!forgeApi?.rollOnAtlas) return null;
-      const compiled = compileForgeFormulaForAtlas(request.formula, request.diceSet);
-      const atlasResult = await forgeApi.rollOnAtlas({
-        formula: compiled.formula,
-        ...request.diceSet ? { diceSet: request.diceSet } : {},
-        characterName: request.characterName,
-        fieldLabel: request.fieldLabel
-      });
-      if (atlasResult === null) return null;
-      const converted = rolledFormulaFromAtlas(atlasResult, request.formula, compiled.requestedAdvantage);
-      if (!converted) throw new Error("Atlas completed the roll but returned an incomplete result. The host will not roll it a second time.");
-      return converted;
-    });
-    this.hostServer.setCampaignReturnCodeHandler((playerId, displayName, code) => this.dataRepository.claimCampaignReturnCode(this.activeHostCampaignId, code, playerId, displayName));
-    this.hostServer.setCampaignCharacterApprovalHandler((campaignRosterId) => this.dataRepository.markCampaignCharacterApproved(this.activeHostCampaignId, campaignRosterId));
-    try {
-      await this.hostServer.initialize();
-    } catch (error) {
-      console.error("[Dice Roll Together] Could not restore host data:", error);
-    }
+    this.hostServer = createMobileHostServerStub();
+    if (!this.mobileRuntime) await this.initializeDesktopHostServer();
     this.playerClient = new PlayerSessionClient((event) => {
       this.handlePlayerClientEvent(event);
       this.app.workspace.trigger("dice-roll-together:session-state-changed");
@@ -15530,6 +16652,55 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
       console.error("[Dice Roll Together] Could not finish saving host state during unload:", error);
     });
   }
+  async initializeDesktopHostServer() {
+    const { LocalSessionServer: LocalSessionServer2 } = await Promise.resolve().then(() => (init_localSessionServer(), localSessionServer_exports));
+    this.hostServer = new LocalSessionServer2((event) => {
+      this.app.workspace.trigger("dice-roll-together:session-state-changed");
+      if (event.type === "roll-created" && this.activeHostCampaignId) {
+        const campaignId = this.activeHostCampaignId;
+        void this.dataRepository.appendCampaignRoll(campaignId, event.entry).then(() => {
+          this.app.workspace.trigger("dice-roll-together:session-state-changed");
+        }).catch((error) => {
+          console.error("[Dice Roll Together] Could not add roll to campaign log:", error);
+          this.app.workspace.trigger("dice-roll-together:notice", error instanceof Error ? error.message : String(error));
+        });
+      } else if (event.type === "player-connected" && this.activeHostCampaignId) {
+        void this.dataRepository.linkCampaignPlayer(this.activeHostCampaignId, event.player.playerId, event.player.displayName, event.player.campaignRosterId).catch((error) => {
+          console.error("[Dice Roll Together] Could not link player to campaign:", error);
+        });
+      }
+      void this.supabaseHostBridge?.handleHostEvent(event).catch((error) => {
+        console.error("[Dice Roll Together] Could not persist/broadcast a Supabase room event:", error);
+        this.app.workspace.trigger("dice-roll-together:notice", error instanceof Error ? error.message : String(error));
+      });
+    }, this.dataRepository, async (request) => {
+      const forgeApi = this.getForgeApi();
+      if (!forgeApi?.rollOnAtlas) return null;
+      const compiled = compileForgeFormulaForAtlas(request.formula, request.diceSet);
+      const atlasResult = await forgeApi.rollOnAtlas({
+        formula: compiled.formula,
+        ...request.diceSet ? { diceSet: request.diceSet } : {},
+        characterName: request.characterName,
+        fieldLabel: request.fieldLabel
+      });
+      if (atlasResult === null) return null;
+      const converted = rolledFormulaFromAtlas(atlasResult, request.formula, compiled.requestedAdvantage);
+      if (!converted) throw new Error("Atlas completed the roll but returned an incomplete result. The host will not roll it a second time.");
+      return converted;
+    });
+    this.hostServer.setCampaignReturnCodeHandler((playerId, displayName, code) => this.dataRepository.claimCampaignReturnCode(this.activeHostCampaignId, code, playerId, displayName));
+    this.hostServer.setCampaignCharacterApprovalHandler((campaignRosterId) => this.dataRepository.markCampaignCharacterApproved(this.activeHostCampaignId, campaignRosterId));
+    this.hostServer.setSessionTemplatePackageProvider(async (templateId) => {
+      const api = this.getForgeApi();
+      if (!api?.exportSessionTemplatePackage) throw new Error("Update Statblock Forge to a build that supports permanent session Template downloads.");
+      return api.exportSessionTemplatePackage(templateId);
+    });
+    try {
+      await this.hostServer.initialize();
+    } catch (error) {
+      console.error("[Dice Roll Together] Could not restore host data:", error);
+    }
+  }
   async saveSettings() {
     await this.dataRepository.saveSettings(this.settings);
     this.app.workspace.trigger("dice-roll-together:settings-changed");
@@ -15539,7 +16710,7 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
       load: async (projectUrl) => {
         const session = this.supabaseSessions.get(projectUrl);
         if (session) return { ...session };
-        if (this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) {
+        if (!this.mobileRuntime && this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) {
           if (!this.supabaseVaultPassphrase) throw new Error("Unlock the encrypted online identity in Obsidian Settings before reconnecting.");
           const saved = await this.dataRepository.unlockSupabaseAuthSession(projectUrl, this.supabaseVaultPassphrase);
           return saved ? { ...saved } : null;
@@ -15548,11 +16719,11 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
       },
       save: async (projectUrl, session) => {
         this.supabaseSessions.set(projectUrl, { ...session });
-        if (this.supabaseVaultPassphrase) await this.dataRepository.saveSupabaseAuthSession(projectUrl, session, this.supabaseVaultPassphrase);
+        if (!this.mobileRuntime && this.supabaseVaultPassphrase) await this.dataRepository.saveSupabaseAuthSession(projectUrl, session, this.supabaseVaultPassphrase);
       },
       clear: async (projectUrl) => {
         this.supabaseSessions.delete(projectUrl);
-        if (this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) await this.dataRepository.clearSupabaseAuthSession(projectUrl);
+        if (!this.mobileRuntime && this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) await this.dataRepository.clearSupabaseAuthSession(projectUrl);
       }
     };
   }
@@ -15738,6 +16909,8 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     });
   }
   async startHostWithIdentity(port, persistent, passphrase, selectedTemplateIds, relay, online, campaignId) {
+    if (this.mobileRuntime) throw new Error("Hosting is available only in Obsidian Desktop. Mobile devices can join online sessions.");
+    const { createEphemeralTlsIdentity: createEphemeralTlsIdentity2 } = await Promise.resolve().then(() => (init_ephemeralTlsIdentity(), ephemeralTlsIdentity_exports));
     if (relay && online?.enabled) throw new Error("Choose either the optional WSS relay or Supabase online transport, not both.");
     if (online?.enabled && !this.isSupabaseConfigured()) throw new Error("Configure the Supabase Project URL and public key in plugin settings before hosting online.");
     if (online?.enabled && this.hasSavedSupabaseHostInvite() && !this.unlockedSupabaseHostInvite) {
@@ -15756,18 +16929,18 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     await this.hostServer.syncTrustedTemplateContracts(contracts);
     let tlsIdentity;
     if (online?.enabled) {
-      tlsIdentity = createEphemeralTlsIdentity();
+      tlsIdentity = createEphemeralTlsIdentity2();
     } else if (persistent) {
       if (this.dataRepository.hasSavedHostTlsIdentity()) {
         const savedIdentity = await this.dataRepository.unlockHostTlsIdentity(passphrase);
         if (!savedIdentity) throw new Error("The saved host TLS identity could not be loaded.");
         tlsIdentity = savedIdentity;
       } else {
-        tlsIdentity = createEphemeralTlsIdentity();
+        tlsIdentity = createEphemeralTlsIdentity2();
         await this.dataRepository.saveHostTlsIdentity(tlsIdentity, passphrase);
       }
     } else {
-      tlsIdentity = createEphemeralTlsIdentity();
+      tlsIdentity = createEphemeralTlsIdentity2();
     }
     await this.hostServer.start({
       port,
@@ -15787,7 +16960,8 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
         await this.hostServer.stop({ preserveSessionState: true });
         throw new Error("The local GM host did not report a listening port for the relay agent.");
       }
-      const agent = new RelayAgentClient({ ...relay, localHostPort: localPort }, () => {
+      const { RelayAgentClient: RelayAgentClient2 } = await Promise.resolve().then(() => (init_relayAgentClient(), relayAgentClient_exports));
+      const agent = new RelayAgentClient2({ ...relay, localHostPort: localPort }, () => {
         this.app.workspace.trigger("dice-roll-together:session-state-changed");
       });
       this.relayAgent = agent;
@@ -15870,6 +17044,7 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
       await this.connectPlayerViaSupabase(JSON.stringify(transport.invite), displayName, returnCode);
       return;
     }
+    if (this.mobileRuntime) throw new Error("Obsidian Mobile can join through Supabase invitations or Supabase campaign codes. LAN and relay invitations require Desktop.");
     if (transport.mode === "relay") {
       await this.connectPlayerViaRelay({
         relayUrl: transport.relayUrl,
@@ -15930,7 +17105,9 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     this.relayPlayerConnection = null;
   }
   async connectPlayerViaRelay(input) {
-    const transport = await createPlayerRelaySocket({
+    if (this.mobileRuntime) throw new Error("Relay connections are available only in Obsidian Desktop. Use the online Supabase invitation on mobile.");
+    const { createPlayerRelaySocket: createPlayerRelaySocket2 } = await Promise.resolve().then(() => (init_playerRelayTunnel(), playerRelayTunnel_exports));
+    const transport = await createPlayerRelaySocket2({
       relayUrl: input.relayUrl,
       roomId: input.roomId,
       playerToken: input.playerToken,
@@ -15954,7 +17131,9 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     };
   }
   async resumePlayerViaRelay(input) {
-    const transport = await createPlayerRelaySocket({
+    if (this.mobileRuntime) throw new Error("Relay connections are available only in Obsidian Desktop. Use the online Supabase invitation on mobile.");
+    const { createPlayerRelaySocket: createPlayerRelaySocket2 } = await Promise.resolve().then(() => (init_playerRelayTunnel(), playerRelayTunnel_exports));
+    const transport = await createPlayerRelaySocket2({
       relayUrl: input.relayUrl,
       roomId: input.roomId,
       playerToken: input.playerToken,
@@ -15979,7 +17158,8 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     if (this.hostServer.running) throw new Error("Stop the GM host before rotating its TLS identity.");
     if (!this.dataRepository.hasSavedHostTlsIdentity()) throw new Error("There is no saved host TLS identity to rotate.");
     await this.dataRepository.unlockHostTlsIdentity(passphrase);
-    const next = createEphemeralTlsIdentity();
+    const { createEphemeralTlsIdentity: createEphemeralTlsIdentity2 } = await Promise.resolve().then(() => (init_ephemeralTlsIdentity(), ephemeralTlsIdentity_exports));
+    const next = createEphemeralTlsIdentity2();
     await this.dataRepository.saveHostTlsIdentity(next, passphrase);
     return next.fingerprint;
   }
@@ -16000,15 +17180,17 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
   createView(leaf, viewType = DICE_TOGETHER_VIEW_TYPE) {
     return new DiceTogetherView(leaf, {
       getLanguage: () => this.settings.language,
+      isMobile: this.mobileRuntime,
       getCustomRelayUrl: () => this.settings.customRelayUrl,
       saveCustomRelayUrl: async (value) => {
         this.settings.customRelayUrl = value;
         await this.saveSettings();
       },
       getForgeApi: () => this.getForgeApi(),
+      getForgeApiDiagnostic: () => this.getForgeApiDiagnostic(),
       syncTrustedTemplates: async (selectedTemplateIds) => {
         const api = this.getForgeApi();
-        if (!api) throw new Error("Install Statblock Forge 0.5.14 or newer on the GM computer to select session Templates.");
+        if (!api) throw new Error(this.getForgeApiDiagnostic());
         const contracts = await loadSelectedTemplateContracts(api, selectedTemplateIds);
         return this.hostServer.syncTrustedTemplateContracts(contracts);
       },
@@ -16282,18 +17464,53 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
     const dice = result.rolls.map((die) => `${die.value}${die.die}`).join(", ");
     new Notice(`${fieldLabel2}: ${result.total}${dice ? ` (${dice})` : ""}`, 1e4);
   }
-  getForgeApi() {
+  lastForgeApiDiagnostic = "";
+  resolveForgePlugin() {
     const pluginManager = this.app.plugins;
-    const forgePlugin = pluginManager.plugins?.[STATBLOCK_FORGE_PLUGIN_ID];
-    if (!forgePlugin || typeof forgePlugin !== "object") return null;
-    const provider = forgePlugin;
-    if (typeof provider.getDiceRollTogetherApi !== "function") return null;
+    const registeredPlugin = pluginManager.plugins?.[STATBLOCK_FORGE_PLUGIN_ID];
+    let resolvedPlugin;
     try {
-      const api = provider.getDiceRollTogetherApi();
-      return isCompatibleForgeApi(api) ? api : null;
+      resolvedPlugin = pluginManager.getPlugin?.(STATBLOCK_FORGE_PLUGIN_ID);
     } catch {
+      resolvedPlugin = void 0;
+    }
+    const plugin = resolvedPlugin && typeof resolvedPlugin === "object" ? resolvedPlugin : registeredPlugin;
+    const manifest = pluginManager.manifests?.[STATBLOCK_FORGE_PLUGIN_ID];
+    return {
+      plugin,
+      version: typeof manifest?.version === "string" ? manifest.version : null
+    };
+  }
+  getForgeApi() {
+    const resolved = this.resolveForgePlugin();
+    const versionLabel = resolved.version ? ` (installed manifest version ${resolved.version})` : "";
+    if (!resolved.plugin || typeof resolved.plugin !== "object") {
+      this.lastForgeApiDiagnostic = this.settings.language === "pt-BR" ? resolved.version ? `O Statblock Forge${versionLabel} est\xE1 instalado, mas n\xE3o foi carregado. Ative-o em Plugins da comunidade e recarregue o Obsidian.` : `O Statblock Forge n\xE3o foi carregado. Ative o plugin com ID "${STATBLOCK_FORGE_PLUGIN_ID}" e recarregue o Obsidian.` : resolved.version ? `Statblock Forge${versionLabel} is installed but is not currently loaded. Enable it in Community Plugins and reload Obsidian.` : `Statblock Forge is not loaded. Enable the plugin with ID "${STATBLOCK_FORGE_PLUGIN_ID}" and reload Obsidian.`;
       return null;
     }
+    const provider = resolved.plugin;
+    if (typeof provider.getDiceRollTogetherApi !== "function") {
+      this.lastForgeApiDiagnostic = this.settings.language === "pt-BR" ? `O Statblock Forge${versionLabel} est\xE1 carregado, mas o main.js ativo n\xE3o exp\xF5e getDiceRollTogetherApi(). Recompile/reinstale o Forge 0.7.0 ou superior e recarregue os dois plugins.` : `Statblock Forge${versionLabel} is loaded, but its active main.js does not expose getDiceRollTogetherApi(). Rebuild/reinstall Forge 0.7.0 or newer, then reload both plugins.`;
+      return null;
+    }
+    try {
+      const api = provider.getDiceRollTogetherApi();
+      const issues = getForgeApiCompatibilityIssues(api);
+      if (issues.length > 0) {
+        this.lastForgeApiDiagnostic = this.settings.language === "pt-BR" ? `O Statblock Forge${versionLabel} foi encontrado, mas sua API do Dice Roll Together \xE9 incompat\xEDvel: ${issues.join(" ")} Recompile/reinstale o Forge 0.7.0 ou superior e recarregue os dois plugins.` : `Statblock Forge${versionLabel} was found, but its Dice Roll Together API is incompatible: ${issues.join(" ")} Rebuild/reinstall Forge 0.7.0 or newer and reload both plugins.`;
+        return null;
+      }
+      this.lastForgeApiDiagnostic = "";
+      return isCompatibleForgeApi(api) ? api : null;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.lastForgeApiDiagnostic = this.settings.language === "pt-BR" ? `O Statblock Forge${versionLabel} foi encontrado, mas getDiceRollTogetherApi() falhou: ${detail}` : `Statblock Forge${versionLabel} was found, but getDiceRollTogetherApi() failed: ${detail}`;
+      return null;
+    }
+  }
+  getForgeApiDiagnostic() {
+    this.getForgeApi();
+    return this.lastForgeApiDiagnostic || (this.settings.language === "pt-BR" ? "A integra\xE7\xE3o com o Statblock Forge est\xE1 indispon\xEDvel. Recarregue o Forge e tente novamente." : "Statblock Forge is unavailable. Reload the Forge plugin and try again.");
   }
   async activateView() {
     const leaves = this.app.workspace.getLeavesOfType(DICE_TOGETHER_VIEW_TYPE);

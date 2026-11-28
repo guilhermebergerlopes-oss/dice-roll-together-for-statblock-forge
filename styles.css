@@ -439,3 +439,53 @@ input.drt-input[type="number"] { max-width: 220px; }
 
 /* Invisible textarea used by the clipboard fallback without inline styles. */
 .drt-clipboard-fallback { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+
+/* Session Template downloads */
+.drt-session-template-download {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--background-modifier-border);
+  min-width: 0;
+}
+.drt-session-template-download > strong,
+.drt-session-template-download > code,
+.drt-session-template-download > p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.drt-session-template-download > code,
+.drt-session-template-download > p {
+  grid-column: 1 / -1;
+}
+.drt-session-template-download > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+/* Embedded Forge character sheet in the connected player's DRT workspace. */
+.drt-forge-character-host {
+  display: flex;
+  width: 100%;
+  height: min(76vh, 920px);
+  min-height: 480px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+.drt-forge-character-host > .statblock-forge__render-host {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+@media (max-width: 600px) {
+  .drt-forge-character-host {
+    height: min(78vh, 860px);
+    min-height: 380px;
+  }
+}

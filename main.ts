@@ -1,14 +1,15 @@
-import { Plugin, PluginSettingTab, Setting, type App, type WorkspaceLeaf } from 'obsidian';
+import { Platform, Plugin, PluginSettingTab, Setting, type App, type WorkspaceLeaf } from 'obsidian';
 import { DiceTogetherView, DICE_TOGETHER_VIEW_TYPE } from './src/views/DiceTogetherView.ts';
 
 import {
+  getForgeApiCompatibilityIssues,
   isCompatibleForgeApi,
   STATBLOCK_FORGE_PLUGIN_ID,
   type ForgeApiProvider,
-  type StatblockForgeRollApiV2,
+  type StatblockForgeRollApiV3,
 } from './src/integration/statblock-forge/contracts.ts';
 import { t, type Language } from './src/i18n.ts';
-import { LocalSessionServer } from './src/server/localSessionServer.ts';
+import type { LocalSessionServer } from './src/server/localSessionServer.ts';
 import { PlayerSessionClient } from './src/client/playerSessionClient.ts';
 import { applyRemoteRestCommit } from './src/integration/statblock-forge/remoteRestCommit.ts';
 import { compileForgeFormulaForAtlas } from './src/core/formula/atlasCompiler.ts';
@@ -16,17 +17,18 @@ import { PluginDataRepository } from './src/storage/pluginDataRepository.ts';
 import { probeSupabaseProject } from './src/cloud/supabaseByos.ts';
 import { SUPABASE_SETUP_SQL } from './src/cloud/supabaseSetupSql.ts';
 import { SupabaseByosClient, SupabasePlayerSocket, SupabaseRoomHostBridge, makeSupabaseRoomInviteUri, parseSupabaseInvite, type SupabaseAuthSession, type SupabaseRoomInvite, type SupabaseSessionStorage, type SupabasePlayerInviteStore } from './src/cloud/supabaseRoomTransport.ts';
-import { createEphemeralTlsIdentity, type EphemeralTlsIdentity } from './src/security/ephemeralTlsIdentity.ts';
+import type { EphemeralTlsIdentity } from './src/security/ephemeralTlsIdentity.ts';
 import type { PlayerClientEvent } from './src/client/playerSessionClient.ts';
 import type { SharedRollLogEntry } from './src/roll-log/model.ts';
 import { consumeOwnCustomDicePoolResult } from './src/roll-log/playerDicePoolPresentation.ts';
 import type { Campaign } from './src/campaigns/model.ts';
 import { encodeCampaignJoinCode, parseCampaignJoinCode, type CampaignJoinTransport } from './src/campaigns/joinCode.ts';
-import { RelayAgentClient, type RelayAgentSnapshot } from './src/relay/relayAgentClient.ts';
-import { createPlayerRelaySocket, type PlayerRelayConfig } from './src/relay/playerRelayTunnel.ts';
+import type { RelayAgentClient, RelayAgentSnapshot } from './src/relay/relayAgentClient.ts';
+import type { PlayerRelayConfig } from './src/relay/playerRelayTunnel.ts';
 import { loadSelectedTemplateContracts } from './src/integration/statblock-forge/templateSelection.ts';
 import { showRollWaitingOverlay } from './src/ui/rollWaitingOverlay.ts';
 import { FORGE_GENERIC_ROLL_LINK_FIELD_KEY } from './src/integration/statblock-forge/templateContracts.ts';
+import { createMobileHostServerStub } from './src/platform/mobileHostServerStub.ts';
 
 const LEGACY_DICE_TOGETHER_VIEW_TYPE = 'dice-roll-together-workspace';
 
@@ -102,6 +104,7 @@ function rolledFormulaFromAtlas(
 export default class DiceRollTogetherPlugin extends Plugin {
   settings: DiceTogetherSettings = DEFAULT_SETTINGS;
   private hostServer!: LocalSessionServer;
+  private readonly mobileRuntime = Platform.isMobile;
   private activeHostCampaignId: string | null = null;
   private playerClient!: PlayerSessionClient;
   private dataRepository!: PluginDataRepository;
@@ -129,46 +132,8 @@ export default class DiceRollTogetherPlugin extends Plugin {
     this.activeHostCampaignId = this.dataRepository.getActiveCampaignId();
     this.settings = { ...DEFAULT_SETTINGS, ...this.dataRepository.getSettings() };
     this.addSettingTab(new DiceRollTogetherSettingTab(this.app, this));
-    this.hostServer = new LocalSessionServer((event) => {
-      this.app.workspace.trigger('dice-roll-together:session-state-changed');
-      if (event.type === 'roll-created' && this.activeHostCampaignId) {
-        const campaignId = this.activeHostCampaignId;
-        void this.dataRepository.appendCampaignRoll(campaignId, event.entry).then(() => {
-          this.app.workspace.trigger('dice-roll-together:session-state-changed');
-        }).catch((error: unknown) => {
-          console.error('[Dice Roll Together] Could not add roll to campaign log:', error);
-          this.app.workspace.trigger('dice-roll-together:notice', error instanceof Error ? error.message : String(error));
-        });
-      } else if (event.type === 'player-connected' && this.activeHostCampaignId) {
-        void this.dataRepository.linkCampaignPlayer(this.activeHostCampaignId, event.player.playerId, event.player.displayName, event.player.campaignRosterId).catch((error: unknown) => {
-          console.error('[Dice Roll Together] Could not link player to campaign:', error);
-        });
-      }
-      void this.supabaseHostBridge?.handleHostEvent(event).catch((error: unknown) => {
-        console.error('[Dice Roll Together] Could not persist/broadcast a Supabase room event:', error);
-        this.app.workspace.trigger('dice-roll-together:notice', error instanceof Error ? error.message : String(error));
-      });
-    }, this.dataRepository, async (request) => {
-      const forgeApi = this.getForgeApi();
-      if (!forgeApi?.rollOnAtlas) return null;
-      const compiled = compileForgeFormulaForAtlas(request.formula, request.diceSet);
-      const atlasResult = await forgeApi.rollOnAtlas({
-        formula: compiled.formula,
-        ...(request.diceSet ? { diceSet: request.diceSet } : {}),
-        characterName: request.characterName,
-        fieldLabel: request.fieldLabel,
-      });
-      if (atlasResult === null) return null;
-      const converted = rolledFormulaFromAtlas(atlasResult, request.formula, compiled.requestedAdvantage);
-      if (!converted) throw new Error('Atlas completed the roll but returned an incomplete result. The host will not roll it a second time.');
-      return converted;
-    });
-    this.hostServer.setCampaignReturnCodeHandler((playerId, displayName, code) =>
-      this.dataRepository.claimCampaignReturnCode(this.activeHostCampaignId, code, playerId, displayName));
-    this.hostServer.setCampaignCharacterApprovalHandler((campaignRosterId) =>
-      this.dataRepository.markCampaignCharacterApproved(this.activeHostCampaignId, campaignRosterId));
-    try { await this.hostServer.initialize(); }
-    catch (error) { console.error('[Dice Roll Together] Could not restore host data:', error); }
+    this.hostServer = createMobileHostServerStub();
+    if (!this.mobileRuntime) await this.initializeDesktopHostServer();
     this.playerClient = new PlayerSessionClient((event) => {
       this.handlePlayerClientEvent(event);
       this.app.workspace.trigger('dice-roll-together:session-state-changed');
@@ -222,6 +187,55 @@ export default class DiceRollTogetherPlugin extends Plugin {
     });
   }
 
+  private async initializeDesktopHostServer(): Promise<void> {
+    const { LocalSessionServer } = await import('./src/server/localSessionServer.ts');
+    this.hostServer = new LocalSessionServer((event) => {
+      this.app.workspace.trigger('dice-roll-together:session-state-changed');
+      if (event.type === 'roll-created' && this.activeHostCampaignId) {
+        const campaignId = this.activeHostCampaignId;
+        void this.dataRepository.appendCampaignRoll(campaignId, event.entry).then(() => {
+          this.app.workspace.trigger('dice-roll-together:session-state-changed');
+        }).catch((error: unknown) => {
+          console.error('[Dice Roll Together] Could not add roll to campaign log:', error);
+          this.app.workspace.trigger('dice-roll-together:notice', error instanceof Error ? error.message : String(error));
+        });
+      } else if (event.type === 'player-connected' && this.activeHostCampaignId) {
+        void this.dataRepository.linkCampaignPlayer(this.activeHostCampaignId, event.player.playerId, event.player.displayName, event.player.campaignRosterId).catch((error: unknown) => {
+          console.error('[Dice Roll Together] Could not link player to campaign:', error);
+        });
+      }
+      void this.supabaseHostBridge?.handleHostEvent(event).catch((error: unknown) => {
+        console.error('[Dice Roll Together] Could not persist/broadcast a Supabase room event:', error);
+        this.app.workspace.trigger('dice-roll-together:notice', error instanceof Error ? error.message : String(error));
+      });
+    }, this.dataRepository, async (request) => {
+      const forgeApi = this.getForgeApi();
+      if (!forgeApi?.rollOnAtlas) return null;
+      const compiled = compileForgeFormulaForAtlas(request.formula, request.diceSet);
+      const atlasResult = await forgeApi.rollOnAtlas({
+        formula: compiled.formula,
+        ...(request.diceSet ? { diceSet: request.diceSet } : {}),
+        characterName: request.characterName,
+        fieldLabel: request.fieldLabel,
+      });
+      if (atlasResult === null) return null;
+      const converted = rolledFormulaFromAtlas(atlasResult, request.formula, compiled.requestedAdvantage);
+      if (!converted) throw new Error('Atlas completed the roll but returned an incomplete result. The host will not roll it a second time.');
+      return converted;
+    });
+    this.hostServer.setCampaignReturnCodeHandler((playerId, displayName, code) =>
+      this.dataRepository.claimCampaignReturnCode(this.activeHostCampaignId, code, playerId, displayName));
+    this.hostServer.setCampaignCharacterApprovalHandler((campaignRosterId) =>
+      this.dataRepository.markCampaignCharacterApproved(this.activeHostCampaignId, campaignRosterId));
+    this.hostServer.setSessionTemplatePackageProvider(async (templateId) => {
+      const api = this.getForgeApi();
+      if (!api?.exportSessionTemplatePackage) throw new Error('Update Statblock Forge to a build that supports permanent session Template downloads.');
+      return api.exportSessionTemplatePackage(templateId);
+    });
+    try { await this.hostServer.initialize(); }
+    catch (error) { console.error('[Dice Roll Together] Could not restore host data:', error); }
+  }
+
   async saveSettings(): Promise<void> {
     await this.dataRepository.saveSettings(this.settings);
     this.app.workspace.trigger('dice-roll-together:settings-changed');
@@ -232,7 +246,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
       load: async (projectUrl) => {
         const session = this.supabaseSessions.get(projectUrl);
         if (session) return { ...session };
-        if (this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) {
+        if (!this.mobileRuntime && this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) {
           if (!this.supabaseVaultPassphrase) throw new Error('Unlock the encrypted online identity in Obsidian Settings before reconnecting.');
           const saved = await this.dataRepository.unlockSupabaseAuthSession(projectUrl, this.supabaseVaultPassphrase);
           return saved ? { ...saved } : null;
@@ -241,11 +255,11 @@ export default class DiceRollTogetherPlugin extends Plugin {
       },
       save: async (projectUrl, session) => {
         this.supabaseSessions.set(projectUrl, { ...session });
-        if (this.supabaseVaultPassphrase) await this.dataRepository.saveSupabaseAuthSession(projectUrl, session, this.supabaseVaultPassphrase);
+        if (!this.mobileRuntime && this.supabaseVaultPassphrase) await this.dataRepository.saveSupabaseAuthSession(projectUrl, session, this.supabaseVaultPassphrase);
       },
       clear: async (projectUrl) => {
         this.supabaseSessions.delete(projectUrl);
-        if (this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) await this.dataRepository.clearSupabaseAuthSession(projectUrl);
+        if (!this.mobileRuntime && this.dataRepository.hasSavedSupabaseAuthSession(projectUrl)) await this.dataRepository.clearSupabaseAuthSession(projectUrl);
       },
     };
   }
@@ -448,6 +462,8 @@ export default class DiceRollTogetherPlugin extends Plugin {
   }
 
   private async startHostWithIdentity(port: number, persistent: boolean, passphrase: string, selectedTemplateIds: string[], relay?: RelayRoomCredentials, online?: { enabled: boolean; gmDisplayName: string }, campaignId?: string | null): Promise<void> {
+    if (this.mobileRuntime) throw new Error('Hosting is available only in Obsidian Desktop. Mobile devices can join online sessions.');
+    const { createEphemeralTlsIdentity } = await import('./src/security/ephemeralTlsIdentity.ts');
     if (relay && online?.enabled) throw new Error('Choose either the optional WSS relay or Supabase online transport, not both.');
     if (online?.enabled && !this.isSupabaseConfigured()) throw new Error('Configure the Supabase Project URL and public key in plugin settings before hosting online.');
     if (online?.enabled && this.hasSavedSupabaseHostInvite() && !this.unlockedSupabaseHostInvite) {
@@ -500,6 +516,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
         await this.hostServer.stop({ preserveSessionState: true });
         throw new Error('The local GM host did not report a listening port for the relay agent.');
       }
+      const { RelayAgentClient } = await import('./src/relay/relayAgentClient.ts');
       const agent = new RelayAgentClient({ ...relay, localHostPort: localPort }, () => {
         this.app.workspace.trigger('dice-roll-together:session-state-changed');
       });
@@ -590,6 +607,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
       await this.connectPlayerViaSupabase(JSON.stringify(transport.invite), displayName, returnCode);
       return;
     }
+    if (this.mobileRuntime) throw new Error('Obsidian Mobile can join through Supabase invitations or Supabase campaign codes. LAN and relay invitations require Desktop.');
     if (transport.mode === 'relay') {
       await this.connectPlayerViaRelay({
         relayUrl: transport.relayUrl,
@@ -654,6 +672,8 @@ export default class DiceRollTogetherPlugin extends Plugin {
   }
 
   private async connectPlayerViaRelay(input: Omit<PlayerRelayConfig, 'hostFingerprint'> & { hostFingerprint: string; sessionCode: string; displayName: string; campaignReturnCode?: string }): Promise<void> {
+    if (this.mobileRuntime) throw new Error('Relay connections are available only in Obsidian Desktop. Use the online Supabase invitation on mobile.');
+    const { createPlayerRelaySocket } = await import('./src/relay/playerRelayTunnel.ts');
     const transport = await createPlayerRelaySocket({
       relayUrl: input.relayUrl,
       roomId: input.roomId,
@@ -679,6 +699,8 @@ export default class DiceRollTogetherPlugin extends Plugin {
   }
 
   private async resumePlayerViaRelay(input: Omit<PlayerRelayConfig, 'hostFingerprint'> & { hostFingerprint: string; resumeToken: string }): Promise<void> {
+    if (this.mobileRuntime) throw new Error('Relay connections are available only in Obsidian Desktop. Use the online Supabase invitation on mobile.');
+    const { createPlayerRelaySocket } = await import('./src/relay/playerRelayTunnel.ts');
     const transport = await createPlayerRelaySocket({
       relayUrl: input.relayUrl,
       roomId: input.roomId,
@@ -706,6 +728,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
     if (!this.dataRepository.hasSavedHostTlsIdentity()) throw new Error('There is no saved host TLS identity to rotate.');
     // Verify the current passphrase before replacing the only encrypted copy.
     await this.dataRepository.unlockHostTlsIdentity(passphrase);
+    const { createEphemeralTlsIdentity } = await import('./src/security/ephemeralTlsIdentity.ts');
     const next = createEphemeralTlsIdentity();
     await this.dataRepository.saveHostTlsIdentity(next, passphrase);
     return next.fingerprint;
@@ -730,12 +753,14 @@ export default class DiceRollTogetherPlugin extends Plugin {
   private createView(leaf: WorkspaceLeaf, viewType = DICE_TOGETHER_VIEW_TYPE): DiceTogetherView {
     return new DiceTogetherView(leaf, {
       getLanguage: () => this.settings.language,
+      isMobile: this.mobileRuntime,
       getCustomRelayUrl: () => this.settings.customRelayUrl,
       saveCustomRelayUrl: async (value) => { this.settings.customRelayUrl = value; await this.saveSettings(); },
       getForgeApi: () => this.getForgeApi(),
+      getForgeApiDiagnostic: () => this.getForgeApiDiagnostic(),
       syncTrustedTemplates: async (selectedTemplateIds) => {
         const api = this.getForgeApi();
-        if (!api) throw new Error('Install Statblock Forge 0.5.14 or newer on the GM computer to select session Templates.');
+        if (!api) throw new Error(this.getForgeApiDiagnostic());
         const contracts = await loadSelectedTemplateContracts(api, selectedTemplateIds);
         return this.hostServer.syncTrustedTemplateContracts(contracts);
       },
@@ -970,7 +995,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
   }
 
   private presentForgeDiceRollResult(
-    api: StatblockForgeRollApiV2,
+    api: StatblockForgeRollApiV3,
     characterPath: string,
     characterName: string,
     fieldLabel: string,
@@ -1005,18 +1030,72 @@ export default class DiceRollTogetherPlugin extends Plugin {
     new Notice(`${fieldLabel}: ${result.total}${dice ? ` (${dice})` : ''}`, 10_000);
   }
 
-  private getForgeApi(): StatblockForgeRollApiV2 | null {
-    const pluginManager = this.app.plugins as unknown as { plugins?: Record<string, unknown> };
-    const forgePlugin = pluginManager.plugins?.[STATBLOCK_FORGE_PLUGIN_ID];
-    if (!forgePlugin || typeof forgePlugin !== 'object') return null;
-    const provider = forgePlugin as Partial<ForgeApiProvider>;
-    if (typeof provider.getDiceRollTogetherApi !== 'function') return null;
+  private lastForgeApiDiagnostic = '';
+
+  private resolveForgePlugin(): { plugin: unknown; version: string | null } {
+    const pluginManager = this.app.plugins as unknown as {
+      plugins?: Record<string, unknown>;
+      manifests?: Record<string, { version?: string }>;
+      getPlugin?: (id: string) => unknown;
+    };
+    const registeredPlugin = pluginManager.plugins?.[STATBLOCK_FORGE_PLUGIN_ID];
+    let resolvedPlugin: unknown;
     try {
-      const api = provider.getDiceRollTogetherApi();
-      return isCompatibleForgeApi(api) ? api : null;
+      resolvedPlugin = pluginManager.getPlugin?.(STATBLOCK_FORGE_PLUGIN_ID);
     } catch {
+      resolvedPlugin = undefined;
+    }
+    const plugin = resolvedPlugin && typeof resolvedPlugin === 'object' ? resolvedPlugin : registeredPlugin;
+    const manifest = pluginManager.manifests?.[STATBLOCK_FORGE_PLUGIN_ID];
+    return {
+      plugin,
+      version: typeof manifest?.version === 'string' ? manifest.version : null,
+    };
+  }
+
+  private getForgeApi(): StatblockForgeRollApiV3 | null {
+    const resolved = this.resolveForgePlugin();
+    const versionLabel = resolved.version ? ` (installed manifest version ${resolved.version})` : '';
+    if (!resolved.plugin || typeof resolved.plugin !== 'object') {
+      this.lastForgeApiDiagnostic = this.settings.language === 'pt-BR'
+        ? (resolved.version
+          ? `O Statblock Forge${versionLabel} está instalado, mas não foi carregado. Ative-o em Plugins da comunidade e recarregue o Obsidian.`
+          : `O Statblock Forge não foi carregado. Ative o plugin com ID "${STATBLOCK_FORGE_PLUGIN_ID}" e recarregue o Obsidian.`)
+        : (resolved.version
+          ? `Statblock Forge${versionLabel} is installed but is not currently loaded. Enable it in Community Plugins and reload Obsidian.`
+          : `Statblock Forge is not loaded. Enable the plugin with ID "${STATBLOCK_FORGE_PLUGIN_ID}" and reload Obsidian.`);
       return null;
     }
+    const provider = resolved.plugin as Partial<ForgeApiProvider>;
+    if (typeof provider.getDiceRollTogetherApi !== 'function') {
+      this.lastForgeApiDiagnostic = this.settings.language === 'pt-BR'
+        ? `O Statblock Forge${versionLabel} está carregado, mas o main.js ativo não expõe getDiceRollTogetherApi(). Recompile/reinstale o Forge 0.7.0 ou superior e recarregue os dois plugins.`
+        : `Statblock Forge${versionLabel} is loaded, but its active main.js does not expose getDiceRollTogetherApi(). Rebuild/reinstall Forge 0.7.0 or newer, then reload both plugins.`;
+      return null;
+    }
+    try {
+      const api = provider.getDiceRollTogetherApi();
+      const issues = getForgeApiCompatibilityIssues(api);
+      if (issues.length > 0) {
+        this.lastForgeApiDiagnostic = this.settings.language === 'pt-BR'
+          ? `O Statblock Forge${versionLabel} foi encontrado, mas sua API do Dice Roll Together é incompatível: ${issues.join(' ')} Recompile/reinstale o Forge 0.7.0 ou superior e recarregue os dois plugins.`
+          : `Statblock Forge${versionLabel} was found, but its Dice Roll Together API is incompatible: ${issues.join(' ')} Rebuild/reinstall Forge 0.7.0 or newer and reload both plugins.`;
+        return null;
+      }
+      this.lastForgeApiDiagnostic = '';
+      return isCompatibleForgeApi(api) ? api : null;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.lastForgeApiDiagnostic = this.settings.language === 'pt-BR'
+        ? `O Statblock Forge${versionLabel} foi encontrado, mas getDiceRollTogetherApi() falhou: ${detail}`
+        : `Statblock Forge${versionLabel} was found, but getDiceRollTogetherApi() failed: ${detail}`;
+      return null;
+    }
+  }
+
+  private getForgeApiDiagnostic(): string {
+    this.getForgeApi();
+    return this.lastForgeApiDiagnostic || (this.settings.language === 'pt-BR' ? 'A integração com o Statblock Forge está indisponível. Recarregue o Forge e tente novamente.' : 'Statblock Forge is unavailable. Reload the Forge plugin and try again.');
   }
 
   private async activateView(): Promise<void> {

@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { ItemView, Notice, type WorkspaceLeaf } from 'obsidian';
+import { sha256Hex, secureRandomUUID as randomUUID } from '../platform/portableCrypto.ts';
+import { ItemView, Modal, Notice, type App, type WorkspaceLeaf } from 'obsidian';
 import {
   isCompatibleForgeApi,
   isForgeTemplateRollContract,
@@ -8,6 +8,7 @@ import {
   type ForgeApiProvider,
   type StatblockForgeRollApiV3,
   type ForgeTemplateRollDescriptor,
+  type ForgeMountedStatblockViewHandle,
 } from '../integration/statblock-forge/contracts.ts';
 import {
   validateRestChoicePicks,
@@ -19,7 +20,7 @@ import {
 } from '../rest/model.ts';
 import { RestWorkspaceService, type RestWorkspaceCharacter, type RestWorkspaceExecuteResult } from '../rest/workspace.ts';
 import { t, type Language } from '../i18n.ts';
-import { LocalSessionServer } from '../server/localSessionServer.ts';
+import type { LocalSessionServer } from '../server/localSessionServer.ts';
 import type { RestStateApprovalProposal, PendingRestOperationSummary } from '../server/rest/restSessionAuthority.ts';
 import { PlayerSessionClient, type RestForOthersTarget } from '../client/playerSessionClient.ts';
 import { createCharacterVerificationProposal } from '../integration/statblock-forge/verifiedProfileAdapter.ts';
@@ -35,18 +36,22 @@ import { getOrCreateRestDraft } from './restDraftCache.ts';
 import { classifyVaultRefresh, type VaultChangeKind } from './vaultRefreshSignals.ts';
 import { showRollWaitingOverlay } from '../ui/rollWaitingOverlay.ts';
 import type { Campaign, CampaignPlayer } from '../campaigns/model.ts';
+import type { ForgeSessionTemplatePackageV1 } from '../integration/statblock-forge/contracts.ts';
 
 // New view type forces Obsidian to create this view in an editor tab instead of
 // reusing the legacy sidebar leaf saved by alpha.1–alpha.44.
 export const DICE_TOGETHER_VIEW_TYPE = 'dice-roll-together-main-tab';
-type Tab = 'session' | 'dice-pool' | 'rest' | 'campaigns' | 'log';
+type Tab = 'session' | 'character' | 'dice-pool' | 'rest' | 'campaigns' | 'log';
 type SessionMode = 'host' | 'join';
 
 export interface DiceTogetherViewOptions {
   getLanguage: () => Language;
+  /** True when running as a mobile player client; GM/LAN controls are hidden. */
+  isMobile: boolean;
   getCustomRelayUrl: () => string;
   saveCustomRelayUrl: (value: string) => Promise<void>;
   getForgeApi: () => StatblockForgeRollApiV3 | null;
+  getForgeApiDiagnostic: () => string;
   syncTrustedTemplates: (selectedTemplateIds: string[]) => Promise<{ added: number; updated: number; removed: number; revokedProfiles: number; removedRestProfiles: number }>; 
   getCharacterAlias: (localCharacterId: string) => Promise<string>;
   onCustomDicePoolRequest: (requestId: string) => void;
@@ -212,6 +217,46 @@ function makePanel(title: string, description?: string): HTMLElement {
   return panel;
 }
 
+class SessionTemplateOverwriteModal extends Modal {
+  private settled = false;
+  private readonly message: string;
+  private readonly cancelLabel: string;
+  private readonly replaceLabel: string;
+  private readonly onDecision: (accepted: boolean) => void;
+
+  constructor(app: App, message: string, cancelLabel: string, replaceLabel: string, onDecision: (accepted: boolean) => void) {
+    super(app);
+    this.message = message;
+    this.cancelLabel = cancelLabel;
+    this.replaceLabel = replaceLabel;
+    this.onDecision = onDecision;
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl('h2', { text: this.replaceLabel });
+    contentEl.createEl('p', { text: this.message });
+    const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
+    const cancel = buttons.createEl('button', { text: this.cancelLabel });
+    cancel.addEventListener('click', () => this.finish(false));
+    const replace = buttons.createEl('button', { text: this.replaceLabel, cls: 'mod-warning' });
+    replace.addEventListener('click', () => this.finish(true));
+  }
+
+  onClose(): void {
+    this.finish(false);
+    this.contentEl.empty();
+  }
+
+  private finish(accepted: boolean): void {
+    if (this.settled) return;
+    this.settled = true;
+    this.onDecision(accepted);
+    this.close();
+  }
+}
+
 export class DiceTogetherView extends ItemView {
   private readonly options: DiceTogetherViewOptions;
   private readonly registeredViewType: string;
@@ -249,6 +294,8 @@ export class DiceTogetherView extends ItemView {
   private campaignReturnCodeStatus = '';
   private campaignReturnCodeBusy = false;
   private playerRollWaiting = false;
+  private readonly sessionTemplateDownloadBusy = new Set<string>();
+  private readonly sessionTemplateDownloadStatus = new Map<string, string>();
   private templateChoicesLoaded = false;
   private templateChoicesLoading = false;
   private templateChoicesAttempted = false;
@@ -311,6 +358,8 @@ export class DiceTogetherView extends ItemView {
   private restDataRevision = 0;
   private restCharacterSourcePaths = new Set<string>();
   private restCharacterSourcePathsComplete = true;
+  private playerCharacterSelectedPath = '';
+  private playerCharacterMount: ForgeMountedStatblockViewHandle | null = null;
   private readonly focusOutHandler = (): void => {
     queueMicrotask(() => {
       if (this.autoRefreshPending && !this.isEditingControlFocused()) this.refreshScheduler.request();
@@ -321,6 +370,7 @@ export class DiceTogetherView extends ItemView {
     super(leaf);
     this.options = options;
     this.registeredViewType = registeredViewType;
+    if (options.isMobile) { this.sessionMode = 'join'; this.joinViaSupabase = true; }
     this.refreshScheduler = new LiveRefreshScheduler(() => { void this.performAutomaticRefresh(); }, 80);
     const savedRelayUrl = options.getCustomRelayUrl().trim();
     if (savedRelayUrl) { this.relayUrl = savedRelayUrl; this.playerRelayUrl = savedRelayUrl; }
@@ -393,6 +443,7 @@ export class DiceTogetherView extends ItemView {
 
   override async onClose(): Promise<void> {
     this.viewOpen = false;
+    await this.disposePlayerCharacterMount();
     if (this.autoRefreshTimer) clearInterval(this.autoRefreshTimer);
     this.autoRefreshTimer = null;
     this.refreshScheduler.cancel();
@@ -470,7 +521,7 @@ export class DiceTogetherView extends ItemView {
       relay: relay ? [relay.status, relay.message, relay.connectedAt, relay.activeStreams] : null,
       inviteFingerprint: (() => {
         const invite = this.options.getSupabaseRoomInvite() ?? '';
-        return invite ? createHash('sha256').update(invite, 'utf8').digest('hex') : '';
+        return invite ? sha256Hex(invite) : '';
       })(),
     });
   }
@@ -550,8 +601,10 @@ export class DiceTogetherView extends ItemView {
       this.rollAdvantage = 'none';
       this.rollSetDiceAdvantageSupport = { advantage: false, disadvantage: false };
     }
-    if ((this.activeTab === 'campaigns' && (this.sessionMode !== 'host' || isConnectedPlayer))
-      || (this.activeTab === 'dice-pool' && !isConnectedPlayer)) this.activeTab = 'session';
+    if ((this.activeTab === 'campaigns' && (this.options.isMobile || this.sessionMode !== 'host' || isConnectedPlayer))
+      || (this.activeTab === 'dice-pool' && !isConnectedPlayer)
+      || (this.activeTab === 'character' && !isConnectedPlayer)) this.activeTab = 'session';
+    await this.disposePlayerCharacterMount();
     root.empty();
     root.addClass('drt-workspace');
 
@@ -565,9 +618,10 @@ export class DiceTogetherView extends ItemView {
     const tabs = node('nav', 'drt-tabs');
     const tabDefinitions: Array<{ id: Tab; label: string }> = [
       { id: 'session', label: t('Session', this.language) },
+      ...(isConnectedPlayer ? [{ id: 'character' as const, label: t('My character', this.language) }] : []),
       ...(isConnectedPlayer ? [{ id: 'dice-pool' as const, label: t('Build a dice pool', this.language) }] : []),
       { id: 'rest', label: t('Rest', this.language) },
-      ...((this.sessionMode === 'host' && !(this.options.playerClient.getSnapshot().state === 'connected' && this.options.playerClient.getSnapshot().role === 'player'))
+      ...((!this.options.isMobile && this.sessionMode === 'host' && !(this.options.playerClient.getSnapshot().state === 'connected' && this.options.playerClient.getSnapshot().role === 'player'))
         ? [{ id: 'campaigns' as const, label: t('Campaigns', this.language) }] : []),
       { id: 'log', label: t('Roll Log', this.language) },
     ];
@@ -583,10 +637,105 @@ export class DiceTogetherView extends ItemView {
     root.append(header, tabs, content);
     if (this.activeTab === 'rest') await this.renderRest(content);
     else if (this.activeTab === 'session') await this.renderSession(content);
+    else if (this.activeTab === 'character') await this.renderPlayerCharacter(content);
     else if (this.activeTab === 'dice-pool') await this.renderPlayerRollCard(content, 'pool');
     else if (this.activeTab === 'campaigns') this.renderCampaigns(content);
     else this.renderLog(content);
     this.lastUiSignature = this.captureUiSignature();
+  }
+
+  private async disposePlayerCharacterMount(): Promise<void> {
+    const mounted = this.playerCharacterMount;
+    this.playerCharacterMount = null;
+    if (mounted) await mounted.dispose().catch((error: unknown) => {
+      console.warn('[Dice Roll Together] Could not dispose the embedded Forge character view:', error);
+    });
+  }
+
+  private async renderPlayerCharacter(root: HTMLElement): Promise<void> {
+    const card = makePanel(
+      t('My character', this.language),
+      t('View your approved Statblock Forge character using the exact Template layout. On narrow screens, use pinch gestures or the zoom controls to inspect the full sheet.', this.language),
+    );
+    const api = this.options.getForgeApi();
+    if (!api) {
+      card.append(node('p', 'drt-warning', t('Statblock Forge must be installed and enabled to display Forge characters.', this.language)));
+      root.append(card);
+      return;
+    }
+    if (typeof api.mountCharacterStatblock !== 'function') {
+      card.append(node('p', 'drt-warning', t('Update Statblock Forge to a build that supports embedded character rendering.', this.language)));
+      root.append(card);
+      return;
+    }
+    const approvedProfiles = this.options.playerClient.getVerifiedCharacterProfiles();
+    if (approvedProfiles.length === 0) {
+      card.append(node('p', 'drt-muted', t('No character has been approved by the GM for this session yet. Submit your character from the Session tab.', this.language)));
+      card.append(button(t('Open Session', this.language), () => { this.activeTab = 'session'; void this.render(); }));
+      root.append(card);
+      return;
+    }
+
+    const characters = await api.listCharacters();
+    const candidates: Array<{ id: string; name: string; templateId: string; current: boolean; approvedName: string }> = [];
+    for (const character of characters) {
+      const alias = await this.options.getCharacterAlias(character.id);
+      const profile = approvedProfiles.find((item) => item.characterId === alias);
+      if (!profile) continue;
+      const snapshot = await api.readCharacter(character.id);
+      if (!snapshot || snapshot.templateId !== profile.templateId) continue;
+      candidates.push({
+        id: character.id,
+        name: character.name,
+        templateId: snapshot.templateId,
+        current: snapshot.templateFingerprint === profile.templateFingerprint,
+        approvedName: profile.characterName,
+      });
+    }
+    candidates.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    if (candidates.length === 0) {
+      card.append(node('p', 'drt-warning', t('An approved character profile exists, but its matching Forge note was not found in this Vault. Sync the character note and download its Template from the Session tab.', this.language)));
+      card.append(button(t('Open Session Templates', this.language), () => { this.activeTab = 'session'; void this.render(); }));
+      root.append(card);
+      return;
+    }
+
+    const selected = candidates.find((item) => item.id === this.playerCharacterSelectedPath) ?? candidates[0]!;
+    this.playerCharacterSelectedPath = selected.id;
+    if (candidates.length > 1) {
+      const select = node('select', 'drt-input') as HTMLSelectElement;
+      for (const character of candidates) {
+        const choice = node('option', '', `${character.name} · ${character.id}`) as HTMLOptionElement;
+        choice.value = character.id;
+        select.append(choice);
+      }
+      select.value = selected.id;
+      select.addEventListener('change', () => {
+        this.playerCharacterSelectedPath = select.value;
+        void this.render();
+      });
+      card.append(fieldLabel(t('Approved character', this.language), select));
+    } else {
+      card.append(node('strong', '', selected.name));
+    }
+    if (!selected.current) {
+      card.append(node('p', 'drt-warning', t('This character or its Template differs from the version approved by the GM. The sheet can be viewed, but Dice Field rolls may require renewed approval.', this.language)));
+    }
+    root.append(card);
+    const host = node('div', 'drt-forge-character-host');
+    host.setAttribute('aria-label', t('Character statblock', this.language));
+    root.append(host);
+    try {
+      const mounted = await api.mountCharacterStatblock(selected.id, host);
+      if (!host.isConnected) {
+        await mounted.dispose();
+        return;
+      }
+      this.playerCharacterMount = mounted;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      host.append(node('p', 'drt-error-line', `${t('Could not render the Forge character:', this.language)} ${message}`));
+    }
   }
 
   private async renderSession(root: HTMLElement): Promise<void> {
@@ -595,6 +744,7 @@ export class DiceTogetherView extends ItemView {
       await this.renderJoinSession(root);
       return;
     }
+    if (this.options.isMobile) { this.sessionMode = 'join'; await this.renderJoinSession(root); return; }
     const modes = node('nav', 'drt-session-modes');
     const hostTab = button(t('Host a session', this.language), () => {
       this.sessionMode = 'host';
@@ -1295,6 +1445,7 @@ export class DiceTogetherView extends ItemView {
         void this.render();
       }, 'drt-button drt-button-danger'));
       root.append(connectedCard);
+      this.renderSessionTemplateDownloads(root);
       await this.renderPlayerRollCard(root);
       return;
     }
@@ -1365,31 +1516,37 @@ export class DiceTogetherView extends ItemView {
       card.append(campaignCard);
     } else {
       const standardCard = makePanel(t('Standard invitation', this.language), t('Use the complete invitation or the server details supplied by the GM. Campaign entry codes are not used here.', this.language));
-      const supabaseModeLabel = node('label', 'drt-checkbox-field');
-      const supabaseMode = node('input', 'drt-checkbox') as HTMLInputElement;
-      supabaseMode.type = 'checkbox';
-      supabaseMode.checked = this.joinViaSupabase;
-      supabaseMode.disabled = connectionBusy;
-      supabaseMode.addEventListener('change', () => {
-        this.joinViaSupabase = supabaseMode.checked;
-        if (this.joinViaSupabase) this.joinViaRelay = false;
-        void this.render();
-      });
-      supabaseModeLabel.append(supabaseMode, node('span', '', t('Join online through Supabase', this.language)));
-      standardCard.append(supabaseModeLabel);
+      if (this.options.isMobile) {
+        this.joinViaSupabase = true;
+        this.joinViaRelay = false;
+        standardCard.append(infoDisclosure(t('Mobile player mode uses the online Supabase invitation. Local LAN hosting and custom relay connections are Desktop-only.', this.language)));
+      } else {
+        const supabaseModeLabel = node('label', 'drt-checkbox-field');
+        const supabaseMode = node('input', 'drt-checkbox') as HTMLInputElement;
+        supabaseMode.type = 'checkbox';
+        supabaseMode.checked = this.joinViaSupabase;
+        supabaseMode.disabled = connectionBusy;
+        supabaseMode.addEventListener('change', () => {
+          this.joinViaSupabase = supabaseMode.checked;
+          if (this.joinViaSupabase) this.joinViaRelay = false;
+          void this.render();
+        });
+        supabaseModeLabel.append(supabaseMode, node('span', '', t('Join online through Supabase', this.language)));
+        standardCard.append(supabaseModeLabel);
 
-      const relayModeLabel = node('label', 'drt-checkbox-field');
-      const relayMode = node('input', 'drt-checkbox') as HTMLInputElement;
-      relayMode.type = 'checkbox';
-      relayMode.checked = this.joinViaRelay;
-      relayMode.disabled = connectionBusy || this.joinViaSupabase;
-      relayMode.addEventListener('change', () => {
-        this.joinViaRelay = relayMode.checked;
-        if (this.joinViaRelay) this.joinViaSupabase = false;
-        void this.render();
-      });
-      relayModeLabel.append(relayMode, node('span', '', t('Join through a remote relay (different networks)', this.language)));
-      standardCard.append(relayModeLabel);
+        const relayModeLabel = node('label', 'drt-checkbox-field');
+        const relayMode = node('input', 'drt-checkbox') as HTMLInputElement;
+        relayMode.type = 'checkbox';
+        relayMode.checked = this.joinViaRelay;
+        relayMode.disabled = connectionBusy || this.joinViaSupabase;
+        relayMode.addEventListener('change', () => {
+          this.joinViaRelay = relayMode.checked;
+          if (this.joinViaRelay) this.joinViaSupabase = false;
+          void this.render();
+        });
+        relayModeLabel.append(relayMode, node('span', '', t('Join through a remote relay (different networks)', this.language)));
+        standardCard.append(relayModeLabel);
+      }
 
       const name = node('input', 'drt-input') as HTMLInputElement;
       name.type = 'text';
@@ -1563,6 +1720,101 @@ export class DiceTogetherView extends ItemView {
     card.append(submit);
     if (this.campaignReturnCodeStatus) card.append(node('p', this.campaignReturnCodeStatus.startsWith(t('Campaign return confirmed', this.language)) ? 'drt-success-line' : 'drt-error-line', this.campaignReturnCodeStatus));
     root.append(card);
+  }
+
+  private renderSessionTemplateDownloads(root: HTMLElement): void {
+    const templates = this.options.playerClient.getSnapshot().availableTemplates;
+    const card = makePanel(
+      t('Session Templates', this.language),
+      t('Download Templates selected by the GM. Downloads are installed permanently in your Forge Template folder. Replacing an existing Template requires confirmation and creates a backup.', this.language),
+    );
+    if (templates.length === 0) {
+      card.append(node('p', 'drt-muted', t('The GM has not made any Templates available in this session.', this.language)));
+      root.append(card);
+      return;
+    }
+    const api = this.options.getForgeApi();
+    const supported = Boolean(api?.inspectSessionTemplateInstall && api.installSessionTemplatePackage);
+    if (!supported) card.append(node('p', 'drt-warning', t('Update Statblock Forge to a build that supports permanent session Template downloads.', this.language)));
+    for (const template of templates) {
+      const row = node('div', 'drt-session-template-download');
+      row.append(node('strong', '', template.templateName));
+      row.append(node('code', 'drt-fingerprint', template.templateId));
+      const status = this.sessionTemplateDownloadStatus.get(template.templateId);
+      if (status) row.append(node('p', 'drt-muted', status));
+      const busy = this.sessionTemplateDownloadBusy.has(template.templateId);
+      const action = button(
+        busy ? t('Downloading Template…', this.language) : t('Download Template', this.language),
+        () => { void this.downloadSessionTemplate(template.templateId); },
+      );
+      action.disabled = busy || !supported;
+      row.append(action);
+      card.append(row);
+    }
+    root.append(card);
+  }
+
+  private async downloadSessionTemplate(templateId: string): Promise<void> {
+    if (this.sessionTemplateDownloadBusy.has(templateId)) return;
+    const api = this.options.getForgeApi();
+    if (!api?.inspectSessionTemplateInstall || !api.installSessionTemplatePackage) {
+      this.sessionTemplateDownloadStatus.set(templateId, t('Update Statblock Forge to a build that supports permanent session Template downloads.', this.language));
+      await this.render();
+      return;
+    }
+    this.sessionTemplateDownloadBusy.add(templateId);
+    this.sessionTemplateDownloadStatus.set(templateId, t('Downloading Template…', this.language));
+    await this.render();
+    try {
+      const pkg: ForgeSessionTemplatePackageV1 = await this.options.playerClient.requestSessionTemplatePackage(templateId);
+      const descriptor = this.options.playerClient.getSnapshot().availableTemplates.find((item) => item.templateId === templateId);
+      if (!descriptor || descriptor.fingerprint !== pkg.templateFingerprint) {
+        throw new Error(t('The downloaded Template does not match the GM-approved session version.', this.language));
+      }
+      const inspection = await api.inspectSessionTemplateInstall(pkg);
+      let overwrite: { path: string; sha256: string } | undefined;
+      if (inspection.status === 'conflict') {
+        const existing = inspection.existingPath ?? inspection.targetPath;
+        const message = t('Template overwrite confirmation', this.language)
+          .replace('{template}', pkg.templateName)
+          .replace('{existing}', existing);
+        const accepted = await this.confirmSessionTemplateOverwrite(message);
+        if (!accepted) {
+          this.sessionTemplateDownloadStatus.set(templateId, t('Download cancelled. Your existing Template was not changed.', this.language));
+          return;
+        }
+        if (!inspection.existingPath || !inspection.existingSha256) throw new Error(t('The existing Template could not be safely checked. No file was changed.', this.language));
+        overwrite = { path: inspection.existingPath, sha256: inspection.existingSha256 };
+      }
+      const installed = await api.installSessionTemplatePackage(pkg, overwrite);
+      if (inspection.status === 'identical') {
+        this.sessionTemplateDownloadStatus.set(templateId, t('This Template is already installed and matches the session version.', this.language));
+      } else if (installed.replaced) {
+        this.sessionTemplateDownloadStatus.set(templateId, `${t('Template replaced and backup created:', this.language)} ${installed.backupPath ?? ''}`);
+      } else {
+        this.sessionTemplateDownloadStatus.set(templateId, `${t('Template installed permanently:', this.language)} ${installed.path}`);
+      }
+      new Notice(this.sessionTemplateDownloadStatus.get(templateId) ?? t('Template installed.', this.language), 8_000);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.sessionTemplateDownloadStatus.set(templateId, message.slice(0, 240));
+      new Notice(`${t('Template download failed:', this.language)} ${message}`, 8_000);
+    } finally {
+      this.sessionTemplateDownloadBusy.delete(templateId);
+      await this.render();
+    }
+  }
+
+  private confirmSessionTemplateOverwrite(message: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      new SessionTemplateOverwriteModal(
+        this.app,
+        message,
+        t('Cancel', this.language),
+        t('Replace Template', this.language),
+        resolve,
+      ).open();
+    });
   }
 
   private async renderPlayerRollCard(root: HTMLElement, section: 'session' | 'pool' = 'session'): Promise<void> {
@@ -2238,7 +2490,7 @@ export class DiceTogetherView extends ItemView {
     await this.render();
     try {
       const api = this.options.getForgeApi();
-      if (!api) throw new Error(t('Install Statblock Forge 0.6.0 or newer to choose session Templates.', this.language));
+      if (!api) throw new Error(this.options.getForgeApiDiagnostic() || t('Install Statblock Forge 0.6.0 or newer to choose session Templates.', this.language));
       const choices = await listAllTemplateRollContractDescriptors(api);
       const validIds = new Set(choices.filter((item) => item.valid && !item.duplicateId).map((item) => item.templateId));
       this.templateChoices = choices;
@@ -2723,7 +2975,7 @@ export class DiceTogetherView extends ItemView {
     if (!api) {
       const unavailable = makePanel(t('Statblock Forge connection', this.language));
       unavailable.append(
-        node('p', 'drt-warning', t('The installed Statblock Forge version does not expose the Dice Roll Together integration API yet.', this.language)),
+        node('p', 'drt-warning', this.options.getForgeApiDiagnostic() || t('The installed Statblock Forge version does not expose the Dice Roll Together integration API yet.', this.language)),
         node('p', 'drt-muted', `${t('Required plugin ID', this.language)}: ${STATBLOCK_FORGE_PLUGIN_ID}`),
         node('p', 'drt-muted', `${t('Required API', this.language)}: ${STATBLOCK_FORGE_API_NAME} v2`),
         node('p', 'drt-muted', t('The Rest interface is ready for the versioned API contract, but it will not read or change character files until Forge exposes that API.', this.language)),

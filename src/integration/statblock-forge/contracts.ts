@@ -9,7 +9,7 @@ import type {
   RestTransactionReceipt,
 } from '../../rest/transaction.ts';
 
-/** Versioned public integration contract implemented by Statblock Forge 0.6.0+; paginated Template descriptors are an optional API v3 capability. */
+/** Versioned public integration contract implemented by Statblock Forge 0.6.0+; permanent session Template package transfer is available in Forge 0.6.1+ as an optional API v3 capability. */
 export const STATBLOCK_FORGE_PLUGIN_ID = 'statblock-forge';
 export const STATBLOCK_FORGE_API_NAME = 'dice-roll-together';
 export const STATBLOCK_FORGE_API_VERSION = 3;
@@ -33,6 +33,38 @@ export interface ForgeTemplateRollDescriptorPage {
   limit: number;
   total: number;
   items: ForgeTemplateRollDescriptor[];
+}
+
+export interface ForgeSessionTemplateDescriptor {
+  templateId: string;
+  templateName: string;
+  fingerprint: string;
+}
+
+export interface ForgeSessionTemplatePackageV1 {
+  version: 1;
+  templateId: string;
+  templateName: string;
+  fileName: string;
+  templateFingerprint: string;
+  sha256: string;
+  sizeBytes: number;
+  contents: string;
+}
+
+export interface ForgeSessionTemplateInstallInspectionV1 {
+  status: 'new' | 'identical' | 'conflict';
+  targetPath: string;
+  existingPath?: string;
+  existingTemplateId?: string;
+  existingName?: string;
+  existingSha256?: string;
+}
+
+export interface ForgeSessionTemplateInstallResultV1 {
+  path: string;
+  replaced: boolean;
+  backupPath?: string;
 }
 
 export interface ForgeRollDescriptor {
@@ -97,6 +129,11 @@ export interface ForgeDiceRollResultPresentationRequest {
   result: ForgeAtlasRollResult;
 }
 
+export interface ForgeMountedStatblockViewHandle {
+  refresh(): Promise<void>;
+  dispose(): Promise<void>;
+}
+
 export interface StatblockForgeRollApiV3 extends RestStateRepository {
   apiVersion: 3;
   /** Lightweight, paginated metadata. Optional so the base API v3 remains backward-compatible. */
@@ -115,10 +152,18 @@ export interface StatblockForgeRollApiV3 extends RestStateRepository {
   }) | null>;
   /** Optional API v3 capability: returns resolvable candidates without requiring every formula reference to be populated locally. */
   collectDiceFieldReferenceCandidates?(characterId: string, fieldKey: string): Promise<ForgeDiceFieldReferenceCandidates | null>;
+  /** Exports an approved session Template as a portable file package. */
+  exportSessionTemplatePackage?(templateId: string): Promise<ForgeSessionTemplatePackageV1 | null>;
+  /** Inspects permanent installation conflicts before asking the player to overwrite. */
+  inspectSessionTemplateInstall?(pkg: ForgeSessionTemplatePackageV1): Promise<ForgeSessionTemplateInstallInspectionV1>;
+  /** Installs into the normal Forge Template folder; conflicts require exact confirmation and create a backup. */
+  installSessionTemplatePackage?(pkg: ForgeSessionTemplatePackageV1, overwrite?: { path: string; sha256: string }): Promise<ForgeSessionTemplateInstallResultV1>;
   /** Optional Atlas bridge. Returns null when no visible Atlas map is available. */
   rollOnAtlas?(request: ForgeAtlasRollRequest): Promise<ForgeAtlasRollResult | null> | ForgeAtlasRollResult | null;
   /** Optional player-side result dialog, invoked after the host-authoritative result returns. */
   showDiceRollTogetherResult?(request: ForgeDiceRollResultPresentationRequest): void;
+  /** Mounts the canonical Forge statblock renderer into a DRT-owned player view. */
+  mountCharacterStatblock?(characterId: string, container: HTMLElement): Promise<ForgeMountedStatblockViewHandle>;
   /** Refreshes an open local Forge sheet after a Rest commit has been written. */
   refreshCharacter?(characterId: string): Promise<void> | void;
   resolveRestNumericFields(
@@ -134,18 +179,25 @@ export interface ForgeApiProvider {
   getDiceRollTogetherApi(): unknown;
 }
 
-export function isCompatibleForgeApi(value: unknown): value is StatblockForgeRollApiV3 {
-  if (!value || typeof value !== 'object') return false;
+export function getForgeApiCompatibilityIssues(value: unknown): string[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return ['The Forge API provider did not return an object.'];
   const api = value as Record<string, unknown>;
-  return api.apiVersion === STATBLOCK_FORGE_API_VERSION
-    && typeof api.listTemplateRollContracts === 'function'
-    && typeof api.getTemplateRollContract === 'function'
-    && typeof api.listCharacters === 'function'
-    && typeof api.prepareDiceFieldRoll === 'function'
-    && typeof api.resolveRestNumericFields === 'function'
-    && typeof api.readCharacter === 'function'
-    && typeof api.findRestReceipt === 'function'
-    && typeof api.commitRest === 'function';
+  const issues: string[] = [];
+  if (api.apiVersion !== STATBLOCK_FORGE_API_VERSION) {
+    issues.push(`Expected API v${STATBLOCK_FORGE_API_VERSION}, received ${String(api.apiVersion ?? 'no apiVersion')}.`);
+  }
+  const requiredMethods = [
+    'listTemplateRollContracts', 'getTemplateRollContract', 'listCharacters',
+    'prepareDiceFieldRoll', 'resolveRestNumericFields', 'readCharacter',
+    'findRestReceipt', 'commitRest',
+  ];
+  const missing = requiredMethods.filter((name) => typeof api[name] !== 'function');
+  if (missing.length > 0) issues.push(`Missing API methods: ${missing.join(', ')}.`);
+  return issues;
+}
+
+export function isCompatibleForgeApi(value: unknown): value is StatblockForgeRollApiV3 {
+  return getForgeApiCompatibilityIssues(value).length === 0;
 }
 
 

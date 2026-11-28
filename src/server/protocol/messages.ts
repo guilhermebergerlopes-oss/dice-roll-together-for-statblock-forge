@@ -23,6 +23,7 @@ export type ClientMessage =
   | ProtocolEnvelope<'session.resume', { resumeToken: string; lastEventId?: string }>
   | ProtocolEnvelope<'dice.pool.request', { characterId: string; characterName?: string; label: string; dicePool: ManualDicePool; modifier?: number; options?: ManualDicePoolOptions; templateId?: string; templateFingerprint?: string; visibility: RollVisibility }>
   | ProtocolEnvelope<'template.dice-set.request', { templateId: string }>
+  | ProtocolEnvelope<'template.package.request', { templateId: string }>
   | ProtocolEnvelope<'campaign.return.request', { code: string }>
   | ProtocolEnvelope<'dice.field.roll', { characterId: string; characterName: string; fieldKey: string; sourceRevision: string; templateId: string; templateFingerprint?: string; referenceValues: Record<string, number>; visibility: RollVisibility; linkFormula?: string; linkLabel?: string; prependTemplateDefaultDice?: boolean; requestedAdvantage?: 'advantage' | 'disadvantage' }>
   | ProtocolEnvelope<'character.profile.challenge.request', Record<string, never>>
@@ -56,9 +57,12 @@ export type ClientMessage =
 
 export type ServerMessage =
   | ProtocolEnvelope<'session.pending', { requestId: string }>
-  | ProtocolEnvelope<'session.approved', { requestId?: string; playerId: string; resumeToken: string; role: 'gm' | 'player' | 'observer'; campaignRosterMember?: boolean; campaignRequiresCharacterApproval?: boolean }>
+  | ProtocolEnvelope<'session.approved', { requestId?: string; playerId: string; resumeToken: string; role: 'gm' | 'player' | 'observer'; campaignRosterMember?: boolean; campaignRequiresCharacterApproval?: boolean; availableTemplates?: Array<{ templateId: string; templateName: string; fingerprint: string }> }>
   | ProtocolEnvelope<'session.rejected', { requestId?: string; reason: string }>
   | ProtocolEnvelope<'template.dice-set.response', { requestId: string; templateId: string; templateFingerprint: string; diceSet: import('../../integration/statblock-forge/templateContracts.ts').ForgeTemplateDiceSetContract }>
+  | ProtocolEnvelope<'template.catalog.updated', { templates: Array<{ templateId: string; templateName: string; fingerprint: string }> }>
+  | ProtocolEnvelope<'template.package.start', { requestId: string; templateId: string; templateName: string; fileName: string; templateFingerprint: string; sha256: string; sizeBytes: number; chunkCount: number }>
+  | ProtocolEnvelope<'template.package.chunk', { requestId: string; index: number; data: string }>
   | ProtocolEnvelope<'campaign.return.accepted', { requestId: string; campaignId: string; campaignName: string; campaignPlayerId?: string; previousPlayerId?: string | null; playerName: string; campaignRosterMember?: boolean; campaignRequiresCharacterApproval?: boolean }>
   | ProtocolEnvelope<'player.connected', { playerId: string; displayName: string }>
   | ProtocolEnvelope<'player.disconnected', { playerId: string }>

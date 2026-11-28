@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { secureRandomUUID as randomUUID } from '../../platform/portableCrypto.ts';
 import { parseForgeDiceFormula } from '../../core/formula/parser.ts';
 import { resolveForgeReferences } from '../../core/formula/references.ts';
 import { isOpaqueCharacterId } from '../../security/opaqueCharacterId.ts';

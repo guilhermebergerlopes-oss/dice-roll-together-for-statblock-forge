@@ -9,8 +9,7 @@ import { isPublicApprovedCharacterProfile, type CharacterVerificationProposalInp
 import { isOpaqueCharacterId } from '../security/opaqueCharacterId.ts';
 import { isForgeTemplateDiceSet, type ForgeTemplateDiceSetContract } from '../integration/statblock-forge/templateContracts.ts';
 import type { CharacterVerificationChallenge } from '../security/characterVerificationChallenge.ts';
-import { PinnedTlsWebSocketClient } from './pinnedTlsWebSocket.ts';
-import { normalizeCertificateFingerprint } from '../security/ephemeralTlsIdentity.ts';
+import type { ForgeSessionTemplateDescriptor, ForgeSessionTemplatePackageV1 } from '../integration/statblock-forge/contracts.ts';
 
 export type PlayerConnectionState = 'disconnected' | 'connecting' | 'pending' | 'connected' | 'rejected';
 
@@ -26,6 +25,7 @@ export interface PlayerSessionSnapshot {
   notice: string | null;
   campaignRosterMember: boolean;
   campaignRequiresCharacterApproval: boolean;
+  availableTemplates: ForgeSessionTemplateDescriptor[];
 }
 
 export type PlayerClientEvent =
@@ -36,6 +36,15 @@ export type PlayerClientEvent =
 export interface RestForOthersTarget { characterId: string; characterName: string; playerName: string; }
 
 interface PendingForOthersTargets { resolve: (targets: RestForOthersTarget[]) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout>; }
+
+interface PendingSessionTemplatePackage {
+  templateId: string;
+  resolve: (pkg: ForgeSessionTemplatePackageV1) => void;
+  reject: (error: Error) => void;
+  timeout: ReturnType<typeof setTimeout>;
+  header: { templateName: string; fileName: string; templateFingerprint: string; sha256: string; sizeBytes: number; chunkCount: number } | null;
+  chunks: Map<number, string>;
+}
 
 export interface PlayerDicePoolRollRequest {
   characterId: string;
@@ -147,6 +156,37 @@ export interface PlayerConnectOptions {
   campaignReturnCode?: string;
 }
 
+function normalizeSessionTemplateDescriptors(value: unknown): ForgeSessionTemplateDescriptor[] {
+  if (!Array.isArray(value)) return [];
+  const byId = new Map<string, ForgeSessionTemplateDescriptor>();
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.templateId !== 'string' || !item.templateId.trim() || item.templateId.length > 128
+      || typeof item.templateName !== 'string' || !item.templateName.trim() || item.templateName.length > 120
+      || typeof item.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(item.fingerprint)) continue;
+    byId.set(item.templateId, { templateId: item.templateId, templateName: item.templateName, fingerprint: item.fingerprint });
+  }
+  return [...byId.values()].sort((a, b) => a.templateName.localeCompare(b.templateName));
+}
+
+
+function normalizePinnedFingerprint(value: string): string {
+  const normalized = value.trim().toLowerCase().replace(/^sha256:/, '').replace(/:/g, '');
+  if (!/^[a-f0-9]{64}$/.test(normalized)) throw new Error('Enter the full SHA-256 certificate fingerprint supplied by the GM.');
+  return `sha256:${normalized}`;
+}
+
+function isNodeDesktopRuntime(): boolean {
+  return typeof process !== 'undefined' && typeof process.versions?.node === 'string';
+}
+
+async function createPinnedTlsSocket(url: string, fingerprint: string): Promise<WebSocket> {
+  if (!isNodeDesktopRuntime()) {
+    throw new Error('Direct LAN/TLS connections are available only on Obsidian Desktop. Join this session using the Supabase online invitation on Mobile.');
+  }
+  const { PinnedTlsWebSocketClient } = await import('./pinnedTlsWebSocket.ts');
+  return new PinnedTlsWebSocketClient(url, fingerprint) as unknown as WebSocket;
+}
+
 function normalizeWebSocketUrl(value: string): string {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 300) throw new Error('Enter a valid server address.');
@@ -200,6 +240,7 @@ export class PlayerSessionClient {
   private readonly pendingCharacterChallenges = new Map<string, PendingCharacterChallenge>();
   private readonly pendingCharacterProposals = new Map<string, PendingCharacterProfileProposal>();
   private readonly pendingTemplateDiceSets = new Map<string, PendingTemplateDiceSet>();
+  private readonly pendingSessionTemplatePackages = new Map<string, PendingSessionTemplatePackage>();
   private readonly pendingCampaignReturns = new Map<string, PendingCampaignReturn>();
   private readonly pendingRestRequests = new Map<string, PendingRestRequest>();
   private readonly applyingPreparedRest = new Set<string>();
@@ -207,7 +248,7 @@ export class PlayerSessionClient {
   private restCommitHandler: PlayerRestCommitHandler | null = null;
   private snapshot: PlayerSessionSnapshot = {
     state: 'disconnected', hostUrl: null, certificateFingerprint: null, requestId: null, playerId: null,
-    role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false,
+    role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [],
   };
 
   constructor(onEvent: (event: PlayerClientEvent) => void = () => undefined) {
@@ -308,6 +349,32 @@ export class PlayerSessionClient {
         this.pendingTemplateDiceSets.delete(requestId);
         pending.reject(error instanceof Error ? error : new Error('Could not request the GM Set Dice profile.'));
       }
+    }
+    return promise;
+  }
+
+  /** Downloads a Template explicitly made available by the GM for this session. */
+  requestSessionTemplatePackage(templateId: string, timeoutMs = 120_000): Promise<ForgeSessionTemplatePackageV1> {
+    this.requireConnectedPlayer('download a session Template');
+    const id = templateId.trim();
+    const descriptor = this.snapshot.availableTemplates.find((item) => item.templateId === id);
+    if (!descriptor || !/^[a-f0-9]{64}$/.test(descriptor.fingerprint)) {
+      throw new Error('This Template is not available in the current GM-approved session catalog.');
+    }
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 10_000 || timeoutMs > 300_000) throw new Error('Invalid session Template download timeout.');
+    const requestId = globalThis.crypto.randomUUID();
+    const promise = new Promise<ForgeSessionTemplatePackageV1>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.pendingSessionTemplatePackages.delete(requestId);
+        reject(new Error('The GM did not finish sending the Template package. Check the connection and try again.'));
+      }, timeoutMs);
+      this.pendingSessionTemplatePackages.set(requestId, { templateId: id, resolve, reject, timeout, header: null, chunks: new Map() });
+    });
+    try {
+      this.socket!.send(JSON.stringify(makeEnvelope('template.package.request', { templateId: id }, requestId)));
+    } catch (error) {
+      const pending = this.pendingSessionTemplatePackages.get(requestId);
+      if (pending) this.rejectPendingSessionTemplatePackage(requestId, error instanceof Error ? error : new Error('Could not request the session Template.'));
     }
     return promise;
   }
@@ -580,7 +647,7 @@ export class PlayerSessionClient {
     this.approvedRestCharacterIds.clear();
     const hostUrl = normalizeWebSocketUrl(options.hostUrl);
     assertTransportPolicy(hostUrl);
-    const certificateFingerprint = hostUrl.startsWith('wss:') && !options.transport ? normalizeCertificateFingerprint(options.certificateFingerprint ?? '') : null;
+    const certificateFingerprint = hostUrl.startsWith('wss:') && !options.transport ? normalizePinnedFingerprint(options.certificateFingerprint ?? '') : null;
     const sessionCode = options.sessionCode.trim().replace(/\s+/g, '').toUpperCase();
     const displayName = options.displayName.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40);
     const campaignReturnCode = options.campaignReturnCode?.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -590,9 +657,9 @@ export class PlayerSessionClient {
     if (!/^[A-F0-9]{8}$/.test(sessionCode)) throw new Error('The session code must contain 8 hexadecimal characters.');
     if (!displayName) throw new Error('Enter a display name.');
 
-    this.update({ state: 'connecting', hostUrl, certificateFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false });
+    this.update({ state: 'connecting', hostUrl, certificateFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [] });
     const socket = options.transport ?? (hostUrl.startsWith('wss:')
-      ? new PinnedTlsWebSocketClient(hostUrl, certificateFingerprint!) as unknown as WebSocket
+      ? await createPinnedTlsSocket(hostUrl, certificateFingerprint!)
       : new WebSocket(hostUrl));
     this.socket = socket;
     socket.addEventListener('message', (event) => this.handleMessage(event.data));
@@ -649,17 +716,17 @@ export class PlayerSessionClient {
     });
   }
 
-  resume(hostUrl: string, resumeToken: string, certificateFingerprint?: string, transport?: WebSocket): Promise<void> {
+  async resume(hostUrl: string, resumeToken: string, certificateFingerprint?: string, transport?: WebSocket): Promise<void> {
     this.closeCurrentSocket();
     this.verifiedProfiles.clear();
     this.approvedRestCharacterIds.clear();
     const normalized = normalizeWebSocketUrl(hostUrl);
     assertTransportPolicy(normalized);
-    const normalizedFingerprint = normalized.startsWith('wss:') && !transport ? normalizeCertificateFingerprint(certificateFingerprint ?? '') : null;
+    const normalizedFingerprint = normalized.startsWith('wss:') && !transport ? normalizePinnedFingerprint(certificateFingerprint ?? '') : null;
     if (resumeToken.length < 32 || resumeToken.length > 256) throw new Error('Invalid resume token.');
-    this.update({ state: 'connecting', hostUrl: normalized, certificateFingerprint: normalizedFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false });
+    this.update({ state: 'connecting', hostUrl: normalized, certificateFingerprint: normalizedFingerprint, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [] });
     const socket = transport ?? (normalized.startsWith('wss:')
-      ? new PinnedTlsWebSocketClient(normalized, normalizedFingerprint!) as unknown as WebSocket
+      ? await createPinnedTlsSocket(normalized, normalizedFingerprint!)
       : new WebSocket(normalized));
     this.socket = socket;
     socket.addEventListener('message', (event) => this.handleMessage(event.data));
@@ -758,11 +825,13 @@ export class PlayerSessionClient {
       pending.reject(new Error('Disconnected before authorized For Others targets arrived.'));
       this.pendingForOthersTargets.delete(id);
     }
+    for (const [id] of this.pendingSessionTemplatePackages) this.rejectPendingSessionTemplatePackage(id, new Error('Disconnected before the session Template download completed.'));
     this.approvedRestCharacterIds.clear();
-    this.update({ state: 'disconnected', hostUrl: null, certificateFingerprint: null, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false });
+    this.update({ state: 'disconnected', hostUrl: null, certificateFingerprint: null, requestId: null, playerId: null, role: null, resumeToken: null, reason: null, notice: null, campaignRosterMember: false, campaignRequiresCharacterApproval: false, availableTemplates: [] });
   }
 
   private closeCurrentSocket(): void {
+    for (const [id] of this.pendingSessionTemplatePackages) this.rejectPendingSessionTemplatePackage(id, new Error('The connection changed before the session Template download completed.'));
     this.approvedRestCharacterIds.clear();
     const socket = this.socket;
     this.socket = null;
@@ -796,6 +865,102 @@ export class PlayerSessionClient {
   }
 
 
+  private handleSessionTemplatePackageStart(payload: Record<string, unknown>): void {
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId : '';
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    if (!pending) return;
+    if (payload.templateId !== pending.templateId || typeof payload.templateName !== 'string' || payload.templateName.length > 120
+      || typeof payload.fileName !== 'string' || payload.fileName.length > 160 || !/^[^\\/:*?"<>|\u0000-\u001f]+\.forgetemplate$/i.test(payload.fileName)
+      || typeof payload.templateFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(payload.templateFingerprint)
+      || typeof payload.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(payload.sha256)
+      || !Number.isInteger(payload.sizeBytes) || Number(payload.sizeBytes) < 1 || Number(payload.sizeBytes) > 512 * 1024
+      || !Number.isInteger(payload.chunkCount) || Number(payload.chunkCount) < 1 || Number(payload.chunkCount) > 100) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error('The GM sent an invalid session Template package header.'));
+      return;
+    }
+    const approved = this.snapshot.availableTemplates.find((item) => item.templateId === pending.templateId);
+    if (!approved || approved.fingerprint !== payload.templateFingerprint) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error('The Template package no longer matches the GM-approved session catalog.'));
+      return;
+    }
+    pending.header = {
+      templateName: payload.templateName,
+      fileName: payload.fileName,
+      templateFingerprint: payload.templateFingerprint,
+      sha256: payload.sha256,
+      sizeBytes: Number(payload.sizeBytes),
+      chunkCount: Number(payload.chunkCount),
+    };
+    void this.tryAssembleSessionTemplatePackage(requestId);
+  }
+
+  private handleSessionTemplatePackageChunk(payload: Record<string, unknown>): void {
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId : '';
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    if (!pending) return;
+    if (!Number.isInteger(payload.index) || Number(payload.index) < 0 || Number(payload.index) >= 100
+      || typeof payload.data !== 'string' || payload.data.length < 1 || payload.data.length > 9_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload.data)) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error('The GM sent an invalid Template package chunk.'));
+      return;
+    }
+    const index = Number(payload.index);
+    const previous = pending.chunks.get(index);
+    if (previous && previous !== payload.data) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error('The GM sent conflicting Template package chunks.'));
+      return;
+    }
+    pending.chunks.set(index, payload.data);
+    if (pending.chunks.size > 100) {
+      this.rejectPendingSessionTemplatePackage(requestId, new Error('The Template package contains too many chunks.'));
+      return;
+    }
+    void this.tryAssembleSessionTemplatePackage(requestId);
+  }
+
+  private async tryAssembleSessionTemplatePackage(requestId: string): Promise<void> {
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    const header = pending?.header;
+    if (!pending || !header || pending.chunks.size !== header.chunkCount) return;
+    try {
+      const encoded = Array.from({ length: header.chunkCount }, (_, index) => {
+        const chunk = pending.chunks.get(index);
+        if (!chunk) throw new Error('The Template package is missing a chunk.');
+        return chunk;
+      }).join('');
+      const binary = atob(encoded);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      if (bytes.byteLength !== header.sizeBytes) throw new Error('The Template package size does not match the GM metadata.');
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
+      if (sha256 !== header.sha256) throw new Error('The Template package failed SHA-256 integrity verification.');
+      const contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      const result: ForgeSessionTemplatePackageV1 = {
+        version: 1,
+        templateId: pending.templateId,
+        templateName: header.templateName,
+        fileName: header.fileName,
+        templateFingerprint: header.templateFingerprint,
+        sha256: header.sha256,
+        sizeBytes: header.sizeBytes,
+        contents,
+      };
+      clearTimeout(pending.timeout);
+      this.pendingSessionTemplatePackages.delete(requestId);
+      pending.resolve(result);
+    } catch (error) {
+      this.rejectPendingSessionTemplatePackage(requestId, error instanceof Error ? error : new Error('Could not assemble the session Template package.'));
+    }
+  }
+
+  private rejectPendingSessionTemplatePackage(requestId: string, error: Error): void {
+    const pending = this.pendingSessionTemplatePackages.get(requestId);
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    this.pendingSessionTemplatePackages.delete(requestId);
+    pending.reject(error);
+  }
+
   private handleMessage(raw: unknown): void {
     if (typeof raw !== 'string' || raw.length > 16 * 1024) {
       this.emit({ type: 'error', message: 'The host sent an invalid or oversized message.' });
@@ -817,10 +982,16 @@ export class PlayerSessionClient {
       && typeof payload.playerId === 'string'
       && typeof payload.resumeToken === 'string'
       && (payload.role === 'gm' || payload.role === 'player' || payload.role === 'observer')) {
-      this.update({ ...this.snapshot, state: 'connected', playerId: payload.playerId, resumeToken: payload.resumeToken, role: payload.role, reason: null, notice: null, campaignRosterMember: payload.campaignRosterMember === true, campaignRequiresCharacterApproval: payload.campaignRequiresCharacterApproval === true });
+      this.update({ ...this.snapshot, state: 'connected', playerId: payload.playerId, resumeToken: payload.resumeToken, role: payload.role, reason: null, notice: null, campaignRosterMember: payload.campaignRosterMember === true, campaignRequiresCharacterApproval: payload.campaignRequiresCharacterApproval === true, availableTemplates: normalizeSessionTemplateDescriptors(payload.availableTemplates) });
     } else if (message.type === 'session.rejected') {
       const reason = typeof payload.reason === 'string' ? payload.reason.slice(0, 200) : 'The GM rejected the connection.';
       this.update({ ...this.snapshot, state: 'rejected', reason });
+    } else if (message.type === 'template.catalog.updated' && Array.isArray(payload.templates)) {
+      this.update({ ...this.snapshot, availableTemplates: normalizeSessionTemplateDescriptors(payload.templates) });
+    } else if (message.type === 'template.package.start' && typeof payload.requestId === 'string') {
+      this.handleSessionTemplatePackageStart(payload);
+    } else if (message.type === 'template.package.chunk' && typeof payload.requestId === 'string') {
+      this.handleSessionTemplatePackageChunk(payload);
     } else if (message.type === 'template.dice-set.response' && typeof payload.requestId === 'string') {
       const pending = this.pendingTemplateDiceSets.get(payload.requestId);
       if (pending) {
@@ -982,6 +1153,8 @@ export class PlayerSessionClient {
         }
         const campaignReturn = this.pendingCampaignReturns.get(payload.requestId);
         if (campaignReturn) { clearTimeout(campaignReturn.timeout); this.pendingCampaignReturns.delete(payload.requestId); campaignReturn.reject(new PlayerRequestRejectedError(reason, rejectionCode)); }
+        const templatePackage = this.pendingSessionTemplatePackages.get(payload.requestId);
+        if (templatePackage) this.rejectPendingSessionTemplatePackage(payload.requestId, new PlayerRequestRejectedError(reason, rejectionCode));
         const diceSet = this.pendingTemplateDiceSets.get(payload.requestId);
         if (diceSet) {
           clearTimeout(diceSet.timeout);

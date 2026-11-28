@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { secureRandomUUID as randomUUID } from '../platform/portableCrypto.ts';
 import { isSharedRollLogEntry, type SharedRollLogEntry } from '../roll-log/model.ts';
 
 export interface CampaignPlayer {

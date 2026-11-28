@@ -12,7 +12,7 @@ export interface SupabaseProbeResult {
   /** Versioned health RPC is intentionally safe to expose to the public client role. */
   schemaStatus: 'ready' | 'missing' | 'outdated';
   schemaVersion: number | null;
-  requiredSchemaVersion: 6;
+  requiredSchemaVersion: 7;
   checkedAt: number;
 }
 
@@ -91,7 +91,7 @@ export async function probeSupabaseProject(
   }
 
   if (roomTable === 'missing') {
-    return { projectHost: base.host, authApi: 'reachable', dataApi: 'reachable', roomTable, schemaStatus: 'missing', schemaVersion: null, requiredSchemaVersion: 6, checkedAt: Date.now() };
+    return { projectHost: base.host, authApi: 'reachable', dataApi: 'reachable', roomTable, schemaStatus: 'missing', schemaVersion: null, requiredSchemaVersion: 7, checkedAt: Date.now() };
   }
 
   // This RPC exposes only a static schema version/status and no room/user data.
@@ -105,8 +105,8 @@ export async function probeSupabaseProject(
     const row = Array.isArray(body) ? body[0] : body;
     const record = typeof row === 'object' && row !== null && !Array.isArray(row) ? row as Record<string, unknown> : {};
     const version = Number.isInteger(record.schema_version) ? Number(record.schema_version) : null;
-    const schemaStatus = version === 6 && record.status === 'ready' ? 'ready' : 'outdated';
-    return { projectHost: base.host, authApi: 'reachable', dataApi: 'reachable', roomTable, schemaStatus, schemaVersion: version, requiredSchemaVersion: 6, checkedAt: Date.now() };
+    const schemaStatus = version === 7 && record.status === 'ready' ? 'ready' : 'outdated';
+    return { projectHost: base.host, authApi: 'reachable', dataApi: 'reachable', roomTable, schemaStatus, schemaVersion: version, requiredSchemaVersion: 7, checkedAt: Date.now() };
   }
 
   const healthError = await readApiError(health);
@@ -115,7 +115,7 @@ export async function probeSupabaseProject(
   const healthBlocked = health.status === 401 || health.status === 403 || healthError.code === '42501'
     || /permission denied/i.test(healthError.message);
   if (healthMissing || healthBlocked) {
-    return { projectHost: base.host, authApi: 'reachable', dataApi: 'reachable', roomTable, schemaStatus: 'outdated', schemaVersion: null, requiredSchemaVersion: 6, checkedAt: Date.now() };
+    return { projectHost: base.host, authApi: 'reachable', dataApi: 'reachable', roomTable, schemaStatus: 'outdated', schemaVersion: null, requiredSchemaVersion: 7, checkedAt: Date.now() };
   }
   throw new Error(`Supabase schema check failed (${health.status}). ${healthError.message}`);
 }

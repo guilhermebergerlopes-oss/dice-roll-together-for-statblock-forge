@@ -1,4 +1,4 @@
-# Dice Roll Together 0.1.2
+# Dice Roll Together 0.2.0
 
 Shared dice, Rest and campaign tools for Statblock Forge.
 
@@ -9,6 +9,7 @@ Shared dice, Rest and campaign tools for Statblock Forge.
 - Campaign return codes that identify returning players.
 - Manual dice pools, Set Dice rules, advantage/disadvantage and queued Add to Next Roll modifiers.
 - Optional Statblock Forge integration with Atlas DiceTool/Local Player View support.
+- Embedded **My character** view for connected players, mounting the approved local Forge statblock through the Forge API v3.
 
 ## Formula and Atlas compatibility
 - Forge resolves character Field references first, including Number/Rating formulas and Checkbox, Selection, Counter and Table values.
@@ -29,3 +30,11 @@ npm run build
 ```
 
 The build creates `main.js`; include it with `manifest.json` and `styles.css` in the plugin folder for installation.
+
+## Obsidian Mobile
+
+Dice Roll Together supports the **player role** on Obsidian Mobile for online sessions using the configured Supabase transport. Hosting, LAN server mode, direct TLS connections, and custom relay hosting remain Desktop-only. Mobile session credentials are kept in memory in this release, so reconnecting after unloading/restarting the plugin may require joining again with the session invitation.
+
+## Session Template downloads — Supabase schema 7
+
+Session Template downloads require the schema 7 database contract. If the existing Supabase project was configured before Template downloads were added, run `SUPABASE-MIGRATION-SCHEMA-7-TEMPLATE-DOWNLOAD.sql` in the Supabase Dashboard SQL Editor. This idempotent migration updates the player inbox constraint and `drt_send_player_message` allowlist for `template.package.request`; it preserves existing campaigns, rooms, members and history.

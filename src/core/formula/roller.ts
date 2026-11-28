@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { secureRandomInt } from '../../platform/portableCrypto.ts';
 import type {
   Comparison, ConstantTerm, DiceTerm, FormulaNode, FormulaTerm, ParsedDiceFormula,
   RolledDie, RolledFormula,
@@ -8,7 +8,7 @@ import { validateDiceSetProfile } from './diceSets.ts';
 import { parseForgeDiceFormula } from './parser.ts';
 
 export type RandomSource = (exclusiveMaximum: number) => number;
-const secureRandom: RandomSource = (maximum) => randomInt(0, maximum);
+const secureRandom: RandomSource = (maximum) => secureRandomInt(maximum);
 
 function meets(value: number, condition: Comparison): boolean {
   switch (condition.operator) {

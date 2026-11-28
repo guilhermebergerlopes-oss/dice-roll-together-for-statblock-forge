@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { sha256Hex, secureRandomBytes as randomBytes, secureRandomUUID as randomUUID, constantTimeEqual, toHex } from '../platform/portableCrypto.ts';
 
 export interface CharacterVerificationChallenge {
   challengeId: string;
@@ -61,7 +61,7 @@ export function computeCharacterVerificationDigest(
   challenge: Pick<CharacterVerificationChallenge, 'challengeId' | 'nonce' | 'issuedAt'>,
 ): string {
   const payload = stableJson({ challenge: challengeCore(challenge), profile: profileCore(profile) });
-  return createHash('sha256').update(payload, 'utf8').digest('hex');
+  return sha256Hex(payload);
 }
 
 export function createCharacterVerificationSourceProof(
@@ -104,7 +104,7 @@ export class CharacterVerificationChallengeRegistry {
     const challenge: ChallengeRecord = {
       ownerPlayerId,
       challengeId: randomUUID(),
-      nonce: randomBytes(32).toString('hex'),
+      nonce: toHex(randomBytes(32)),
       issuedAt: now,
       expiresAt: now + CHALLENGE_TTL_MS,
     };
@@ -134,9 +134,9 @@ export class CharacterVerificationChallengeRegistry {
       throw new Error('The character snapshot does not match the latest challenge issued to this player. Request a new challenge.');
     }
     const expected = computeCharacterVerificationDigest(profile, pending);
-    const expectedBuffer = Buffer.from(expected, 'hex');
-    const suppliedBuffer = Buffer.from(proof.digest, 'hex');
-    if (expectedBuffer.length !== suppliedBuffer.length || !timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+    const expectedBuffer = Uint8Array.from(expected.match(/.{2}/g) ?? [], (part) => Number.parseInt(part, 16));
+    const suppliedBuffer = Uint8Array.from(proof.digest.match(/.{2}/g) ?? [], (part) => Number.parseInt(part, 16));
+    if (!constantTimeEqual(expectedBuffer, suppliedBuffer)) {
       throw new Error('The character snapshot digest is invalid. Re-read the character in Statblock Forge and submit again.');
     }
     this.pending.delete(ownerPlayerId);

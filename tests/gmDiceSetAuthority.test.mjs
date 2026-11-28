@@ -27,6 +27,7 @@ test('session help explains that players need the same .forgetemplate while the 
 
 test('DRT accepts only the version 3 Forge integration contract for GM-authoritative Set Dice', () => {
   assert.match(apiContracts, /STATBLOCK_FORGE_API_VERSION\s*=\s*3/);
-  assert.match(apiContracts, /api\.apiVersion\s*===\s*STATBLOCK_FORGE_API_VERSION/);
+  assert.match(apiContracts, /api\.apiVersion\s*!==\s*STATBLOCK_FORGE_API_VERSION/);
+  assert.match(apiContracts, /getForgeApiCompatibilityIssues/);
   assert.match(apiContracts, /interface StatblockForgeRollApiV3[\s\S]*?apiVersion:\s*3/);
 });

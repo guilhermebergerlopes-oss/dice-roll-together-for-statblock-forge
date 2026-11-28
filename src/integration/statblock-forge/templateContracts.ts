@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../platform/portableCrypto.ts';
 
 export const FORGE_GENERIC_ROLL_LINK_FIELD_KEY = '__forge_roll_link__';
 
@@ -132,11 +132,11 @@ export function computeForgeTemplateExecutionFingerprint(input: {
     recovery: input.recovery,
     layoutBlocks: input.layoutBlocks,
   };
-  return createHash('sha256').update(JSON.stringify(stableValue(payload)), 'utf8').digest('hex');
+  return sha256Hex(JSON.stringify(stableValue(payload)));
 }
 
 export function computeForgeTemplateDiceSetFingerprint(diceSet: ForgeTemplateDiceSetContract): string {
-  return createHash('sha256').update(JSON.stringify(stableValue(diceSet)), 'utf8').digest('hex');
+  return sha256Hex(JSON.stringify(stableValue(diceSet)));
 }
 
 /** Previous v2 execution identity, retained only to safely migrate persisted GM catalogs. */
@@ -158,7 +158,7 @@ export function computeLegacyForgeTemplateExecutionFingerprint(input: {
     recovery: input.recovery,
     layoutBlocks: input.layoutBlocks,
   };
-  return createHash('sha256').update(JSON.stringify(stableValue(payload)), 'utf8').digest('hex');
+  return sha256Hex(JSON.stringify(stableValue(payload)));
 }
 
 /**
@@ -182,7 +182,7 @@ export function computeForgeTemplateRestFingerprint(input: {
     layoutBlocks: input.layoutBlocks,
     headerHitPoints: input.headerHitPoints,
   };
-  return createHash('sha256').update(JSON.stringify(stableValue(payload)), 'utf8').digest('hex');
+  return sha256Hex(JSON.stringify(stableValue(payload)));
 }
 
 

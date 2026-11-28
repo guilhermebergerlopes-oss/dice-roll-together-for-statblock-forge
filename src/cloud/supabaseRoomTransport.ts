@@ -125,6 +125,23 @@ function responseError(text: string): string {
   return text.replace(/[\r\n\t]+/g, ' ').slice(0, 180);
 }
 
+function isMissingTemplateDownloadSchema(message: string): boolean {
+  return /player message type is not allowed|drt_room_inbox_message_type_check|violates check constraint|could not find the function.*drt_send_player_message|schema cache.*drt_send_player_message/i.test(message);
+}
+
+function permanentTemplatePackageRequestFailure(error: unknown): { reason: string; code: string } | null {
+  if (!(error instanceof Error)) return null;
+  if (!/Supabase operation drt_send_player_message failed \((?:400|404|409|413)\)/i.test(error.message)
+    && !/Supabase database schema is missing.*session Template downloads/i.test(error.message)) return null;
+  if (isMissingTemplateDownloadSchema(error.message)) {
+    return {
+      code: 'supabase-template-download-schema-outdated',
+      reason: 'The Supabase database does not yet allow session Template download requests. Run SUPABASE-MIGRATION-SCHEMA-7-TEMPLATE-DOWNLOAD.sql in the Supabase SQL Editor, then retry the download.',
+    };
+  }
+  return { code: 'template-package-request-rejected', reason: error.message.slice(0, 240) };
+}
+
 export class SupabaseByosClient {
   readonly config: SupabaseByosConfig;
   private readonly base: URL;
@@ -368,7 +385,13 @@ export class SupabaseByosClient {
       method: 'POST', headers: { ...this.headers(), 'content-type': 'application/json' }, body: JSON.stringify(args), cache: 'no-store',
     });
     const body = await response.text();
-    if (!response.ok) throw new Error(`Supabase operation ${name} failed (${response.status}). ${responseError(body)}`);
+    if (!response.ok) {
+      const detail = responseError(body);
+      if (name === 'drt_send_player_message' && args.p_message_type === 'template.package.request' && response.status === 400 && isMissingTemplateDownloadSchema(detail)) {
+        throw new Error(`Supabase database schema is missing support for session Template downloads. Run SUPABASE-MIGRATION-SCHEMA-7-TEMPLATE-DOWNLOAD.sql in the Supabase SQL Editor, then retry. Database response: ${detail}`);
+      }
+      throw new Error(`Supabase operation ${name} failed (${response.status}). ${detail}`);
+    }
     if (!body) return undefined as T;
     try { return JSON.parse(body) as T; } catch { return body as T; }
   }
@@ -585,7 +608,7 @@ export function parseSupabaseInvite(value: string): SupabaseRoomInvite {
 }
 
 const PLAYER_MESSAGE_TYPES = new Set([
-  'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'campaign.return.request', 'dice.field.roll', 'character.profile.challenge.request',
+  'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll', 'character.profile.challenge.request',
   'character.profile.propose', 'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',
   'rest.commit.ack', 'rest.for-others.commit.ack',
 ]);
@@ -1191,6 +1214,18 @@ export class SupabasePlayerSocket {
           await this.outboxStore!.removeSupabasePlayerOutboxItem(item.roomId, item.messageId);
         } catch (error) {
           await this.outboxStore!.recordSupabasePlayerOutboxFailure(item.roomId, item.messageId, error instanceof Error ? error.message : String(error));
+          if (item.messageType === 'template.package.request') {
+            const permanent = permanentTemplatePackageRequestFailure(error);
+            if (permanent) {
+              // A schema/validation 4xx cannot recover by retrying every two seconds.
+              // Remove only this rejected download request and reject its pending UI promise.
+              await this.outboxStore!.removeSupabasePlayerOutboxItem(item.roomId, item.messageId);
+              this.dispatch(new MessageEvent('message', { data: JSON.stringify({
+                protocol: 1, type: 'request.rejected', messageId: globalThis.crypto.randomUUID(), sentAt: Date.now(),
+                payload: { requestId: item.messageId, reason: permanent.reason, code: permanent.code },
+              }) }));
+            }
+          }
           // A failed background Rest/profile item must not block the roll lane.
           // Keep FIFO within this background lane for dependent operations.
           break;

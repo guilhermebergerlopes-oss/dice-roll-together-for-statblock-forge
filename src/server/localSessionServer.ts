@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { createServer as createSecureServer } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server as HttpsServer } from 'node:https';
@@ -26,6 +27,7 @@ import { isValidHostTlsIdentity } from '../security/hostTlsIdentityVault.ts';
 import { FORGE_GENERIC_ROLL_LINK_FIELD_KEY, isForgeTemplateDiceSet, type ForgeTemplateDiceSetContract, type ForgeTemplateRollContract } from '../integration/statblock-forge/templateContracts.ts';
 import { prependTemplateDefaultDiceToQueuedFormula } from '../integration/statblock-forge/queuedRollFormula.ts';
 import { campaignSheetApprovalRequired } from '../campaigns/approvalPolicy.ts';
+import type { ForgeSessionTemplatePackageV1, ForgeSessionTemplateDescriptor } from '../integration/statblock-forge/contracts.ts';
 
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const DEFAULT_PORT = 8765;
@@ -40,6 +42,8 @@ const ROLL_WINDOW_MS = 10_000;
 const ROLL_LIMIT_PER_WINDOW = 10;
 const PROFILE_PROPOSAL_WINDOW_MS = 60_000;
 const PROFILE_PROPOSAL_LIMIT_PER_WINDOW = 3;
+const MAX_SESSION_TEMPLATE_PACKAGE_BYTES = 512 * 1024;
+const SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS = 9_000;
 
 export interface LocalSessionServerOptions {
   port?: number;
@@ -255,6 +259,8 @@ export class LocalSessionServer {
   private readonly atlasRollExecutor: HostAtlasRollExecutor | null;
   private campaignReturnCodeHandler: ((playerId: string, displayName: string, code: string) => Promise<{ campaignId: string; campaignName: string; campaignPlayerId: string; playerName: string; previousPlayerId: string | null; firstCampaignEntry: boolean }>) | null = null;
   private campaignCharacterApprovalHandler: ((campaignRosterId: string) => Promise<void>) | null = null;
+  private sessionTemplatePackageProvider: ((templateId: string) => Promise<ForgeSessionTemplatePackageV1 | null>) | null = null;
+  private readonly templatePackageRequestTimes = new Map<string, number[]>();
   private readonly campaignRosterJoinLocks = new Set<string>();
   private readonly campaignReturnAttemptTimes = new Map<string, number[]>();
   private initialized = false;
@@ -280,6 +286,10 @@ export class LocalSessionServer {
 
   setCampaignCharacterApprovalHandler(handler: ((campaignRosterId: string) => Promise<void>) | null): void {
     this.campaignCharacterApprovalHandler = handler;
+  }
+
+  setSessionTemplatePackageProvider(handler: ((templateId: string) => Promise<ForgeSessionTemplatePackageV1 | null>) | null): void {
+    this.sessionTemplatePackageProvider = handler;
   }
 
   async initialize(): Promise<void> {
@@ -772,7 +782,7 @@ export class LocalSessionServer {
       }
       this.peers.add(pending.peer);
       pending.peer.onClose(() => this.handlePeerClose(pending.peer));
-      pending.peer.sendJson(envelope('session.approved', { requestId, playerId, resumeToken, role: 'player', campaignRosterMember: Boolean(existing.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(existing.campaignRosterId), isFirstCampaignEntry: needsFirstCampaignSheetReview, approvedProfileCount: this.verifiedCharacters.listApproved(existing.playerId).length }) }));
+      pending.peer.sendJson(envelope('session.approved', { requestId, playerId, resumeToken, role: 'player', campaignRosterMember: Boolean(existing.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(existing.campaignRosterId), isFirstCampaignEntry: needsFirstCampaignSheetReview, approvedProfileCount: this.verifiedCharacters.listApproved(existing.playerId).length }), availableTemplates: this.getAvailableSessionTemplateDescriptors() }));
       this.sendApprovedRestCharacterIds(pending.peer, existing.playerId);
       this.sendRollHistory(pending.peer, existing.playerId);
       this.sendRestHistory(pending.peer);
@@ -833,7 +843,7 @@ export class LocalSessionServer {
     player.peer = pending.peer;
     this.peers.add(pending.peer);
     pending.peer.onClose(() => this.handlePeerClose(pending.peer));
-    pending.peer.sendJson(envelope('session.approved', { requestId, playerId, resumeToken, role: 'player', campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(player.campaignRosterId), isFirstCampaignEntry: pending.campaignFirstEntry === true, approvedProfileCount: this.verifiedCharacters.listApproved(player.playerId).length }) }));
+    pending.peer.sendJson(envelope('session.approved', { requestId, playerId, resumeToken, role: 'player', campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: campaignSheetApprovalRequired({ isCampaignMember: Boolean(player.campaignRosterId), isFirstCampaignEntry: pending.campaignFirstEntry === true, approvedProfileCount: this.verifiedCharacters.listApproved(player.playerId).length }), availableTemplates: this.getAvailableSessionTemplateDescriptors() }));
     this.sendApprovedRestCharacterIds(pending.peer, player.playerId);
     this.sendRollHistory(pending.peer, player.playerId);
     this.sendRestHistory(pending.peer);
@@ -992,6 +1002,10 @@ export class LocalSessionServer {
     }
     if (value.type === 'template.dice-set.request') {
       this.handleTemplateDiceSetRequest(peer, value.messageId, value.payload);
+      return;
+    }
+    if (value.type === 'template.package.request') {
+      void this.handleTemplatePackageRequest(peer, value.messageId, value.payload);
       return;
     }
     if (value.type === 'campaign.return.request') {
@@ -1261,7 +1275,7 @@ export class LocalSessionServer {
     player.online = true;
     this.peers.add(peer);
     peer.onClose(() => this.handlePeerClose(peer));
-    peer.sendJson(envelope('session.approved', { requestId: clientMessageId, playerId: player.playerId, resumeToken: rotatedToken, role: 'player', campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: Boolean(player.campaignRosterId && this.verifiedCharacters.listApproved(player.playerId).length === 0) }));
+    peer.sendJson(envelope('session.approved', { requestId: clientMessageId, playerId: player.playerId, resumeToken: rotatedToken, role: 'player', campaignRosterMember: Boolean(player.campaignRosterId), campaignRequiresCharacterApproval: Boolean(player.campaignRosterId && this.verifiedCharacters.listApproved(player.playerId).length === 0), availableTemplates: this.getAvailableSessionTemplateDescriptors() }));
     this.sendApprovedRestCharacterIds(peer, player.playerId);
     this.sendRollHistory(peer, player.playerId);
     this.sendRestHistory(peer);
@@ -1293,6 +1307,7 @@ export class LocalSessionServer {
       const executionFingerprints = new Map(contracts.map((contract) => [contract.templateId, contract.fingerprint]));
       const removedRestProfiles = this.restAuthority.pruneProfilesAgainstTemplates(restFingerprints, executionFingerprints);
       await this.persistNow();
+      this.broadcast(envelope('template.catalog.updated', { templates: this.getAvailableSessionTemplateDescriptors() }));
       return { ...result, removedRestProfiles };
     } catch (error) {
       this.verifiedCharacters.restoreState(previousVerified);
@@ -1676,7 +1691,11 @@ export class LocalSessionServer {
     }
     let result;
     try {
-      result = input.sendToAtlas && this.atlasRollExecutor
+      // Atlas roll execution publishes its result to the Atlas Local Player View.
+      // That surface is shared with the table, so only public rolls may enter it.
+      // Private and GM-only rolls must stay inside the DRT host's local roller.
+      const mayPublishToAtlas = input.sendToAtlas === true && input.visibility === 'public';
+      result = mayPublishToAtlas && this.atlasRollExecutor
         ? await this.atlasRollExecutor({
           formula: input.formula, ...(input.diceSet ? { diceSet: input.diceSet } : {}), characterId: input.characterId,
           characterName: input.characterName, fieldLabel: input.label, localCharacterPath: input.localCharacterPath,
@@ -2060,6 +2079,79 @@ export class LocalSessionServer {
         transactionId,
         status: 'blocked',
         message: `The coordinated Rest remains pending. Retry with the original request ID after resolving the local save issue: ${reason}`.slice(0, 240),
+      }));
+    }
+  }
+
+  private getAvailableSessionTemplateDescriptors(): ForgeSessionTemplateDescriptor[] {
+    return this.verifiedCharacters.listTrustedTemplates()
+      .map((contract) => ({
+        templateId: contract.templateId,
+        templateName: contract.templateName,
+        fingerprint: contract.fingerprint,
+      }))
+      .sort((left, right) => left.templateName.localeCompare(right.templateName));
+  }
+
+  private async handleTemplatePackageRequest(peer: SessionPeer, requestId: string, payload: Record<string, unknown>): Promise<void> {
+    const player = [...this.players.values()].find((item) => item.peer === peer && item.online);
+    if (!player) {
+      peer.sendJson(envelope('request.rejected', { requestId, code: 'template-package-unauthorized', reason: 'Join and receive GM approval before downloading session Templates.' }));
+      return;
+    }
+    const templateId = typeof payload.templateId === 'string' ? payload.templateId.trim() : '';
+    if (!templateId || templateId.length > 128 || /[\\/\u0000-\u001f]/.test(templateId)) {
+      peer.sendJson(envelope('request.rejected', { requestId, code: 'template-package-invalid', reason: 'The requested Template ID is invalid.' }));
+      return;
+    }
+    const trusted = this.verifiedCharacters.getTrustedTemplate(templateId);
+    if (!trusted) {
+      peer.sendJson(envelope('request.rejected', { requestId, code: 'template-package-not-approved', reason: 'This Template is not selected in the GM-approved session catalog.' }));
+      return;
+    }
+    const now = Date.now();
+    const recent = (this.templatePackageRequestTimes.get(player.playerId) ?? []).filter((timestamp) => now - timestamp < 60_000);
+    if (recent.length >= 6) {
+      peer.sendJson(envelope('request.rejected', { requestId, code: 'template-package-rate-limit', reason: 'Too many Template downloads were requested. Try again in one minute.' }));
+      return;
+    }
+    recent.push(now);
+    this.templatePackageRequestTimes.set(player.playerId, recent);
+    if (!this.sessionTemplatePackageProvider) {
+      peer.sendJson(envelope('request.rejected', { requestId, code: 'template-package-unavailable', reason: 'The GM must update Statblock Forge before session Template downloads are available.' }));
+      return;
+    }
+    try {
+      const pkg = await this.sessionTemplatePackageProvider(templateId);
+      if (!pkg || pkg.templateId !== templateId || pkg.templateFingerprint !== trusted.fingerprint) {
+        throw new Error('The exported Template does not match the GM-approved session catalog. Refresh the GM Template catalog and try again.');
+      }
+      const bytes = Buffer.from(pkg.contents, 'utf8');
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      if (pkg.version !== 1 || pkg.sizeBytes !== bytes.byteLength || bytes.byteLength < 1
+        || bytes.byteLength > MAX_SESSION_TEMPLATE_PACKAGE_BYTES || pkg.sha256 !== digest
+        || !/^[a-f0-9]{64}$/.test(pkg.templateFingerprint)
+        || typeof pkg.fileName !== 'string' || !/^[^\\/:*?"<>|\u0000-\u001f]{1,120}\.forgetemplate$/i.test(pkg.fileName)) {
+        throw new Error('The exported Template package failed the host integrity or size checks.');
+      }
+      const encoded = bytes.toString('base64');
+      const chunks: string[] = [];
+      for (let offset = 0; offset < encoded.length; offset += SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS) {
+        chunks.push(encoded.slice(offset, offset + SESSION_TEMPLATE_PACKAGE_CHUNK_CHARACTERS));
+      }
+      peer.sendJson(envelope('template.package.start', {
+        requestId, templateId, templateName: pkg.templateName.slice(0, 120), fileName: pkg.fileName,
+        templateFingerprint: pkg.templateFingerprint, sha256: pkg.sha256, sizeBytes: pkg.sizeBytes, chunkCount: chunks.length,
+      }));
+      for (let index = 0; index < chunks.length; index += 1) {
+        if (peer.closed || this.players.get(player.playerId)?.peer !== peer) return;
+        peer.sendJson(envelope('template.package.chunk', { requestId, index, data: chunks[index] }));
+        if (index < chunks.length - 1) await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    } catch (error) {
+      peer.sendJson(envelope('request.rejected', {
+        requestId, code: 'template-package-failed',
+        reason: error instanceof Error ? error.message.slice(0, 220) : 'The GM could not export this Template.',
       }));
     }
   }

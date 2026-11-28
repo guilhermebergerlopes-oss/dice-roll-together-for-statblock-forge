@@ -1,12 +1,12 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { sha256Hex, secureRandomBytes as randomBytes, secureRandomUUID as randomUUID, toHex } from '../platform/portableCrypto.ts';
 import type { Language } from '../i18n.ts';
 import type { HostStatePersistence, PersistedHostStateV1 } from '../server/persistence.ts';
-import { decryptResumeCredential, encryptResumeCredential, isEncryptedResumeCredential, type EncryptedResumeCredentialV1, type ResumeCredentialPayload } from '../security/resumeCredentialVault.ts';
-import { decryptHostTlsIdentity, encryptHostTlsIdentity, isEncryptedHostTlsIdentity, type EncryptedHostTlsIdentityV1 } from '../security/hostTlsIdentityVault.ts';
+import type { EncryptedResumeCredentialV1, ResumeCredentialPayload } from '../security/resumeCredentialVault.ts';
+import type { EncryptedHostTlsIdentityV1 } from '../security/hostTlsIdentityVault.ts';
 import type { EphemeralTlsIdentity } from '../security/ephemeralTlsIdentity.ts';
 import { isCampaign, makeCampaign, type Campaign, type CampaignPlayer } from '../campaigns/model.ts';
 import { isSharedRollLogEntry, type SharedRollLogEntry } from '../roll-log/model.ts';
-import { decryptSupabaseAuthSession, encryptSupabaseAuthSession, decryptSupabaseVaultValue, encryptSupabaseVaultValue, isEncryptedSupabaseAuthSession, type EncryptedSupabaseAuthSessionV1, type SupabaseAuthSessionPayload } from '../security/supabaseAuthSessionVault.ts';
+import type { EncryptedSupabaseAuthSessionV1, SupabaseAuthSessionPayload } from '../security/supabaseAuthSessionVault.ts';
 
 export interface PersistedSupabasePlayerOutboxItem {
   roomId: string;
@@ -104,9 +104,32 @@ function isCharacterAliasMap(value: unknown): value is Record<string, string> {
 
 function clone<T>(value: T): T { return structuredClone(value); }
 
+function isEncryptedLegacyVaultRecord(value: unknown, maxCiphertext = 22_000): value is EncryptedSupabaseAuthSessionV1 {
+  if (!isRecord(value) || value.version !== 1) return false;
+  const encoded = (item: unknown, min: number, max: number): item is string => typeof item === 'string' && item.length >= min && item.length <= max && /^[A-Za-z0-9_-]+$/.test(item);
+  return encoded(value.salt, 20, 32) && encoded(value.iv, 16, 24)
+    && encoded(value.tag, 20, 24) && encoded(value.ciphertext, 4, maxCiphertext);
+}
+
+function isEncryptedResumeCredentialShape(value: unknown): value is EncryptedResumeCredentialV1 {
+  return isRecord(value) && value.version === 1
+    && typeof value.salt === 'string' && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt)
+    && typeof value.iv === 'string' && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv)
+    && typeof value.tag === 'string' && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag)
+    && typeof value.ciphertext === 'string' && /^[A-Za-z0-9_-]{40,4096}$/.test(value.ciphertext);
+}
+
+function isEncryptedHostTlsIdentityShape(value: unknown): value is EncryptedHostTlsIdentityV1 {
+  return isRecord(value) && value.version === 1
+    && typeof value.salt === 'string' && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt)
+    && typeof value.iv === 'string' && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv)
+    && typeof value.tag === 'string' && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag)
+    && typeof value.ciphertext === 'string' && /^[A-Za-z0-9_-]{40,32768}$/.test(value.ciphertext);
+}
+
 function isSupabaseAuthSessionMap(value: unknown): value is Record<string, EncryptedSupabaseAuthSessionV1> {
   if (!isRecord(value) || Object.keys(value).length > 10) return false;
-  return Object.entries(value).every(([projectUrl, encrypted]) => projectUrl.length <= 300 && isEncryptedSupabaseAuthSession(encrypted));
+  return Object.entries(value).every(([projectUrl, encrypted]) => projectUrl.length <= 300 && isEncryptedLegacyVaultRecord(encrypted));
 }
 
 function isSupabasePlayerOutbox(value: unknown): value is PersistedSupabasePlayerOutboxItem[] {
@@ -192,10 +215,10 @@ export class PluginDataRepository implements HostStatePersistence {
     if (!isCharacterAliasMap(characterAliases)) {
       throw new Error('Dice Roll Together character alias data is invalid. It was not overwritten.');
     }
-    if (resumeCredential !== null && !isEncryptedResumeCredential(resumeCredential)) {
+    if (resumeCredential !== null && !isEncryptedResumeCredentialShape(resumeCredential)) {
       throw new Error('Saved player reconnection credential is invalid. It was not overwritten.');
     }
-    if (hostTlsIdentity !== null && !isEncryptedHostTlsIdentity(hostTlsIdentity)) {
+    if (hostTlsIdentity !== null && !isEncryptedHostTlsIdentityShape(hostTlsIdentity)) {
       throw new Error('Saved GM host TLS identity is invalid. It was not overwritten.');
     }
     if (!isSupabaseAuthSessionMap(supabaseAuthSessions) || !isSupabaseAuthSessionMap(supabaseHostInvites)
@@ -263,6 +286,7 @@ export class PluginDataRepository implements HostStatePersistence {
 
   async saveResumeCredential(payload: Omit<ResumeCredentialPayload, 'savedAt'>, passphrase: string): Promise<void> {
     this.requireLoaded();
+    const { encryptResumeCredential } = await import('../security/resumeCredentialVault.ts');
     const encrypted = await encryptResumeCredential(payload, passphrase);
     await this.update((draft) => { draft.resumeCredential = encrypted; });
   }
@@ -270,6 +294,7 @@ export class PluginDataRepository implements HostStatePersistence {
   async unlockResumeCredential(passphrase: string): Promise<ResumeCredentialPayload | null> {
     this.requireLoaded();
     if (!this.data.resumeCredential) return null;
+    const { decryptResumeCredential } = await import('../security/resumeCredentialVault.ts');
     return decryptResumeCredential(clone(this.data.resumeCredential), passphrase);
   }
 
@@ -285,6 +310,7 @@ export class PluginDataRepository implements HostStatePersistence {
 
   async saveSupabaseAuthSession(projectUrl: string, session: Omit<SupabaseAuthSessionPayload, 'projectUrl' | 'savedAt'>, passphrase: string): Promise<void> {
     this.requireLoaded();
+    const { encryptSupabaseAuthSession } = await import('../security/supabaseAuthSessionVault.ts');
     const encrypted = await encryptSupabaseAuthSession({ ...session, projectUrl }, passphrase);
     await this.update((draft) => { draft.supabaseAuthSessions[projectUrl] = encrypted; });
   }
@@ -293,6 +319,7 @@ export class PluginDataRepository implements HostStatePersistence {
     this.requireLoaded();
     const encrypted = this.data.supabaseAuthSessions[projectUrl];
     if (!encrypted) return null;
+    const { decryptSupabaseAuthSession } = await import('../security/supabaseAuthSessionVault.ts');
     const payload = await decryptSupabaseAuthSession(clone(encrypted), projectUrl, passphrase);
     return { accessToken: payload.accessToken, refreshToken: payload.refreshToken, expiresAt: payload.expiresAt, userId: payload.userId };
   }
@@ -308,6 +335,7 @@ export class PluginDataRepository implements HostStatePersistence {
 
   async saveSupabaseHostInvite(projectUrl: string, invite: unknown, passphrase: string): Promise<void> {
     this.requireLoaded();
+    const { encryptSupabaseVaultValue } = await import('../security/supabaseAuthSessionVault.ts');
     const encrypted = await encryptSupabaseVaultValue(projectUrl, 'host-room-invite', invite, passphrase);
     await this.update((draft) => { draft.supabaseHostInvites[projectUrl] = encrypted; });
   }
@@ -316,6 +344,7 @@ export class PluginDataRepository implements HostStatePersistence {
     this.requireLoaded();
     const encrypted = this.data.supabaseHostInvites[projectUrl];
     if (!encrypted) return null;
+    const { decryptSupabaseVaultValue } = await import('../security/supabaseAuthSessionVault.ts');
     return decryptSupabaseVaultValue<T>(clone(encrypted), projectUrl, 'host-room-invite', passphrase);
   }
 
@@ -342,6 +371,7 @@ export class PluginDataRepository implements HostStatePersistence {
         throw new Error('A player invitation cannot be saved because its room binding or credentials are invalid.');
       }
     }
+    const { encryptSupabaseVaultValue } = await import('../security/supabaseAuthSessionVault.ts');
     const encrypted = await encryptSupabaseVaultValue(projectUrl, 'issued-player-invites', { roomId, invites }, passphrase);
     await this.update((draft) => { draft.supabaseIssuedInvites[projectUrl] = encrypted; });
   }
@@ -350,6 +380,7 @@ export class PluginDataRepository implements HostStatePersistence {
     this.requireLoaded();
     const encrypted = this.data.supabaseIssuedInvites[projectUrl];
     if (!encrypted) return null;
+    const { decryptSupabaseVaultValue } = await import('../security/supabaseAuthSessionVault.ts');
     const payload = await decryptSupabaseVaultValue<unknown>(clone(encrypted), projectUrl, 'issued-player-invites', passphrase);
     if (!isRecord(payload) || payload.roomId !== roomId || !Array.isArray(payload.invites) || payload.invites.length > 24) {
       throw new Error('The saved player invitation list does not match the resumed room.');
@@ -540,7 +571,7 @@ export class PluginDataRepository implements HostStatePersistence {
     const bytes = randomBytes(12);
     const rawCode = Array.from(bytes, (byte) => alphabet[byte & 31]).join('');
     const code = `${rawCode.slice(0, 4)}-${rawCode.slice(4, 8)}-${rawCode.slice(8, 12)}`;
-    const hash = createHash('sha256').update(rawCode, 'utf8').digest('hex');
+    const hash = sha256Hex(rawCode);
     await this.update((draft) => {
       const campaign = draft.campaigns.find((item) => item.id === campaignId);
       if (!campaign) throw new Error('The selected campaign no longer exists.');
@@ -577,7 +608,7 @@ export class PluginDataRepository implements HostStatePersistence {
       || !sessionDisplayName.trim() || sessionDisplayName.length > 64) {
       throw new Error('The campaign return code or player session identity is invalid.');
     }
-    const hash = createHash('sha256').update(normalized, 'utf8').digest('hex');
+    const hash = sha256Hex(normalized);
     let claimed: { campaignId: string; campaignName: string; campaignPlayerId: string; playerName: string; previousPlayerId: string | null; firstCampaignEntry: boolean } | null = null;
     await this.update((draft) => {
       if (!activeCampaignId) throw new Error('The GM is not hosting a campaign right now.');
@@ -621,6 +652,7 @@ export class PluginDataRepository implements HostStatePersistence {
 
   async saveHostTlsIdentity(identity: EphemeralTlsIdentity, passphrase: string): Promise<void> {
     this.requireLoaded();
+    const { encryptHostTlsIdentity } = await import('../security/hostTlsIdentityVault.ts');
     const encrypted = await encryptHostTlsIdentity(identity, passphrase);
     await this.update((draft) => { draft.hostTlsIdentity = encrypted; });
   }
@@ -628,6 +660,7 @@ export class PluginDataRepository implements HostStatePersistence {
   async unlockHostTlsIdentity(passphrase: string): Promise<EphemeralTlsIdentity | null> {
     this.requireLoaded();
     if (!this.data.hostTlsIdentity) return null;
+    const { decryptHostTlsIdentity } = await import('../security/hostTlsIdentityVault.ts');
     return decryptHostTlsIdentity(clone(this.data.hostTlsIdentity), passphrase);
   }
 
