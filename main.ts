@@ -941,7 +941,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
         referenceValues: prepared.referenceValues, localCharacterPath: characterPath,
         ...(requestedAdvantage ? { requestedAdvantage } : {}),
       });
-      new Notice(`Rolagem “${prepared.label}” publicada na sessão.`);
+      new Notice(`${t('Published to the session:', this.settings.language)} “${prepared.label}”.`);
       return true;
     }
 
@@ -971,7 +971,7 @@ export default class DiceRollTogetherPlugin extends Plugin {
       ...(requestedAdvantage ? { requestedAdvantage } : {}),
       templateId: contract.templateId, templateFingerprint: contract.fingerprint, localCharacterPath: characterPath,
     });
-    new Notice(`Rolagem “${linkFormula}” publicada na sessão.`);
+    new Notice(`${t('Published to the session:', this.settings.language)} “${linkFormula}”.`);
     return true;
     } finally {
       closeWaiting?.();

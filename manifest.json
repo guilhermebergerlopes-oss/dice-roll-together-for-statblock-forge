@@ -1,7 +1,7 @@
 {
   "id": "dice-roll-together-for-statblock-forge",
   "name": "Dice Roll Together for Statblock Forge",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "minAppVersion": "1.8.7",
   "description": "An independent shared dice and Rest plugin for Statblock Forge characters, with LAN hosting and online sessions through the GM’s Supabase BYOS project.",
   "author": "Community developer",

@@ -32,6 +32,7 @@ import type { RelayAgentSnapshot } from '../relay/relayAgentClient.ts';
 import type { PlayerRelayConfig } from '../relay/playerRelayTunnel.ts';
 import { listAllTemplateRollContractDescriptors, MAX_SESSION_TEMPLATE_COUNT } from '../integration/statblock-forge/templateSelection.ts';
 import { LiveRefreshScheduler } from './liveRefreshScheduler.ts';
+import { buildGmDicePoolRefreshSignature } from './gmDicePoolRefreshSignature.ts';
 import { getOrCreateRestDraft } from './restDraftCache.ts';
 import { classifyVaultRefresh, type VaultChangeKind } from './vaultRefreshSignals.ts';
 import { showRollWaitingOverlay } from '../ui/rollWaitingOverlay.ts';
@@ -465,6 +466,27 @@ export class DiceTogetherView extends ItemView {
       state: player.state, role: player.role, playerId: player.playerId,
       reason: player.reason, notice: player.notice,
     };
+    if (this.activeTab === 'dice-pool' && !this.options.isMobile && this.sessionMode === 'host') {
+      const host = this.options.hostServer;
+      const snapshot = host.getSnapshot();
+      const trustedTemplates = snapshot.running
+        ? host.getTrustedTemplateContracts().map((item) => ({
+          templateId: item.templateId,
+          fingerprint: item.fingerprint,
+          diceSetFingerprint: item.diceSetFingerprint,
+          diceSetAvailable: item.diceSetAvailable,
+        }))
+        : [];
+      return buildGmDicePoolRefreshSignature({
+        sessionMode: this.sessionMode,
+        isMobile: this.options.isMobile,
+        language: this.language,
+        hostRunning: snapshot.running,
+        sessionId: snapshot.sessionId,
+        forgeAvailable: Boolean(this.options.getForgeApi()),
+        trustedTemplates,
+      });
+    }
     if (this.activeTab === 'rest') {
       const playerRestEvents = this.options.playerClient.getRestLog();
       const hostRestEvents = this.options.hostServer.getSnapshot().running ? this.options.hostServer.getRestLog() : [];
@@ -529,7 +551,12 @@ export class DiceTogetherView extends ItemView {
   private checkForAutomaticRefresh(force = false): void {
     if (!this.viewOpen) return;
     const signature = this.captureUiSignature();
-    if (!force && signature === this.lastUiSignature) return;
+    const preserveGmDicePoolForm = this.activeTab === 'dice-pool'
+      && !this.options.isMobile && this.sessionMode === 'host';
+    // Host protocol events are intentionally broad. While the GM is editing a
+    // manual pool, ignore those events unless the host session, Forge API,
+    // language, or trusted Template catalog actually changed.
+    if (signature === this.lastUiSignature && (!force || preserveGmDicePoolForm)) return;
     this.lastUiSignature = signature;
     if (this.activeTab === 'rest' && [...this.restDraftsByCharacter.values()].some((draft) => draft.busy)) {
       this.autoRefreshPending = true;

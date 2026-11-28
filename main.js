@@ -9052,6 +9052,7 @@ var strings = {
   "Multiplier / divisor": { en: "Multiplier / divisor", "pt-BR": "Multiplicador / divisor" },
   "Forge character": { en: "Forge character", "pt-BR": "Personagem do Forge" },
   "Roll label": { en: "Roll label", "pt-BR": "Nome da rolagem" },
+  "Published to the session:": { en: "Published to the session:", "pt-BR": "Publicada na sess\xE3o:" },
   "Visibility": { en: "Visibility", "pt-BR": "Visibilidade" },
   "Public": { en: "Public", "pt-BR": "P\xFAblica" },
   "Private (you and GM)": { en: "Private (you and GM)", "pt-BR": "Privada (voc\xEA e o GM)" },
@@ -9496,6 +9497,20 @@ var LiveRefreshScheduler = class {
   }
 };
 
+// src/views/gmDicePoolRefreshSignature.ts
+function buildGmDicePoolRefreshSignature(input) {
+  const trustedTemplates = [...input.trustedTemplates].map((item) => [item.templateId, item.fingerprint, item.diceSetFingerprint, item.diceSetAvailable]).sort(([left], [right]) => left.localeCompare(right));
+  return JSON.stringify({
+    sessionMode: input.sessionMode,
+    isMobile: input.isMobile,
+    language: input.language,
+    hostRunning: input.hostRunning,
+    sessionId: input.sessionId,
+    forgeAvailable: input.forgeAvailable,
+    trustedTemplates
+  });
+}
+
 // src/views/restDraftCache.ts
 function getOrCreateRestDraft(drafts, characterId, definitionSignature, validButtonIds, create) {
   const current = drafts.get(characterId);
@@ -9898,6 +9913,25 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
       reason: player.reason,
       notice: player.notice
     };
+    if (this.activeTab === "dice-pool" && !this.options.isMobile && this.sessionMode === "host") {
+      const host2 = this.options.hostServer;
+      const snapshot2 = host2.getSnapshot();
+      const trustedTemplates = snapshot2.running ? host2.getTrustedTemplateContracts().map((item) => ({
+        templateId: item.templateId,
+        fingerprint: item.fingerprint,
+        diceSetFingerprint: item.diceSetFingerprint,
+        diceSetAvailable: item.diceSetAvailable
+      })) : [];
+      return buildGmDicePoolRefreshSignature({
+        sessionMode: this.sessionMode,
+        isMobile: this.options.isMobile,
+        language: this.language,
+        hostRunning: snapshot2.running,
+        sessionId: snapshot2.sessionId,
+        forgeAvailable: Boolean(this.options.getForgeApi()),
+        trustedTemplates
+      });
+    }
     if (this.activeTab === "rest") {
       const playerRestEvents = this.options.playerClient.getRestLog();
       const hostRestEvents = this.options.hostServer.getSnapshot().running ? this.options.hostServer.getRestLog() : [];
@@ -9965,7 +9999,8 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
   checkForAutomaticRefresh(force = false) {
     if (!this.viewOpen) return;
     const signature = this.captureUiSignature();
-    if (!force && signature === this.lastUiSignature) return;
+    const preserveGmDicePoolForm = this.activeTab === "dice-pool" && !this.options.isMobile && this.sessionMode === "host";
+    if (signature === this.lastUiSignature && (!force || preserveGmDicePoolForm)) return;
     this.lastUiSignature = signature;
     if (this.activeTab === "rest" && [...this.restDraftsByCharacter.values()].some((draft) => draft.busy)) {
       this.autoRefreshPending = true;
@@ -17641,7 +17676,7 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
           localCharacterPath: characterPath,
           ...requestedAdvantage ? { requestedAdvantage } : {}
         });
-        new Notice(`Rolagem \u201C${prepared.label}\u201D publicada na sess\xE3o.`);
+        new Notice(`${t("Published to the session:", this.settings.language)} \u201C${prepared.label}\u201D.`);
         return true;
       }
       const field = contract.fields.find((item) => item.key === fieldKey);
@@ -17678,7 +17713,7 @@ var DiceRollTogetherPlugin = class extends import_obsidian2.Plugin {
         templateFingerprint: contract.fingerprint,
         localCharacterPath: characterPath
       });
-      new Notice(`Rolagem \u201C${linkFormula}\u201D publicada na sess\xE3o.`);
+      new Notice(`${t("Published to the session:", this.settings.language)} \u201C${linkFormula}\u201D.`);
       return true;
     } finally {
       closeWaiting?.();

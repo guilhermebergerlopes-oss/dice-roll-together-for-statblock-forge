@@ -347,8 +347,12 @@ input.drt-input[type="number"] { max-width: 220px; }
 }
 @media (max-width: 600px) {
   .drt-workspace {
-    padding: 12px 12px calc(136px + env(safe-area-inset-bottom, 0px));
-    scroll-padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+    /* Reserve room for Obsidian Mobile's bottom navigation/tool rows. The
+       padding creates real scrollable space; scroll-padding keeps focused
+       controls clear of the same chrome when the keyboard or focus moves. */
+    --drt-mobile-bottom-clearance: 200px;
+    padding: 12px 12px calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
   }
   .drt-header { margin-bottom: 13px; }
   .drt-tabs, .drt-session-modes { width: 100%; border-radius: 12px; }

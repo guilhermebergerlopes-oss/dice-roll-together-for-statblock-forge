@@ -359,6 +359,7 @@ const strings: Record<string, { en: string; 'pt-BR': string }> = {
   'Multiplier / divisor': { en: 'Multiplier / divisor', 'pt-BR': 'Multiplicador / divisor' },
   'Forge character': { en: 'Forge character', 'pt-BR': 'Personagem do Forge' },
   'Roll label': { en: 'Roll label', 'pt-BR': 'Nome da rolagem' },
+  'Published to the session:': { en: 'Published to the session:', 'pt-BR': 'Publicada na sessão:' },
   'Visibility': { en: 'Visibility', 'pt-BR': 'Visibilidade' },
   'Public': { en: 'Public', 'pt-BR': 'Pública' },
   'Private (you and GM)': { en: 'Private (you and GM)', 'pt-BR': 'Privada (você e o GM)' },
