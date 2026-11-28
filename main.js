@@ -10189,17 +10189,19 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
     root.append(card);
     const host = node("div", "drt-forge-character-host");
     host.setAttribute("aria-label", t("Character statblock", this.language));
+    const surfaceHost = node("div", "drt-forge-character-mount");
+    host.append(surfaceHost);
     root.append(host);
     try {
-      const mounted = await api.mountCharacterStatblock(selected.id, host);
-      if (!host.isConnected) {
+      const mounted = await api.mountCharacterStatblock(selected.id, surfaceHost);
+      if (!host.isConnected || !surfaceHost.isConnected) {
         await mounted.dispose();
         return;
       }
       this.playerCharacterMount = mounted;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      host.append(node("p", "drt-error-line", `${t("Could not render the Forge character:", this.language)} ${message}`));
+      surfaceHost.append(node("p", "drt-error-line", `${t("Could not render the Forge character:", this.language)} ${message}`));
     }
   }
   async renderSession(root) {

@@ -9,7 +9,7 @@ Shared dice, Rest and campaign tools for Statblock Forge.
 - Campaign return codes that identify returning players.
 - Manual dice pools for connected players and the active GM host, Set Dice rules, supported advantage/disadvantage and queued Add to Next Roll modifiers. GM rolls can be shared publicly or kept GM-only.
 - Optional Statblock Forge integration with Atlas DiceTool/Local Player View support.
-- Embedded **My character** view for connected players, mounting the approved local Forge statblock through the Forge API v3.
+- Embedded **My character** view for connected players, mounting the selected local Forge statblock through the Forge API v3; GM approval remains required only for session rolls and Rest.
 
 ## Formula and Atlas compatibility
 - Forge resolves character Field references first, including Number/Rating formulas and Checkbox, Selection, Counter and Table values.

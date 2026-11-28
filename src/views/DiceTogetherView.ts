@@ -787,19 +787,27 @@ export class DiceTogetherView extends ItemView {
       card.append(node('p', 'drt-warning', t('This character or its Template differs from the version approved by the GM. The sheet can be viewed, but Dice Field rolls may require renewed approval.', this.language)));
     }
     root.append(card);
+    // Keep the viewport frame and Forge's own render host as separate elements.
+    // StatblockRenderSurface adds `statblock-forge__render-host` to the exact
+    // container passed to mountCharacterStatblock(); the DRT sizing rule expects
+    // that element to be a direct child of this outer frame. Passing `host`
+    // itself used to merge both roles, so the child sizing rule never matched on
+    // Mobile and the renderer could end up with no usable layout height.
     const host = node('div', 'drt-forge-character-host');
     host.setAttribute('aria-label', t('Character statblock', this.language));
+    const surfaceHost = node('div', 'drt-forge-character-mount');
+    host.append(surfaceHost);
     root.append(host);
     try {
-      const mounted = await api.mountCharacterStatblock(selected.id, host);
-      if (!host.isConnected) {
+      const mounted = await api.mountCharacterStatblock(selected.id, surfaceHost);
+      if (!host.isConnected || !surfaceHost.isConnected) {
         await mounted.dispose();
         return;
       }
       this.playerCharacterMount = mounted;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      host.append(node('p', 'drt-error-line', `${t('Could not render the Forge character:', this.language)} ${message}`));
+      surfaceHost.append(node('p', 'drt-error-line', `${t('Could not render the Forge character:', this.language)} ${message}`));
     }
   }
 

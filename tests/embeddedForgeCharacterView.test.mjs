@@ -15,7 +15,7 @@ test('connected players get an embedded character tab that can also show the loc
   assert.match(source, /templateFingerprint === profile\.templateFingerprint/);
   assert.match(source, /const explicitlySelected = character\.id === preferredLocalId/);
   assert.match(source, /if \(!profile && !explicitlySelected\) continue/);
-  assert.match(source, /mountCharacterStatblock\(selected\.id, host\)/);
+  assert.match(source, /mountCharacterStatblock\(selected\.id, surfaceHost\)/);
   const renderMethod = source.slice(source.indexOf('private async renderPlayerCharacter'), source.indexOf('private async renderSession'));
   assert.doesNotMatch(renderMethod, /if \(approvedProfiles\.length === 0\)[\s\S]{0,300}?return;/);
   assert.match(renderMethod, /approved session authority is not required for local rendering|Viewing a local statblock must not depend on a remote GM approval/);
@@ -48,4 +48,17 @@ test('Mobile character discovery tolerates device-local aliases only for a uniqu
   assert.match(source, /nameMatches\.length === 1/);
   assert.match(source, /matchedByName/);
   assert.match(source, /unique exact name \+ Template pair/);
+});
+
+
+test('embedded Forge renderer receives its own sized child host inside the DRT viewport frame', async () => {
+  const source = await readFile(viewPath, 'utf8');
+  const styles = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  const renderMethod = source.slice(source.indexOf('private async renderPlayerCharacter'), source.indexOf('private async renderSession'));
+  assert.match(renderMethod, /const host = node\('div', 'drt-forge-character-host'\)/);
+  assert.match(renderMethod, /const surfaceHost = node\('div', 'drt-forge-character-mount'\)/);
+  assert.match(renderMethod, /host\.append\(surfaceHost\)/);
+  assert.match(renderMethod, /mountCharacterStatblock\(selected\.id, surfaceHost\)/);
+  assert.match(styles, /\.drt-forge-character-host > \.statblock-forge__render-host\s*\{[\s\S]*?height: 100%/);
+  assert.match(styles, /\.drt-forge-character-host > \.statblock-forge__render-host > \.statblock-forge__render-view/);
 });
