@@ -13,6 +13,14 @@
   overflow-x: hidden;
 }
 
+/* Keep DRT controls at their authored CSS dimensions in mobile WebViews.
+   The same text-size inflation can make identical form fields look larger or
+   smaller than their Desktop counterparts depending on device viewport. */
+.drt-workspace.is-mobile {
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
 .drt-workspace *,
 .drt-workspace *::before,
 .drt-workspace *::after { box-sizing: border-box; }
@@ -366,6 +374,31 @@ input.drt-input[type="number"] { max-width: 220px; }
   .drt-player-row { align-items: flex-start; }
   .drt-roll-entry-heading { align-items: flex-start; }
   .drt-submit-character-approval { margin-bottom: 12px; scroll-margin-bottom: calc(320px + env(safe-area-inset-bottom, 0px)); }
+
+  /* Match Desktop field height, padding and typography while using all of the
+     narrower Mobile panel width. Number inputs previously kept a 220px cap. */
+  .drt-workspace.is-mobile .drt-field { width: 100%; min-width: 0; }
+  .drt-workspace.is-mobile .drt-field > .drt-input,
+  .drt-workspace.is-mobile .drt-field > .drt-select,
+  .drt-workspace.is-mobile input.drt-input[type="number"],
+  .drt-workspace.is-mobile textarea.drt-input {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    max-width: none;
+    min-height: 37px;
+    padding: 8px 10px;
+    font-size: 0.9rem;
+    line-height: normal;
+  }
+  /* Keep number controls at the same 220px cap used by Desktop rather than
+     allowing the generic mobile full-width rule to enlarge them. */
+  .drt-workspace.is-mobile input.drt-input[type="number"] { max-width: 220px; }
+  .drt-workspace.is-mobile textarea.drt-input {
+    min-height: 76px;
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
 }
 
 /* Atlas-style click-to-build dice pool for ordinary player rolls. */

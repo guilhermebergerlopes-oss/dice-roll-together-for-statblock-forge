@@ -10069,6 +10069,7 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
     await this.disposePlayerCharacterMount();
     root.empty();
     root.addClass("drt-workspace");
+    root.classList.toggle("is-mobile", this.options.isMobile);
     const header = node("div", "drt-header");
     const headerRow = node("div", "drt-header-row");
     headerRow.append(

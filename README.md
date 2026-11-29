@@ -2,6 +2,8 @@
 
 Shared dice, Rest and campaign tools for Statblock Forge.
 
+See [Release Notes 0.2.4](RELEASE-NOTES-0.2.4.md) for this update.
+
 ## Features
 - GM-hosted LAN and online sessions (Supabase BYOS; optional self-hosted WSS relay).
 - GM-authoritative rolls, Rest, Resources and Counters.
