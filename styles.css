@@ -345,12 +345,15 @@ input.drt-input[type="number"] { max-width: 220px; }
   .drt-content { gap: 16px; }
   .drt-panel { padding: 19px 21px; }
 }
+/* Keep the character approval action comfortably clear of mobile chrome. */
+.drt-submit-character-approval { scroll-margin-bottom: 320px; }
+
 @media (max-width: 600px) {
   .drt-workspace {
     /* Reserve room for Obsidian Mobile's bottom navigation/tool rows. The
        padding creates real scrollable space; scroll-padding keeps focused
        controls clear of the same chrome when the keyboard or focus moves. */
-    --drt-mobile-bottom-clearance: 200px;
+    --drt-mobile-bottom-clearance: 320px;
     padding: 12px 12px calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
     scroll-padding-bottom: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
   }
@@ -362,6 +365,7 @@ input.drt-input[type="number"] { max-width: 220px; }
   .drt-actions-row .drt-button { flex: 1 1 auto; }
   .drt-player-row { align-items: flex-start; }
   .drt-roll-entry-heading { align-items: flex-start; }
+  .drt-submit-character-approval { margin-bottom: 12px; scroll-margin-bottom: calc(320px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Atlas-style click-to-build dice pool for ordinary player rolls. */

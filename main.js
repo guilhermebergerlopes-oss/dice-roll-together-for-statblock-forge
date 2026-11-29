@@ -12765,7 +12765,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
               }
               await this.render();
             })();
-          }, "drt-button drt-button-small");
+          }, "drt-button drt-button-small drt-submit-character-approval");
           submitSheet.disabled = submission?.state === "preparing" || submission?.state === "pending";
           row.append(submitSheet, status);
         } else if (!hasRestApproval) {

@@ -1,4 +1,4 @@
-# Dice Roll Together 0.2.3
+# Dice Roll Together 0.2.4
 
 Shared dice, Rest and campaign tools for Statblock Forge.
 
