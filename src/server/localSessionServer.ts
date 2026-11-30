@@ -12,7 +12,8 @@ import { parseForgeDiceFormula } from '../core/formula/parser.ts';
 import { applyRequestedAdvantage, isRequestedAdvantage, type RequestedAdvantage } from '../core/formula/advantage.ts';
 import type { RolledFormula } from '../core/formula/types.ts';
 import { rollForgeFormula, rollForgeFormulaWithDiceSet } from '../core/formula/roller.ts';
-import { buildManualDicePoolFormula } from '../core/formula/dicePool.ts';
+import { evaluatePostRollRules, type PostRollRule } from '../core/formula/postRoll.ts';
+import { applyManualDicePoolSetDiceAppearance, buildManualDicePoolFormula } from '../core/formula/dicePool.ts';
 import { RollLogStore, isRollVisibility, type SharedRollLogEntry } from '../roll-log/model.ts';
 import { PROTOCOL_VERSION, type ProtocolEnvelope } from './protocol/messages.ts';
 import { RestSessionAuthority, RestStateApprovalRequiredError, type RemoteRestRequest, type PreparedRemoteRest, type CommittedRemoteRest, type RestStateApprovalProposal, type RestCharacterDirectoryEntry, type ForOthersGrant, type ForOthersParticipantDelivery, type PreparedForOthersRemoteRest, type PendingRestOperationSummary } from './rest/restSessionAuthority.ts';
@@ -1545,6 +1546,7 @@ export class LocalSessionServer {
       diceSet: trustedTemplate.diceSet,
       visibility,
       sendToAtlas: true,
+      ...(field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}),
     });
   }
 
@@ -1569,15 +1571,15 @@ export class LocalSessionServer {
     const characterId = input.characterId.trim();
     const characterName = cleanDisplayName(input.characterName) ?? characterId;
     const label = cleanDisplayName(input.label) ?? 'Dice Pool';
-    const formula = buildManualDicePoolFormula(input.dicePool, input.modifier ?? 0, input.options);
-    const parsed = parseForgeDiceFormula(formula);
-    if (!parsed.ok) throw new Error(`Invalid custom dice pool: ${parsed.message}`);
-
     let diceSet: ForgeTemplateDiceSetContract | undefined;
     if (input.templateId) {
       const trusted = this.verifiedCharacters.getTrustedTemplate(input.templateId);
       if (trusted && isForgeTemplateDiceSet(trusted.diceSet)) diceSet = trusted.diceSet;
     }
+    const formula = buildManualDicePoolFormula(input.dicePool, input.modifier ?? 0, input.options, diceSet?.dice);
+    const parsed = parseForgeDiceFormula(formula);
+    if (!parsed.ok) throw new Error(`Invalid custom dice pool: ${parsed.message}`);
+
     if (parsed.requestedAdvantage && !diceSet) {
       throw new Error('Advantage/Disadvantage requires a Dice Set from a Template enabled for this session.');
     }
@@ -1614,7 +1616,7 @@ export class LocalSessionServer {
     if (typeof input.requestId !== 'string' || input.requestId.length < 1 || input.requestId.length > 100
       || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName)
       || typeof input.fieldKey !== 'string' || !input.fieldKey.trim() || input.fieldKey.length > 100
-      || typeof input.formula !== 'string' || !input.formula.trim() || input.formula.length > 500
+      || typeof input.formula !== 'string' || !input.formula.trim() || input.formula.length > 5000
       || typeof input.templateId !== 'string' || !input.templateId.trim() || input.templateId.length > 128
       || !/^[a-f0-9]{64}$/.test(input.templateFingerprint)
       || (input.prependTemplateDefaultDice !== undefined && typeof input.prependTemplateDefaultDice !== 'boolean')
@@ -1706,6 +1708,7 @@ export class LocalSessionServer {
       visibility: 'public',
       sendToAtlas: true,
       localCharacterPath: input.localCharacterPath,
+      ...(field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}),
     });
     const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
     if (!entry) throw new Error('The GM host did not publish the Forge Dice Field roll.');
@@ -1719,7 +1722,7 @@ export class LocalSessionServer {
     input: {
       characterId: string; characterName: string; label: string; formula: string;
       diceSet?: ForgeTemplateDiceSetContract; visibility: import('../roll-log/model.ts').RollVisibility;
-      sendToAtlas?: boolean; localCharacterPath?: string; presentation?: 'custom-dice-pool';
+      sendToAtlas?: boolean; localCharacterPath?: string; presentation?: 'custom-dice-pool'; postRollRules?: PostRollRule[];
     },
   ): Promise<void> {
     if (player.processedRollRequestIds.has(requestId) || this.rollLog.list().some((entry) => entry.requestId === requestId)) {
@@ -1757,7 +1760,18 @@ export class LocalSessionServer {
           characterName: input.characterName, fieldLabel: input.label, localCharacterPath: input.localCharacterPath,
         })
         : null;
+      const wasResolvedByAtlas = result !== null;
       if (!result) result = input.diceSet ? rollForgeFormulaWithDiceSet(input.formula, input.diceSet) : rollForgeFormula(input.formula);
+      if (input.diceSet && (!wasResolvedByAtlas || input.presentation === 'custom-dice-pool')) {
+        // The local roller assigns a Set Dice look per formula term. A single
+        // term such as 2d12 can represent Hope + Fear, so restore trusted
+        // identity per die for every local Set Dice roll, including private
+        // and GM-only Dice Fields. Custom pools also normalize Atlas results.
+        result = applyManualDicePoolSetDiceAppearance(result, input.diceSet);
+      }
+      if (input.postRollRules?.length) {
+        result = { ...result, postRoll: evaluatePostRollRules(result.rolls, input.postRollRules) };
+      }
     } catch (error) {
       peer?.sendJson(envelope('request.rejected', { requestId, reason: error instanceof Error ? error.message.slice(0, 200) : 'The formula could not be rolled.' }));
       if (!peer) throw error;
@@ -2318,6 +2332,22 @@ export class LocalSessionServer {
         requestId, code: 'dice-set-advantage-unsupported',
         reason: `The selected ${diceSet.name} Dice Set does not define ${requestedAdvantage}.`,
       }));
+      return;
+    }
+    // Rebuild with the GM-authoritative Set Dice groups. Splitting repeated
+    // face sizes into separate terms preserves each named die's appearance.
+    try {
+      formula = buildManualDicePoolFormula(payload.dicePool, payload.modifier ?? 0, payload.options, diceSet?.dice);
+    } catch (error) {
+      peer.sendJson(envelope('request.rejected', {
+        requestId, code: 'invalid-dice-pool',
+        reason: error instanceof Error ? error.message.slice(0, 200) : 'The dice pool is invalid.',
+      }));
+      return;
+    }
+    const finalFormula = parseForgeDiceFormula(formula);
+    if (!finalFormula.ok) {
+      peer.sendJson(envelope('request.rejected', { requestId, code: 'invalid-dice-pool', reason: finalFormula.message }));
       return;
     }
     await this.executeRoll(peer, player, requestId, { characterId, characterName, label, formula, ...(diceSet ? { diceSet } : {}), visibility, sendToAtlas: true, presentation: 'custom-dice-pool' });

@@ -16,10 +16,11 @@ test('Supabase mobile player transport reconnects after app foreground instead o
   assert.doesNotMatch(transport, /socket\.close\(1011, 'Supabase Realtime disconnected/);
 });
 
-test('Mobile DRT workspace reserves 320px of scrollable clearance below Obsidian bottom controls', async () => {
+test('Mobile DRT reserves 560px after tab content so custom roll controls clear Obsidian bottom controls', async () => {
   const styles = await read('../styles.css');
-  assert.match(styles, /--drt-mobile-bottom-clearance: 320px/);
-  assert.match(styles, /padding: 12px 12px calc\(var\(--drt-mobile-bottom-clearance\) \+ env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(styles, /--drt-mobile-bottom-clearance: 560px/);
+  assert.match(styles, /padding-bottom: 12px !important/);
+  assert.match(styles, /\.drt-workspace\.is-mobile \.drt-content::after/);
   assert.match(styles, /scroll-padding-bottom: calc\(var\(--drt-mobile-bottom-clearance\) \+ env\(safe-area-inset-bottom, 0px\)\)/);
 });
 
@@ -28,6 +29,6 @@ test('character approval action has dedicated mobile scroll clearance', async ()
   const styles = await read('../styles.css');
   const view = await read('../src/views/DiceTogetherView.ts');
   assert.match(view, /drt-submit-character-approval/);
-  assert.match(styles, /\.drt-submit-character-approval \{ scroll-margin-bottom: 320px; \}/);
-  assert.match(styles, /drt-submit-character-approval \{ margin-bottom: 12px; scroll-margin-bottom: calc\(320px \+ env\(safe-area-inset-bottom, 0px\)\); \}/);
+  assert.match(styles, /\.drt-workspace\.is-mobile \.drt-submit-character-approval,[\s\S]*?\.drt-workspace\.is-mobile \.drt-roll-dice-submit \{ scroll-margin-bottom: calc\(var\(--drt-mobile-bottom-clearance\)/);
+  assert.match(styles, /drt-submit-character-approval \{ margin-bottom: 12px; \}/);
 });

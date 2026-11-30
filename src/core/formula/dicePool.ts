@@ -1,4 +1,7 @@
 /** Structured dice-pool input for ordinary rolls. The host constructs the formula. */
+import type { ForgeTemplateDiceSetContract } from '../../integration/statblock-forge/templateContracts.ts';
+import type { RolledFormula } from './types.ts';
+
 export const MANUAL_DIE_TYPES = [4, 6, 8, 10, 12, 20, 100, '%', 'F'] as const;
 export type ManualDieType = number | '%' | 'F';
 export type ManualDicePool = Partial<Record<ManualDieType, number>>;
@@ -151,24 +154,58 @@ export function buildManualDicePoolFormula(
   value: unknown,
   modifier: unknown = 0,
   rawOptions?: unknown,
+  diceSetGroups?: readonly { count: number; sides: number }[],
 ): string {
   const pool = normalizeManualDicePool(value);
   if (!Number.isSafeInteger(modifier) || Number(modifier) < -MAX_MANUAL_POOL_MODIFIER || Number(modifier) > MAX_MANUAL_POOL_MODIFIER) {
     throw new Error(`The modifier must be a whole number between -${MAX_MANUAL_POOL_MODIFIER} and ${MAX_MANUAL_POOL_MODIFIER}.`);
   }
   const options = normalizeOptions(rawOptions, pool);
-  const terms = getManualDicePoolTypes(pool)
-    .map((type) => {
-      let term = `${pool[type]}${dieToken(type)}`;
-      if (options.targetDie === type) {
-        if (options.label) term += `[${options.label}]`;
-        if (options.reroll) term += `r${options.reroll.mode === 'once' ? 'o' : 'r'}${options.reroll.operator === '=' ? '' : options.reroll.operator}${options.reroll.value}`;
-        if (options.explode) term += `x${options.explode.mode === 'once' ? 'o' : ''}${options.explode.operator}${options.explode.value}`;
-        if (options.keepDrop) term += `${options.keepDrop.mode === 'keep' ? 'k' : 'd'}${options.keepDrop.end === 'highest' ? 'h' : 'l'}${options.keepDrop.count}`;
-        if (options.tally) term += `c${options.tally.mode === 'successes' ? 's' : 'f'}${options.tally.operator}${options.tally.value}`;
+  const terms: string[] = [];
+  const types = getManualDicePoolTypes(pool);
+  const remaining = new Map<ManualDieType, number>(types.map((type) => [type, pool[type] ?? 0]));
+  const emitted = new Set<ManualDieType>();
+  const appendTerm = (type: ManualDieType, count: number, decorate: boolean): void => {
+    let term = `${count}${dieToken(type)}`;
+    if (decorate && options.targetDie === type) {
+      if (options.label) term += `[${options.label}]`;
+      if (options.reroll) term += `r${options.reroll.mode === 'once' ? 'o' : 'r'}${options.reroll.operator === '=' ? '' : options.reroll.operator}${options.reroll.value}`;
+      if (options.explode) term += `x${options.explode.mode === 'once' ? 'o' : ''}${options.explode.operator}${options.explode.value}`;
+      if (options.keepDrop) term += `${options.keepDrop.mode === 'keep' ? 'k' : 'd'}${options.keepDrop.end === 'highest' ? 'h' : 'l'}${options.keepDrop.count}`;
+      if (options.tally) term += `c${options.tally.mode === 'successes' ? 's' : 'f'}${options.tally.operator}${options.tally.value}`;
+    }
+    terms.push(term);
+  };
+
+  // Emit default Set Dice groups in the exact order authored by the GM.
+  // This order is how Atlas/Forge associates each formula term with its
+  // visual identity (for example Hope and Fear can both be d12s).
+  for (const group of diceSetGroups ?? []) {
+    const type = group.sides as ManualDieType;
+    const available = remaining.get(type) ?? 0;
+    if (available <= 0) continue;
+    if (options.targetDie === type && options.keepDrop) {
+      // Keep/drop is a single operation over all selected dice of this face
+      // size. Do not split that target into several independently kept terms.
+      if (!emitted.has(type)) {
+        appendTerm(type, available, true);
+        remaining.set(type, 0);
+        emitted.add(type);
       }
-      return term;
-    });
+      continue;
+    }
+    const allocated = Math.min(available, group.count);
+    if (allocated > 0) {
+      appendTerm(type, allocated, true);
+      remaining.set(type, available - allocated);
+    }
+  }
+
+  // Add dice not represented by the selected Set Dice groups afterwards.
+  for (const type of types) {
+    const count = remaining.get(type) ?? 0;
+    if (count > 0) appendTerm(type, count, true);
+  }
   const bonus = Number(modifier);
   if (bonus > 0) terms.push(String(bonus));
   else if (bonus < 0) terms.push(String(bonus));
@@ -177,6 +214,66 @@ export function buildManualDicePoolFormula(
   if (options.advantage) formula += ` ${options.advantage === 'advantage' ? 'adv' : 'dis'}`;
   if (formula.length > 500) throw new Error('The dice-pool options create an expression that is too long.');
   return formula;
+}
+
+/**
+ * Restores the GM-trusted Set Dice identity on each matching base die.
+ * Keep/Drop and Dice Fields can contain one multi-count term for multiple
+ * named dice with the same face count (e.g. Hope d12 + Fear d12). The local
+ * roller assigns one look per formula term, not per die, so the authoritative
+ * group identity must be restored on the individual result objects afterward.
+ */
+export function applyManualDicePoolSetDiceAppearance(
+  result: RolledFormula,
+  diceSet: Pick<ForgeTemplateDiceSetContract, 'dice'>,
+): RolledFormula {
+  const appearancesBySides = new Map<number, Array<{ name?: string; colour?: string }>>();
+  for (const group of diceSet.dice) {
+    const appearances = appearancesBySides.get(group.sides) ?? [];
+    for (let index = 0; index < group.count; index += 1) {
+      appearances.push({
+        ...(group.name ? { name: group.name } : {}),
+        ...(group.colour ? { colour: group.colour } : {}),
+      });
+    }
+    appearancesBySides.set(group.sides, appearances);
+  }
+
+  const nextBaseIndex = new Map<number, number>();
+  const currentAppearance = new Map<number, { name?: string; colour?: string } | undefined>();
+  let changed = false;
+  const rolls = result.rolls.map((die) => {
+    const appearances = appearancesBySides.get(die.max);
+    if (!appearances?.length) return die;
+
+    const index = nextBaseIndex.get(die.max) ?? 0;
+    let appearance: { name?: string; colour?: string } | undefined;
+    if (die.advantage) return die;
+    if (die.rerolled) {
+      // Reroll attempts are emitted immediately before their final base die.
+      appearance = appearances[index];
+    } else if (die.exploded) {
+      // Explosions inherit the look of the base die that caused them.
+      appearance = currentAppearance.get(die.max);
+    } else {
+      appearance = appearances[index];
+      nextBaseIndex.set(die.max, index + 1);
+      currentAppearance.set(die.max, appearance);
+    }
+    if (!appearance || die.label) return die;
+
+    // Remove a possibly duplicated first-group look before applying the
+    // per-die Set Dice appearance (including intentionally unnamed groups).
+    const { name: _oldName, colour: _oldColour, ...base } = die;
+    changed = true;
+    return {
+      ...base,
+      ...(appearance.name ? { name: appearance.name } : {}),
+      ...(appearance.colour ? { colour: appearance.colour } : {}),
+    };
+  });
+
+  return changed ? { ...result, rolls } : result;
 }
 
 /** Public client-side validation for the typed pool/options request. */

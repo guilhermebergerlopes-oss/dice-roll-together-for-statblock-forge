@@ -638,6 +638,10 @@ export class DiceTogetherView extends ItemView {
     root.empty();
     root.addClass('drt-workspace');
     root.classList.toggle('is-mobile', this.options.isMobile);
+    // The connected-player Session tab renders its content inside the tab grid.
+    // Reserve the bottom clearance inside that scrolling content so the last
+    // approval/roll controls can scroll above Obsidian Mobile's bottom chrome.
+    root.classList.toggle('is-session-connected', this.options.isMobile && this.activeTab === 'session' && isConnectedPlayer);
 
     const header = node('div', 'drt-header');
     const headerRow = node('div', 'drt-header-row');
@@ -2474,7 +2478,7 @@ export class DiceTogetherView extends ItemView {
           await this.render();
         }
       })();
-    }, 'drt-button drt-button-primary');
+    }, 'drt-button drt-button-primary drt-roll-dice-submit');
     refreshTargetOptions();
     syncThresholdInputs();
     sendButton.disabled = getPoolTotal() < 1;
@@ -3049,6 +3053,11 @@ export class DiceTogetherView extends ItemView {
     const total = node('strong', 'drt-roll-total', String(entry.result.total));
     heading.append(identity, total);
     item.append(heading);
+    if (entry.result.postRoll) {
+      item.append(node('p', 'drt-roll-postroll-summary', `${t('Post-roll successes', this.language)}: ${entry.result.postRoll.successes}`));
+      const ruleDetails = entry.result.postRoll.rules.map((rule) => `${rule.detail} (${rule.successes >= 0 ? '+' : ''}${rule.successes})`).join(' · ');
+      if (ruleDetails) item.append(node('p', 'drt-roll-postroll-details', ruleDetails));
+    }
     const formulaDisclosure = node('details', 'drt-roll-formula-disclosure');
     formulaDisclosure.append(
       node('summary', '', t('Show formula', this.language)),

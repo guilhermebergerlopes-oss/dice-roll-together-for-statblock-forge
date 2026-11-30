@@ -47,7 +47,7 @@ test('enforces Forge formula bounds and invalid modifier combinations', () => {
   assert.equal(parseForgeDiceFormula('3dF!').ok, false);
   assert.equal(parseForgeDiceFormula('d6++2').ok, false);
   assert.equal(parseForgeDiceFormula('1d6/0').ok, false);
-  assert.equal(parseForgeDiceFormula('1d6+'.padEnd(102, '1')).code, 'length');
+  assert.equal(parseForgeDiceFormula('1d6+'.padEnd(5001, '1')).code, 'length');
 });
 
 test('rolls a deterministic d20 and adds a numeric modifier', () => {
@@ -139,7 +139,15 @@ test('rejects executable code and script-like payloads as invalid formula syntax
 });
 
 test('rejects formulas beyond the parser character limit before evaluation', () => {
-  const parsed = parseForgeDiceFormula(`1d20+${'1'.repeat(200)}`);
+  const parsed = parseForgeDiceFormula(`1d20+${'1'.repeat(5000)}`);
   assert.equal(parsed.ok, false);
   assert.equal(parsed.code, 'length');
+});
+
+test('DRT parser accepts the shared 5,000-character Dice Formula limit', () => {
+  const valid = parseForgeDiceFormula('1d6' + ' '.repeat(4995) + '+1');
+  assert.equal(valid.ok, true);
+  const tooLong = parseForgeDiceFormula('1d6' + ' '.repeat(4996) + '+1');
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.code, 'length');
 });

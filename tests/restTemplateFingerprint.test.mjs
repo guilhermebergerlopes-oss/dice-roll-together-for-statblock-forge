@@ -297,3 +297,51 @@ test('Rest selector identities include only GM-approved profiles and require ren
   assert.equal(authority.getCharacterDirectory()[0].stateApproved, false);
   assert.throws(() => authority.syncProfile('campaign-player', primary), (error) => error instanceof RestStateApprovalRequiredError);
 });
+
+test('GM Template execution contract preserves and validates Post-Roll Rules', () => {
+  const set = { id: 'gm-set', name: 'GM Set', builtIn: false, source: 'template', dice: [{ count: 1, sides: 10 }], crit: 'none' };
+  const diceFields = [{
+    fieldKey: 'pool', label: 'Pool', formula: '2d10', references: [],
+    postRollRules: [{ id: 'double-tens', type: 'matching-sets', matchSize: 2, face: 10, successesPerSet: 4 }],
+  }];
+  const execution = { ...base, diceFields, diceSetId: set.id };
+  const valid = {
+    version: 3, ...base, diceFields, templateName: 'Post-Roll Test', diceSetId: set.id,
+    diceSetFingerprint: computeForgeTemplateDiceSetFingerprint(set), diceSetAvailable: true,
+    restFingerprint: computeForgeTemplateRestFingerprint(base), diceSet: set,
+    fingerprint: computeForgeTemplateExecutionFingerprint(execution),
+  };
+  assert.equal(isForgeTemplateRollContract(valid), true);
+  const changedRules = structuredClone(valid);
+  changedRules.diceFields[0].postRollRules[0].successesPerSet = 5;
+  assert.notEqual(
+    computeForgeTemplateExecutionFingerprint({ ...execution, diceFields: changedRules.diceFields }),
+    valid.fingerprint,
+    'changing a GM-configured post-roll rule changes the trusted Template execution fingerprint',
+  );
+  assert.equal(isForgeTemplateRollContract(changedRules), false, 'a changed rule cannot reuse the old GM fingerprint');
+  const invalid = structuredClone(valid);
+  invalid.diceFields[0].postRollRules[0].matchSize = 1;
+  invalid.fingerprint = computeForgeTemplateExecutionFingerprint({ ...execution, diceFields: invalid.diceFields });
+  assert.equal(isForgeTemplateRollContract(invalid), false, 'invalid rule payloads cannot enter the trusted GM contract');
+});
+
+
+test('trusted Dice Field contract accepts formulas up to the shared 5,000-character ceiling', () => {
+  const set = { id: 'long-formula-set', name: 'Long Formula', builtIn: false, source: 'template', dice: [{ count: 1, sides: 10 }], crit: 'none' };
+  const longFormula = '1d10' + ' '.repeat(4996);
+  const diceFields = [{ fieldKey: 'pool', label: 'Long Pool', formula: longFormula, references: [] }];
+  const execution = { ...base, diceSetId: set.id, diceFields };
+  const valid = {
+    version: 3, ...base, diceFields, templateName: 'Long Formula', diceSetId: set.id,
+    diceSetFingerprint: computeForgeTemplateDiceSetFingerprint(set), diceSetAvailable: true,
+    restFingerprint: computeForgeTemplateRestFingerprint(base), diceSet: set,
+    fingerprint: computeForgeTemplateExecutionFingerprint(execution),
+  };
+  assert.equal(longFormula.length, 5000);
+  assert.equal(isForgeTemplateRollContract(valid), true);
+  const tooLong = structuredClone(valid);
+  tooLong.diceFields[0].formula += ' ';
+  tooLong.fingerprint = computeForgeTemplateExecutionFingerprint({ ...execution, diceFields: tooLong.diceFields });
+  assert.equal(isForgeTemplateRollContract(tooLong), false);
+});

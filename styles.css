@@ -1,4 +1,6 @@
 /* Dice Roll Together — native Obsidian UI, responsive and theme-aware. */
+.drt-roll-postroll-summary { margin: 0.45rem 0 0; font-weight: 700; color: var(--text-accent); }
+.drt-roll-postroll-details { margin: 0.2rem 0 0; color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.4; }
 .drt-workspace {
   --drt-surface: var(--background-secondary);
   --drt-surface-soft: var(--background-primary);
@@ -13,12 +15,27 @@
   overflow-x: hidden;
 }
 
-/* Keep DRT controls at their authored CSS dimensions in mobile WebViews.
-   The same text-size inflation can make identical form fields look larger or
-   smaller than their Desktop counterparts depending on device viewport. */
+/* Keep the entire DRT Mobile workspace on the same CSS scale as Desktop.
+   Obsidian Mobile/WebView may expose a different inherited root font-size. */
 .drt-workspace.is-mobile {
+  font-size: 16px;
   -webkit-text-size-adjust: none;
   text-size-adjust: none;
+  --drt-mobile-bottom-clearance: 560px;
+  padding-bottom: 12px !important;
+  scroll-padding-bottom: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Reserve space after the actual content on every Mobile tab, including the
+   custom dice-pool tab. Obsidian's bottom chrome overlays the view-content;
+   workspace padding alone was not consistently represented in that scroll flow. */
+.drt-workspace.is-mobile .drt-content::after {
+  content: '';
+  display: block;
+  grid-column: 1 / -1;
+  height: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+  min-height: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
 }
 
 .drt-workspace *,
@@ -355,15 +372,43 @@ input.drt-input[type="number"] { max-width: 220px; }
 }
 /* Keep the character approval action comfortably clear of mobile chrome. */
 .drt-submit-character-approval { scroll-margin-bottom: 320px; }
+.drt-workspace.is-mobile .drt-submit-character-approval,
+.drt-workspace.is-mobile .drt-roll-dice-submit { scroll-margin-bottom: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px)); }
+
+/* Mobile controls use the exact Desktop control metrics in every orientation,
+   not only when the available viewport happens to be narrower than 600px. */
+.drt-workspace.is-mobile .drt-field { width: 100%; min-width: 0; }
+.drt-workspace.is-mobile .drt-field-label {
+  font-size: 12.8px;
+  line-height: 16px;
+}
+.drt-workspace.is-mobile .drt-input,
+.drt-workspace.is-mobile .drt-select {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 37px;
+  min-height: 37px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-family: var(--font-interface);
+  font-size: 14.4px;
+  font-weight: 400;
+  line-height: 19px;
+}
+.drt-workspace.is-mobile input.drt-input[type="number"] { max-width: 220px; }
+.drt-workspace.is-mobile textarea.drt-input {
+  height: auto;
+  min-height: 76px;
+  font-family: var(--font-monospace);
+  font-size: 12.8px;
+  line-height: 18.56px;
+}
 
 @media (max-width: 600px) {
   .drt-workspace {
-    /* Reserve room for Obsidian Mobile's bottom navigation/tool rows. The
-       padding creates real scrollable space; scroll-padding keeps focused
-       controls clear of the same chrome when the keyboard or focus moves. */
-    --drt-mobile-bottom-clearance: 320px;
-    padding: 12px 12px calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
-    scroll-padding-bottom: calc(var(--drt-mobile-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+    padding: 12px;
   }
   .drt-header { margin-bottom: 13px; }
   .drt-tabs, .drt-session-modes { width: 100%; border-radius: 12px; }
@@ -373,32 +418,7 @@ input.drt-input[type="number"] { max-width: 220px; }
   .drt-actions-row .drt-button { flex: 1 1 auto; }
   .drt-player-row { align-items: flex-start; }
   .drt-roll-entry-heading { align-items: flex-start; }
-  .drt-submit-character-approval { margin-bottom: 12px; scroll-margin-bottom: calc(320px + env(safe-area-inset-bottom, 0px)); }
-
-  /* Match Desktop field height, padding and typography while using all of the
-     narrower Mobile panel width. Number inputs previously kept a 220px cap. */
-  .drt-workspace.is-mobile .drt-field { width: 100%; min-width: 0; }
-  .drt-workspace.is-mobile .drt-field > .drt-input,
-  .drt-workspace.is-mobile .drt-field > .drt-select,
-  .drt-workspace.is-mobile input.drt-input[type="number"],
-  .drt-workspace.is-mobile textarea.drt-input {
-    box-sizing: border-box;
-    display: block;
-    width: 100%;
-    max-width: none;
-    min-height: 37px;
-    padding: 8px 10px;
-    font-size: 0.9rem;
-    line-height: normal;
-  }
-  /* Keep number controls at the same 220px cap used by Desktop rather than
-     allowing the generic mobile full-width rule to enlarge them. */
-  .drt-workspace.is-mobile input.drt-input[type="number"] { max-width: 220px; }
-  .drt-workspace.is-mobile textarea.drt-input {
-    min-height: 76px;
-    font-size: 0.8rem;
-    line-height: 1.45;
-  }
+  .drt-submit-character-approval { margin-bottom: 12px; }
 }
 
 /* Atlas-style click-to-build dice pool for ordinary player rolls. */

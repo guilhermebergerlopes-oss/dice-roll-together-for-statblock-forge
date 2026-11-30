@@ -96,6 +96,20 @@ export interface RolledDie {
   colour?: string;
 }
 
+export interface PostRollRuleResult {
+  id: string;
+  type: string;
+  successes: number;
+  detail: string;
+}
+
+export interface PostRollEvaluation {
+  successes: number;
+  netSuccesses: number;
+  rules: PostRollRuleResult[];
+  diceCount: number;
+}
+
 export interface RolledFormula {
   formula: string;
   rolls: RolledDie[];
@@ -106,6 +120,8 @@ export interface RolledFormula {
   diceSet?: { id: string; name: string };
   crit?: 'high' | 'low' | null;
   advantage?: 'advantage' | 'disadvantage';
+  /** Additional result calculated from individual dice by the GM-approved Template rules. */
+  postRoll?: PostRollEvaluation;
 }
 
 export interface FormulaLimits {
@@ -120,7 +136,7 @@ export interface FormulaLimits {
 }
 
 export const FORGE_FORMULA_LIMITS: Readonly<FormulaLimits> = Object.freeze({
-  characters: 100,
+  characters: 5000,
   completed: 160,
   terms: 20,
   dice: 100,

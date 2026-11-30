@@ -212,8 +212,219 @@ var init_portableCrypto = __esm({
   }
 });
 
-// src/integration/statblock-forge/templateContracts.ts
+// src/core/formula/postRoll.ts
 function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isInt(value, min, max) {
+  return Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max;
+}
+function isComparison(value) {
+  return isRecord(value) && ["=", "<", "<=", ">", ">="].includes(String(value.operator)) && isInt(value.value, 0, MAX_TARGET);
+}
+function isPostRollRules(value) {
+  if (!Array.isArray(value) || value.length > MAX_RULES) return false;
+  const ids = /* @__PURE__ */ new Set();
+  for (const raw of value) {
+    if (!isRecord(raw) || typeof raw.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(raw.id) || ids.has(raw.id)) return false;
+    ids.add(raw.id);
+    switch (raw.type) {
+      case "success-count":
+        if (!isComparison(raw.when) || !isInt(raw.successesPerDie, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "cancel-successes":
+        if (!isComparison(raw.successWhen) || !isComparison(raw.failureWhen) || !isInt(raw.successesPerSuccess, 1, MAX_SUCCESS_VALUE) || !isInt(raw.cancelsPerFailure, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "matching-sets":
+        if (!isInt(raw.matchSize, 2, 20) || raw.face !== null && !isInt(raw.face, 1, MAX_TARGET) || !isInt(raw.successesPerSet, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "sum-combination":
+        if (!isInt(raw.target, 1, MAX_TARGET) || !isInt(raw.successesPerGroup, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "total-threshold":
+        if (!isInt(raw.target, 0, MAX_TARGET) || !isInt(raw.step, 1, MAX_TARGET) || !isInt(raw.successesPerStep, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "highest-lowest":
+        if (raw.pick !== "highest" && raw.pick !== "lowest" || !isComparison(raw.when) || !isInt(raw.successes, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "sequence":
+        if (!isInt(raw.length, 2, 20) || raw.direction !== "ascending" && raw.direction !== "descending" || !isInt(raw.successesPerSequence, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      default:
+        return false;
+    }
+  }
+  return true;
+}
+function meets(value, condition) {
+  switch (condition.operator) {
+    case "=":
+      return value === condition.value;
+    case "<":
+      return value < condition.value;
+    case "<=":
+      return value <= condition.value;
+    case ">":
+      return value > condition.value;
+    case ">=":
+      return value >= condition.value;
+  }
+}
+function eligibleDice(rolls) {
+  return rolls.filter((die) => Number.isFinite(die.value) && die.rerolled !== true && die.dropped !== true && die.negative !== true);
+}
+function countSumCombinations(dice, target) {
+  const memo = /* @__PURE__ */ new Map();
+  let visited = 0;
+  const solve = (input) => {
+    const values = input.filter((value) => Number.isFinite(value) && value > 0 && value <= target).sort((a, b) => b - a);
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const upperBound = Math.floor(total / target);
+    if (upperBound === 0 || values.length < 2 && values[0] !== target) return 0;
+    const key = values.join(",");
+    const cached = memo.get(key);
+    if (cached !== void 0) return cached;
+    visited += 1;
+    if (visited > SUM_SEARCH_BUDGET) {
+      throw new Error("Post-roll sum-combination search exceeded its safety limit. Use fewer dice or a simpler target.");
+    }
+    let best = solve(values.slice(1));
+    if (best < upperBound) {
+      const pivot = values[0];
+      const selected = [0];
+      const enumerate = (start, remaining) => {
+        if (remaining === 0) {
+          const selectedSet = new Set(selected);
+          const leftover = values.filter((_, index) => !selectedSet.has(index));
+          best = Math.max(best, 1 + solve(leftover));
+          return best >= upperBound;
+        }
+        let previous = -1;
+        for (let index = start; index < values.length; index += 1) {
+          const value = values[index];
+          if (value === previous || value > remaining) continue;
+          previous = value;
+          visited += 1;
+          if (visited > SUM_SEARCH_BUDGET) {
+            throw new Error("Post-roll sum-combination search exceeded its safety limit. Use fewer dice or a simpler target.");
+          }
+          selected.push(index);
+          const stop = enumerate(index + 1, remaining - value);
+          selected.pop();
+          if (stop) return true;
+        }
+        return false;
+      };
+      if (pivot <= target) enumerate(1, target - pivot);
+    }
+    memo.set(key, best);
+    return best;
+  };
+  return solve(dice.map((die) => die.value));
+}
+function countSequences(dice, length, direction) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const die of dice) counts.set(die.value, (counts.get(die.value) ?? 0) + 1);
+  const keys = [...counts.keys()].sort((a, b) => direction === "ascending" ? a - b : b - a);
+  let sequences = 0;
+  for (const start of keys) {
+    while ((counts.get(start) ?? 0) > 0) {
+      const run = Array.from({ length }, (_, index) => start + (direction === "ascending" ? index : -index));
+      if (!run.every((value) => (counts.get(value) ?? 0) > 0)) {
+        counts.set(start, 0);
+        break;
+      }
+      for (const value of run) counts.set(value, (counts.get(value) ?? 0) - 1);
+      sequences += 1;
+    }
+  }
+  return sequences;
+}
+function evaluatePostRollRules(rolls, rules) {
+  if (rules.length > MAX_RULES || !isPostRollRules(rules)) throw new Error("The post-roll rules are invalid.");
+  const dice = eligibleDice(rolls);
+  const values = dice.map((die) => die.value);
+  const details = [];
+  let netSuccesses = 0;
+  for (const rule of rules) {
+    let successes = 0;
+    let detail = "";
+    switch (rule.type) {
+      case "success-count": {
+        const matches = values.filter((value) => meets(value, rule.when)).length;
+        successes = matches * rule.successesPerDie;
+        detail = `${matches} dice met ${rule.when.operator} ${rule.when.value}`;
+        break;
+      }
+      case "cancel-successes": {
+        const successDice = values.filter((value) => meets(value, rule.successWhen)).length;
+        const failureDice = values.filter((value) => meets(value, rule.failureWhen)).length;
+        successes = successDice * rule.successesPerSuccess - failureDice * rule.cancelsPerFailure;
+        detail = `${successDice} successes, ${failureDice} failures`;
+        break;
+      }
+      case "matching-sets": {
+        const counts = /* @__PURE__ */ new Map();
+        for (const value of values) {
+          if (rule.face !== null && value !== rule.face) continue;
+          counts.set(value, (counts.get(value) ?? 0) + 1);
+        }
+        const sets = [...counts.values()].reduce((sum, count) => sum + Math.floor(count / rule.matchSize), 0);
+        successes = sets * rule.successesPerSet;
+        detail = rule.face === null ? `${sets} matching set(s) of ${rule.matchSize}` : `${sets} set(s) of ${rule.matchSize} matching ${rule.face}`;
+        break;
+      }
+      case "sum-combination": {
+        const groups = countSumCombinations(dice, rule.target);
+        successes = groups * rule.successesPerGroup;
+        detail = `${groups} disjoint combination(s) summed to ${rule.target}`;
+        break;
+      }
+      case "total-threshold": {
+        const total = values.reduce((sum, value) => sum + value, 0);
+        const steps = total < rule.target ? 0 : 1 + Math.floor((total - rule.target) / rule.step);
+        successes = steps * rule.successesPerStep;
+        detail = `Dice total ${total}; threshold ${rule.target}, step ${rule.step}`;
+        break;
+      }
+      case "highest-lowest": {
+        if (values.length > 0) {
+          const picked = rule.pick === "highest" ? Math.max(...values) : Math.min(...values);
+          successes = meets(picked, rule.when) ? rule.successes : 0;
+          detail = `${rule.pick} die was ${picked}`;
+        } else detail = "No eligible dice";
+        break;
+      }
+      case "sequence": {
+        const sequences = countSequences(dice, rule.length, rule.direction);
+        successes = sequences * rule.successesPerSequence;
+        detail = `${sequences} ${rule.direction} sequence(s) of ${rule.length}`;
+        break;
+      }
+    }
+    netSuccesses += successes;
+    details.push({ id: rule.id, type: rule.type, successes, detail });
+  }
+  return {
+    successes: Math.max(0, netSuccesses),
+    netSuccesses,
+    rules: details,
+    diceCount: dice.length
+  };
+}
+var MAX_RULES, MAX_TARGET, MAX_SUCCESS_VALUE, SUM_SEARCH_BUDGET;
+var init_postRoll = __esm({
+  "src/core/formula/postRoll.ts"() {
+    "use strict";
+    MAX_RULES = 12;
+    MAX_TARGET = 1e5;
+    MAX_SUCCESS_VALUE = 1e3;
+    SUM_SEARCH_BUDGET = 5e4;
+  }
+});
+
+// src/integration/statblock-forge/templateContracts.ts
+function isRecord2(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function boundedText(value, max) {
@@ -221,25 +432,25 @@ function boundedText(value, max) {
 }
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
-  if (isRecord(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
+  if (isRecord2(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
   return value;
 }
 function isForgeTemplateDiceSet(value) {
-  if (!isRecord(value) || !boundedText(value.id, 128) || !boundedText(value.name, 40) || typeof value.builtIn !== "boolean" || value.source !== "template" && value.source !== "default-d20" || !Array.isArray(value.dice) || value.dice.length < 1 || value.dice.length > 6 || !["natural", "roll-under", "doubles", "high-total", "none"].includes(String(value.crit))) return false;
+  if (!isRecord2(value) || !boundedText(value.id, 128) || !boundedText(value.name, 40) || typeof value.builtIn !== "boolean" || value.source !== "template" && value.source !== "default-d20" || !Array.isArray(value.dice) || value.dice.length < 1 || value.dice.length > 6 || !["natural", "roll-under", "doubles", "high-total", "none"].includes(String(value.crit))) return false;
   let count = 0;
   for (const group of value.dice) {
-    if (!isRecord(group) || !Number.isInteger(group.count) || Number(group.count) < 1 || Number(group.count) > 20 || !Number.isInteger(group.sides) || Number(group.sides) < 2 || Number(group.sides) > 999 || group.name !== void 0 && !boundedText(group.name, 40) || group.colour !== void 0 && (typeof group.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(group.colour))) return false;
+    if (!isRecord2(group) || !Number.isInteger(group.count) || Number(group.count) < 1 || Number(group.count) > 20 || !Number.isInteger(group.sides) || Number(group.sides) < 2 || Number(group.sides) > 999 || group.name !== void 0 && !boundedText(group.name, 40) || group.colour !== void 0 && (typeof group.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(group.colour))) return false;
     count += Number(group.count);
   }
   if (count > 20) return false;
   if (value.explode !== void 0) {
     const e = value.explode;
-    if (!isRecord(e) || e.dice !== "default" && e.dice !== "all" || typeof e.repeats !== "boolean" || !Number.isInteger(e.highFaces) || Number(e.highFaces) < 1 || Number(e.highFaces) > 99 || !Number.isInteger(e.lowFaces) || Number(e.lowFaces) < 0 || Number(e.lowFaces) > 99) return false;
+    if (!isRecord2(e) || e.dice !== "default" && e.dice !== "all" || typeof e.repeats !== "boolean" || !Number.isInteger(e.highFaces) || Number(e.highFaces) < 1 || Number(e.highFaces) > 99 || !Number.isInteger(e.lowFaces) || Number(e.lowFaces) < 0 || Number(e.lowFaces) > 99) return false;
   }
   for (const key of ["advantage", "disadvantage"]) {
     const rule = value[key];
     if (rule === void 0) continue;
-    if (!isRecord(rule)) return false;
+    if (!isRecord2(rule)) return false;
     if (rule.kind === "keep") {
       if (rule.tensOnly !== void 0 && rule.tensOnly !== true) return false;
     } else if (rule.kind === "number") {
@@ -290,7 +501,7 @@ function computeForgeTemplateRestFingerprint(input) {
 }
 function diagnoseForgeTemplateRollContract(value) {
   const issues = [];
-  if (!isRecord(value)) return ["The Forge API returned no contract object."];
+  if (!isRecord2(value)) return ["The Forge API returned no contract object."];
   if (value.version !== 3) issues.push(`Contract version is ${String(value.version)}; expected version 3.`);
   if (!boundedText(value.templateId, 128)) issues.push("Template ID is missing or invalid.");
   if (!boundedText(value.templateName, 120)) issues.push("Template name is missing or invalid.");
@@ -299,21 +510,21 @@ function diagnoseForgeTemplateRollContract(value) {
   if (value.diceSetId !== null && !boundedText(value.diceSetId, 128)) issues.push("Template Dice Set ID is missing or invalid.");
   if (typeof value.diceSetFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.diceSetFingerprint)) issues.push("Dice Set integrity fingerprint is missing or invalid.");
   if (value.diceSetAvailable !== true) issues.push("The GM does not have a locally resolved Dice Set for this Template. The GM must install or repair the referenced custom Set Dice JSON.");
-  if (value.headerHitPoints !== null && !isRecord(value.headerHitPoints)) issues.push("Rest hit-point header configuration is malformed.");
+  if (value.headerHitPoints !== null && !isRecord2(value.headerHitPoints)) issues.push("Rest hit-point header configuration is malformed.");
   if (!Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128) issues.push("Field key list is missing or exceeds 128 entries.");
   else {
     if (value.fieldKeys.some((key) => !boundedText(key, 100))) issues.push("One or more Field keys are invalid or too long.");
     if (new Set(value.fieldKeys).size !== value.fieldKeys.length) issues.push("Field key list contains duplicates.");
   }
-  if (!Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord)) issues.push("Field definitions are missing, malformed or exceed 128 entries.");
+  if (!Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord2)) issues.push("Field definitions are missing, malformed or exceed 128 entries.");
   if (!Array.isArray(value.diceFields) || value.diceFields.length > 64) issues.push("Dice Formula list is missing or exceeds 64 entries.");
   if (!isForgeTemplateDiceSet(value.diceSet)) issues.push("Dice Set profile is missing or invalid (check its ID, dice groups, critical mode, explosions and advantage rules).");
   if (!Array.isArray(value.recovery) || value.recovery.length > 6) issues.push("Rest definitions are missing or exceed six buttons.");
-  if (!Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord)) issues.push("Execution layout block list is malformed or exceeds 128 entries.");
+  if (!Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord2)) issues.push("Execution layout block list is malformed or exceeds 128 entries.");
   if (Array.isArray(value.diceFields)) {
     const seen = /* @__PURE__ */ new Set();
     for (const item of value.diceFields) {
-      if (!isRecord(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 500 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120))) {
+      if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || item.postRollRules !== void 0 && !isPostRollRules(item.postRollRules)) {
         issues.push("One or more executable Dice Fields are malformed or exceed their limits.");
         break;
       }
@@ -361,10 +572,10 @@ function diagnoseForgeTemplateRollContract(value) {
   return issues;
 }
 function isForgeTemplateRollContract(value) {
-  if (!isRecord(value) || value.version !== 3 || !boundedText(value.templateId, 128) || !boundedText(value.templateName, 120) || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.restFingerprint) || value.diceSetId !== null && !boundedText(value.diceSetId, 128) || typeof value.diceSetFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.diceSetFingerprint) || typeof value.diceSetAvailable !== "boolean" || value.headerHitPoints !== null && !isRecord(value.headerHitPoints) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText(key, 100)) || new Set(value.fieldKeys).size !== value.fieldKeys.length || !Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord) || !Array.isArray(value.diceFields) || value.diceFields.length > 64 || !isForgeTemplateDiceSet(value.diceSet) || !Array.isArray(value.recovery) || value.recovery.length > 6 || !Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord)) return false;
+  if (!isRecord2(value) || value.version !== 3 || !boundedText(value.templateId, 128) || !boundedText(value.templateName, 120) || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.restFingerprint) || value.diceSetId !== null && !boundedText(value.diceSetId, 128) || typeof value.diceSetFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.diceSetFingerprint) || typeof value.diceSetAvailable !== "boolean" || value.headerHitPoints !== null && !isRecord2(value.headerHitPoints) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText(key, 100)) || new Set(value.fieldKeys).size !== value.fieldKeys.length || !Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord2) || !Array.isArray(value.diceFields) || value.diceFields.length > 64 || !isForgeTemplateDiceSet(value.diceSet) || !Array.isArray(value.recovery) || value.recovery.length > 6 || !Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord2)) return false;
   const diceKeys = /* @__PURE__ */ new Set();
   for (const item of value.diceFields) {
-    if (!isRecord(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 500 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || diceKeys.has(item.fieldKey)) return false;
+    if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || item.postRollRules !== void 0 && !isPostRollRules(item.postRollRules) || diceKeys.has(item.fieldKey)) return false;
     diceKeys.add(item.fieldKey);
   }
   const size = new TextEncoder().encode(JSON.stringify(value)).length;
@@ -390,10 +601,10 @@ function isForgeTemplateRollContract(value) {
   return executionMatches && diceSetMatches && restMatches;
 }
 function migrateLegacyForgeTemplateRollContract(value) {
-  if (!isRecord(value) || value.version !== 2 || !boundedText(value.templateId, 128) || !boundedText(value.templateName, 120) || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.restFingerprint) || value.headerHitPoints !== null && !isRecord(value.headerHitPoints) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText(key, 100)) || new Set(value.fieldKeys).size !== value.fieldKeys.length || !Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord) || !Array.isArray(value.diceFields) || value.diceFields.length > 64 || !isForgeTemplateDiceSet(value.diceSet) || !Array.isArray(value.recovery) || value.recovery.length > 6 || !Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord)) return null;
+  if (!isRecord2(value) || value.version !== 2 || !boundedText(value.templateId, 128) || !boundedText(value.templateName, 120) || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.restFingerprint) || value.headerHitPoints !== null && !isRecord2(value.headerHitPoints) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText(key, 100)) || new Set(value.fieldKeys).size !== value.fieldKeys.length || !Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord2) || !Array.isArray(value.diceFields) || value.diceFields.length > 64 || !isForgeTemplateDiceSet(value.diceSet) || !Array.isArray(value.recovery) || value.recovery.length > 6 || !Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord2)) return null;
   const diceKeys = /* @__PURE__ */ new Set();
   for (const item of value.diceFields) {
-    if (!isRecord(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 500 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || diceKeys.has(item.fieldKey)) return null;
+    if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || diceKeys.has(item.fieldKey)) return null;
     diceKeys.add(item.fieldKey);
   }
   const oldExpected = computeLegacyForgeTemplateExecutionFingerprint({
@@ -438,12 +649,13 @@ var init_templateContracts = __esm({
   "src/integration/statblock-forge/templateContracts.ts"() {
     "use strict";
     init_portableCrypto();
+    init_postRoll();
     FORGE_GENERIC_ROLL_LINK_FIELD_KEY = "__forge_roll_link__";
   }
 });
 
 // src/rest/model.ts
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isShortText(value) {
@@ -453,14 +665,14 @@ function isOptionalWhole(value, minimum) {
   return value === void 0 || Number.isSafeInteger(value) && Number(value) >= minimum && Number(value) <= REST_LIMITS.number;
 }
 function isTarget(value) {
-  if (!isRecord2(value) || !isShortText(value.field)) return false;
+  if (!isRecord3(value) || !isShortText(value.field)) return false;
   if (value.kind === "resource") return true;
   if (value.kind !== "counters") return false;
   if (value.rows === "all") return true;
   return Array.isArray(value.rows) && value.rows.every(isShortText) && new Set(value.rows).size === value.rows.length && value.rows.length <= REST_LIMITS.buttons;
 }
 function isRule(value) {
-  if (!isRecord2(value) || !isTarget(value.target) || typeof value.does !== "string") return false;
+  if (!isRecord3(value) || !isTarget(value.target) || typeof value.does !== "string") return false;
   switch (value.does) {
     case "full":
       return true;
@@ -469,7 +681,7 @@ function isRule(value) {
     case "share":
       return (value.share === 0.25 || value.share === 0.5) && (value.round === "down" || value.round === "up") && isOptionalWhole(value.min, 0);
     case "set":
-      return Number.isSafeInteger(value.to) && Number(value.to) >= 0 && Number(value.to) <= REST_LIMITS.number || isRecord2(value.to) && isShortText(value.to.field);
+      return Number.isSafeInteger(value.to) && Number(value.to) >= 0 && Number(value.to) <= REST_LIMITS.number || isRecord3(value.to) && isShortText(value.to.field);
     case "spend":
       return isTarget(value.from) && typeof value.each === "string" && value.each.trim().length > 0 && value.each.length <= REST_LIMITS.formulaLength && isOptionalWhole(value.most, 1);
     default:
@@ -502,7 +714,7 @@ function readRestButtons(raw) {
   const buttons = [];
   raw.slice(0, REST_LIMITS.buttons).forEach((candidate, buttonIndex) => {
     const path = `recovery[${buttonIndex}]`;
-    if (!isRecord2(candidate) || !isShortText(candidate.id) || !isShortText(candidate.name)) {
+    if (!isRecord3(candidate) || !isShortText(candidate.id) || !isShortText(candidate.name)) {
       issues.push({ path, code: "invalid-button", message: "Rest button requires a stable ID and a name." });
       return;
     }
@@ -520,7 +732,7 @@ function readRestButtons(raw) {
       const choiceIds = /* @__PURE__ */ new Set();
       button2.choices = candidate.choices.slice(0, REST_LIMITS.choicesPerButton).flatMap((rawChoice, choiceIndex) => {
         const choicePath = `${path}.choices[${choiceIndex}]`;
-        if (!isRecord2(rawChoice) || !isShortText(rawChoice.id) || !isShortText(rawChoice.prompt) || !Number.isInteger(rawChoice.min) || Number(rawChoice.min) < 0 || Number(rawChoice.min) > REST_LIMITS.picksPerChoice || !Number.isInteger(rawChoice.max) || Number(rawChoice.max) < 1 || Number(rawChoice.max) > REST_LIMITS.picksPerChoice || !Array.isArray(rawChoice.actions) || Number(rawChoice.min) > Number(rawChoice.max)) {
+        if (!isRecord3(rawChoice) || !isShortText(rawChoice.id) || !isShortText(rawChoice.prompt) || !Number.isInteger(rawChoice.min) || Number(rawChoice.min) < 0 || Number(rawChoice.min) > REST_LIMITS.picksPerChoice || !Number.isInteger(rawChoice.max) || Number(rawChoice.max) < 1 || Number(rawChoice.max) > REST_LIMITS.picksPerChoice || !Array.isArray(rawChoice.actions) || Number(rawChoice.min) > Number(rawChoice.max)) {
           issues.push({ path: choicePath, code: "invalid-choice", message: "Choice step has invalid identifiers, prompt or pick limits." });
           return [];
         }
@@ -536,7 +748,7 @@ function readRestButtons(raw) {
         const actionIds = /* @__PURE__ */ new Set();
         const actions = rawChoice.actions.flatMap((rawAction, actionIndex) => {
           const actionPath = `${choicePath}.actions[${actionIndex}]`;
-          if (!isRecord2(rawAction) || !isShortText(rawAction.id) || !isShortText(rawAction.name) || !Array.isArray(rawAction.rules)) {
+          if (!isRecord3(rawAction) || !isShortText(rawAction.id) || !isShortText(rawAction.name) || !Array.isArray(rawAction.rules)) {
             issues.push({ path: actionPath, code: "invalid-action", message: "Action requires a stable ID, name and rules array." });
             return [];
           }
@@ -744,7 +956,7 @@ var init_types = __esm({
   "src/core/formula/types.ts"() {
     "use strict";
     FORGE_FORMULA_LIMITS = Object.freeze({
-      characters: 100,
+      characters: 5e3,
       completed: 160,
       terms: 20,
       dice: 100,
@@ -1065,16 +1277,16 @@ var init_parser = __esm({
 });
 
 // src/core/formula/diceSets.ts
-function isRecord3(value) {
+function isRecord4(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function validateDiceSetProfile(value) {
-  if (!isRecord3(value) || typeof value.id !== "string" || typeof value.name !== "string" || typeof value.builtIn !== "boolean" || value.source !== "template" && value.source !== "default-d20" || !Array.isArray(value.dice) || value.dice.length < 1 || value.dice.length > 6 || !["natural", "roll-under", "doubles", "high-total", "none"].includes(String(value.crit))) {
+  if (!isRecord4(value) || typeof value.id !== "string" || typeof value.name !== "string" || typeof value.builtIn !== "boolean" || value.source !== "template" && value.source !== "default-d20" || !Array.isArray(value.dice) || value.dice.length < 1 || value.dice.length > 6 || !["natural", "roll-under", "doubles", "high-total", "none"].includes(String(value.crit))) {
     throw new Error("The GM Template has an invalid Dice Set profile.");
   }
   let total = 0;
   for (const group of value.dice) {
-    if (!isRecord3(group) || !Number.isSafeInteger(group.count) || Number(group.count) < 1 || Number(group.count) > 20 || !Number.isSafeInteger(group.sides) || Number(group.sides) < 2 || Number(group.sides) > 999 || group.name !== void 0 && (typeof group.name !== "string" || group.name.length > 40) || group.colour !== void 0 && (typeof group.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(group.colour))) {
+    if (!isRecord4(group) || !Number.isSafeInteger(group.count) || Number(group.count) < 1 || Number(group.count) > 20 || !Number.isSafeInteger(group.sides) || Number(group.sides) < 2 || Number(group.sides) > 999 || group.name !== void 0 && (typeof group.name !== "string" || group.name.length > 40) || group.colour !== void 0 && (typeof group.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(group.colour))) {
       throw new Error("The GM Template Dice Set contains an invalid dice group.");
     }
     total += Number(group.count);
@@ -1082,7 +1294,7 @@ function validateDiceSetProfile(value) {
   if (total > 20) throw new Error("The GM Template Dice Set exceeds the 20-dice set limit.");
   if (value.explode !== void 0) {
     const e = value.explode;
-    if (!isRecord3(e) || !["default", "all"].includes(String(e.dice)) || typeof e.repeats !== "boolean" || !Number.isSafeInteger(e.highFaces) || Number(e.highFaces) < 1 || Number(e.highFaces) > 99 || !Number.isSafeInteger(e.lowFaces) || Number(e.lowFaces) < 0 || Number(e.lowFaces) > 99) {
+    if (!isRecord4(e) || !["default", "all"].includes(String(e.dice)) || typeof e.repeats !== "boolean" || !Number.isSafeInteger(e.highFaces) || Number(e.highFaces) < 1 || Number(e.highFaces) > 99 || !Number.isSafeInteger(e.lowFaces) || Number(e.lowFaces) < 0 || Number(e.lowFaces) > 99) {
       throw new Error("The GM Template Dice Set has an invalid explosion rule.");
     }
   }
@@ -1093,7 +1305,7 @@ function validateDiceSetProfile(value) {
   return structuredClone(value);
 }
 function validAdvantageRule(value) {
-  if (!isRecord3(value)) return false;
+  if (!isRecord4(value)) return false;
   if (value.kind === "keep") return value.tensOnly === void 0 || value.tensOnly === true;
   if (value.kind === "number") return Number.isSafeInteger(value.value) && Number(value.value) >= 1 && Number(value.value) <= 99;
   return value.kind === "die" && Number.isSafeInteger(value.sides) && Number(value.sides) >= 2 && Number(value.sides) <= 999 && (value.name === void 0 || typeof value.name === "string" && value.name.length <= 40) && (value.colour === void 0 || typeof value.colour === "string" && /^#[0-9a-f]{6}$/i.test(value.colour));
@@ -1113,7 +1325,7 @@ var init_diceSets = __esm({
 });
 
 // src/core/formula/roller.ts
-function meets(value, condition) {
+function meets2(value, condition) {
   switch (condition.operator) {
     case "=":
       return value === condition.value;
@@ -1170,7 +1382,7 @@ function rollTerm(term, random, options = {}) {
     let value = term.fate ? random(3) - 1 : random(sides) + 1;
     if (term.reroll) {
       let rerolls = 0;
-      while (rerolls < term.reroll.limit && meets(value, term.reroll.when)) {
+      while (rerolls < term.reroll.limit && meets2(value, term.reroll.when)) {
         dice.push({ die: dieName, value, max: term.faces, ...term.fate ? { min: -1 } : {}, rerolled: true, ...baseLook });
         value = term.fate ? random(3) - 1 : random(sides) + 1;
         rerolls += 1;
@@ -1183,7 +1395,7 @@ function rollTerm(term, random, options = {}) {
     if (explicit) {
       let previous = value;
       let count = 0;
-      while (count < explicit.limit && meets(previous, explicit.when)) {
+      while (count < explicit.limit && meets2(previous, explicit.when)) {
         previous = term.fate ? random(3) - 1 : random(sides) + 1;
         dice.push({ die: dieName, value: previous, max: term.faces, ...term.fate ? { min: -1 } : {}, exploded: true, ...baseLook });
         count += 1;
@@ -1249,7 +1461,7 @@ function rollTerm(term, random, options = {}) {
   if (term.tally) {
     let value = 0;
     dice.forEach((die, index) => {
-      if (die.rerolled || die.dropped || !meets(die.value, term.tally.when)) return;
+      if (die.rerolled || die.dropped || !meets2(die.value, term.tally.when)) return;
       dice[index] = { ...die, ...term.tally.counts === "successes" ? { success: true } : { failure: true } };
       value += sumDie(die, termNegative) < 0 ? -1 : 1;
     });
@@ -1491,7 +1703,7 @@ var init_roller = __esm({
 });
 
 // src/rest/remoteProfile.ts
-function isRecord4(value) {
+function isRecord5(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function addReferencePath(path, fields, keys) {
@@ -1532,25 +1744,25 @@ function formulaReferences(source, fields, keys) {
 }
 function walkRules(rules, fields, keys, resourceKeys) {
   for (const item of rules) {
-    if (!isRecord4(item) || !isRecord4(item.target)) continue;
+    if (!isRecord5(item) || !isRecord5(item.target)) continue;
     const target = item.target;
     if (typeof target.field === "string") {
       keys.add(target.field);
       if (target.kind === "resource") resourceKeys.add(target.field);
     }
-    if (isRecord4(item.from) && typeof item.from.field === "string") {
+    if (isRecord5(item.from) && typeof item.from.field === "string") {
       keys.add(item.from.field);
       if (item.from.kind === "resource") resourceKeys.add(item.from.field);
     }
     if (typeof item.formula === "string") formulaReferences(item.formula, fields, keys);
     if (typeof item.each === "string") formulaReferences(item.each, fields, keys);
-    if (isRecord4(item.to) && typeof item.to.field === "string") keys.add(item.to.field);
+    if (isRecord5(item.to) && typeof item.to.field === "string") keys.add(item.to.field);
   }
 }
 function filterTrackBlocks(blocks, resourceKeys) {
   const result = [];
   for (const block of blocks) {
-    const children = Array.isArray(block.blocks) ? filterTrackBlocks(block.blocks.filter(isRecord4), resourceKeys) : [];
+    const children = Array.isArray(block.blocks) ? filterTrackBlocks(block.blocks.filter(isRecord5), resourceKeys) : [];
     if (block.type === "track" && typeof block.field === "string" && resourceKeys.has(block.field) || children.length > 0) {
       result.push({
         ...block.type === "track" ? { type: "track", field: block.field, counts: block.counts, resource: block.resource } : {},
@@ -1565,14 +1777,14 @@ function projectRestField(field) {
   if (typeof field.label === "string") result.label = field.label;
   if (field.meaning !== void 0) result.meaning = field.meaning;
   if ((field.type === "number" || field.type === "rating") && typeof field.formula === "string" && field.formula.trim()) result.numericFormulaConfigured = true;
-  if (isRecord4(field.tracks)) {
+  if (isRecord5(field.tracks)) {
     const tracks = {};
     if (field.tracks.counts === "down" || field.tracks.counts === "up") tracks.counts = field.tracks.counts;
     if (typeof field.tracks.max === "string") tracks.max = field.tracks.max;
     if (Object.keys(tracks).length > 0) result.tracks = tracks;
   }
   if (Array.isArray(field.counterRows)) {
-    result.counterRows = field.counterRows.filter(isRecord4).map((row) => ({
+    result.counterRows = field.counterRows.filter(isRecord5).map((row) => ({
       ...typeof row.name === "string" ? { name: row.name } : {},
       ...typeof row.max === "number" && Number.isInteger(row.max) ? { max: row.max } : {},
       ...typeof row.regain === "string" ? { regain: row.regain } : {}
@@ -1592,11 +1804,11 @@ function createTrustedRestTemplateProjection(input) {
   for (const field of input.fields) {
     if (!keys.has(field.key) || !Array.isArray(field.counterRows)) continue;
     for (const row of field.counterRows) {
-      if (isRecord4(row) && typeof row.regain === "string") formulaReferences(row.regain, input.fields, keys);
+      if (isRecord5(row) && typeof row.regain === "string") formulaReferences(row.regain, input.fields, keys);
     }
   }
   for (const field of input.fields) {
-    if (resourceKeys.has(field.key) && isRecord4(field.tracks) && typeof field.tracks.max === "string") {
+    if (resourceKeys.has(field.key) && isRecord5(field.tracks) && typeof field.tracks.max === "string") {
       keys.add(field.tracks.max);
     }
   }
@@ -1624,13 +1836,13 @@ function getNestedValue(data, key) {
   let current = data;
   for (const segment of key.split(".")) {
     if (Array.isArray(current) && /^\d+$/.test(segment)) current = current[Number(segment)];
-    else if (isRecord4(current) && Object.prototype.hasOwnProperty.call(current, segment)) current = current[segment];
+    else if (isRecord5(current) && Object.prototype.hasOwnProperty.call(current, segment)) current = current[segment];
     else return void 0;
   }
   return current;
 }
 function createRemoteRestProfile(snapshot, characterName, resolvedNumericFields) {
-  if (!snapshot || typeof snapshot.characterId !== "string" || typeof snapshot.revision !== "string" || typeof snapshot.templateId !== "string" || !snapshot.templateId.trim() || typeof snapshot.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(snapshot.templateFingerprint) || !isRecord4(snapshot.data) || !snapshot.template || !Array.isArray(snapshot.template.fields)) {
+  if (!snapshot || typeof snapshot.characterId !== "string" || typeof snapshot.revision !== "string" || typeof snapshot.templateId !== "string" || !snapshot.templateId.trim() || typeof snapshot.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(snapshot.templateFingerprint) || !isRecord5(snapshot.data) || !snapshot.template || !Array.isArray(snapshot.template.fields)) {
     throw new Error("The Forge Rest snapshot is invalid.");
   }
   if (typeof snapshot.templateRestFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(snapshot.templateRestFingerprint)) {
@@ -1642,7 +1854,7 @@ function createRemoteRestProfile(snapshot, characterName, resolvedNumericFields)
     fields: snapshot.template.fields,
     recovery: snapshot.template.recovery ?? [],
     layoutBlocks: snapshot.template.layout?.blocks ?? [],
-    headerHitPoints: isRecord4(snapshot.template.header?.hitPoints) ? snapshot.template.header.hitPoints : null
+    headerHitPoints: isRecord5(snapshot.template.header?.hitPoints) ? snapshot.template.header.hitPoints : null
   });
   const data = {};
   for (const key of projection.dependencyKeys) {
@@ -1650,7 +1862,7 @@ function createRemoteRestProfile(snapshot, characterName, resolvedNumericFields)
     if (value !== void 0) data[key] = structuredClone(value);
   }
   const rawResourceValues = snapshot.data.__forgeResourceValues;
-  if (isRecord4(rawResourceValues)) {
+  if (isRecord5(rawResourceValues)) {
     const values = {};
     for (const key of projection.resourceKeys) {
       if (Object.prototype.hasOwnProperty.call(rawResourceValues, key)) values[key] = rawResourceValues[key];
@@ -1690,9 +1902,9 @@ function createRemoteRestProfile(snapshot, characterName, resolvedNumericFields)
   return profile;
 }
 function isRemoteRestProfileBase(value) {
-  if (!isRecord4(value) || value.version !== 1 && value.version !== 2 || typeof value.characterId !== "string" || value.characterId.length < 1 || value.characterId.length > 2048 || typeof value.characterName !== "string" || value.characterName.length < 1 || value.characterName.length > 80 || !isRecord4(value.snapshot) || !isRecord4(value.numericFields)) return false;
+  if (!isRecord5(value) || value.version !== 1 && value.version !== 2 || typeof value.characterId !== "string" || value.characterId.length < 1 || value.characterId.length > 2048 || typeof value.characterName !== "string" || value.characterName.length < 1 || value.characterName.length > 80 || !isRecord5(value.snapshot) || !isRecord5(value.numericFields)) return false;
   const snapshot = value.snapshot;
-  if (snapshot.characterId !== value.characterId || typeof snapshot.revision !== "string" || snapshot.revision.length < 1 || snapshot.revision.length > 128 || !isRecord4(snapshot.data) || !isRecord4(snapshot.template) || !Array.isArray(snapshot.template.fields) || snapshot.template.fields.length > MAX_PROFILE_FIELDS) return false;
+  if (snapshot.characterId !== value.characterId || typeof snapshot.revision !== "string" || snapshot.revision.length < 1 || snapshot.revision.length > 128 || !isRecord5(snapshot.data) || !isRecord5(snapshot.template) || !Array.isArray(snapshot.template.fields) || snapshot.template.fields.length > MAX_PROFILE_FIELDS) return false;
   if (value.version === 2 && (typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint))) return false;
   if (value.restFingerprint !== void 0 && (typeof value.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.restFingerprint))) return false;
   if (Object.keys(value.numericFields).length > MAX_PROFILE_FIELDS || Object.values(value.numericFields).some((item) => item !== null && (typeof item !== "number" || !Number.isFinite(item) || Math.abs(item) > 1e9))) return false;
@@ -1915,7 +2127,7 @@ var init_formula = __esm({
 });
 
 // src/rest/engine.ts
-function isRecord5(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function whole(value) {
@@ -1940,7 +2152,7 @@ function cloneData(data) {
 function resourceValueMap(data) {
   const raw = data[FORGE_RESOURCE_VALUES_KEY];
   if (raw === void 0) return {};
-  if (!isRecord5(raw)) return null;
+  if (!isRecord6(raw)) return null;
   for (const [key, value] of Object.entries(raw)) {
     if (!key || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return null;
   }
@@ -1949,7 +2161,7 @@ function resourceValueMap(data) {
 function flattenBlocks(blocks) {
   return blocks.flatMap((block) => [
     block,
-    ...Array.isArray(block.blocks) ? flattenBlocks(block.blocks.filter(isRecord5)) : []
+    ...Array.isArray(block.blocks) ? flattenBlocks(block.blocks.filter(isRecord6)) : []
   ]);
 }
 function trackedResourceDefinitions(template) {
@@ -1961,13 +2173,13 @@ function trackedResourceDefinitions(template) {
     if (block.type !== "track" || block.resource || typeof block.field !== "string" || unbound.has(block.field)) continue;
     if (block.counts === "down" || block.counts === "up") unbound.set(block.field, block.counts);
   }
-  const hitPoints = isRecord5(template.header?.hitPoints) ? template.header.hitPoints : null;
+  const hitPoints = isRecord6(template.header?.hitPoints) ? template.header.hitPoints : null;
   const hpField = numberFields.find((field) => field.meaning === "hit-points") ?? numberFields.find((field) => field.key === "hp");
   if (hitPoints && !hitPoints.resource && hpField && !unbound.has(hpField.key) && (hitPoints.counts === "down" || hitPoints.counts === "up")) {
     unbound.set(hpField.key, hitPoints.counts);
   }
   return numberFields.flatMap((field) => {
-    const tracks = isRecord5(field.tracks) ? field.tracks : null;
+    const tracks = isRecord6(field.tracks) ? field.tracks : null;
     const direction = tracks?.counts === "down" || tracks?.counts === "up" ? tracks.counts : unbound.get(field.key);
     if (!direction) return [];
     const configuredMax = typeof tracks?.max === "string" ? numberByKey.get(tracks.max) : void 0;
@@ -2024,7 +2236,7 @@ function isValidCounterRegain(value) {
   return fillForgeCounterRegainFormula(value, () => 1).ok;
 }
 function parseCounterRow(value, index, preset) {
-  if (!isRecord5(value) || value.name !== void 0 && typeof value.name !== "string" || !Number.isInteger(value.max) || Number(value.max) < 0) return null;
+  if (!isRecord6(value) || value.name !== void 0 && typeof value.name !== "string" || !Number.isInteger(value.max) || Number(value.max) < 0) return null;
   const max = Number(value.max);
   const name = typeof value.name === "string" ? value.name : "";
   const used = preset || value.used === void 0 ? 0 : value.used;
@@ -2057,7 +2269,7 @@ function effectiveCounterRows(rawValue, field) {
   if (!empty && !Array.isArray(rawValue)) return null;
   const ownValues = empty ? [] : rawValue;
   const own = ownValues.map((value, index) => parseCounterRow(value, index, false));
-  const presets = (Array.isArray(field.counterRows) ? field.counterRows : []).filter(isRecord5).map((value, index) => parseCounterRow(value, index, true));
+  const presets = (Array.isArray(field.counterRows) ? field.counterRows : []).filter(isRecord6).map((value, index) => parseCounterRow(value, index, true));
   if (own.some((row) => row === null) || presets.some((row) => row === null)) return null;
   const validPresets = presets;
   const rows = own.map((row) => ({ ...row, raw: { ...row.raw } }));
@@ -2129,7 +2341,7 @@ function nestedPath(data, path) {
   let value = data;
   for (const segment of path.split(".")) {
     if (Array.isArray(value) && /^\d+$/.test(segment)) value = value[Number(segment)];
-    else if (isRecord5(value) && Object.prototype.hasOwnProperty.call(value, segment)) value = value[segment];
+    else if (isRecord6(value) && Object.prototype.hasOwnProperty.call(value, segment)) value = value[segment];
     else return void 0;
   }
   return value;
@@ -2513,7 +2725,7 @@ function calculateForgeRest(input) {
   const definitions = trackedResourceDefinitions(input.template);
   const picks = input.picks ?? [];
   const spends = input.spends ?? {};
-  if (!isRecord5(spends) || Object.values(spends).some((value) => !Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 1e6)) {
+  if (!isRecord6(spends) || Object.values(spends).some((value) => !Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 1e6)) {
     throw new Error("Rest spend selections must be non-negative safe integers.");
   }
   if (!validateRestChoicePicks(input.button.choices ?? [], picks)) {
@@ -2824,12 +3036,12 @@ var init_opaqueCharacterId = __esm({
 });
 
 // src/security/characterVerificationChallenge.ts
-function isRecord6(value) {
+function isRecord7(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function stableJson(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (isRecord6(value)) {
+  if (isRecord7(value)) {
     return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -2853,7 +3065,7 @@ function computeCharacterVerificationDigest(profile, challenge) {
   return sha256Hex(payload);
 }
 function createCharacterVerificationSourceProof(profile, challenge, now = Date.now()) {
-  if (!isRecord6(challenge) || typeof challenge.challengeId !== "string" || !/^[0-9a-f-]{36}$/i.test(challenge.challengeId) || typeof challenge.nonce !== "string" || !/^[a-f0-9]{64}$/.test(challenge.nonce) || !Number.isFinite(challenge.issuedAt) || !Number.isFinite(challenge.expiresAt) || challenge.expiresAt <= now || challenge.issuedAt > now + 3e4) {
+  if (!isRecord7(challenge) || typeof challenge.challengeId !== "string" || !/^[0-9a-f-]{36}$/i.test(challenge.challengeId) || typeof challenge.nonce !== "string" || !/^[a-f0-9]{64}$/.test(challenge.nonce) || !Number.isFinite(challenge.issuedAt) || !Number.isFinite(challenge.expiresAt) || challenge.expiresAt <= now || challenge.issuedAt > now + 3e4) {
     throw new Error("The GM character-verification challenge is missing or expired. Request a new challenge.");
   }
   return {
@@ -2903,7 +3115,7 @@ var init_characterVerificationChallenge = __esm({
           this.pending.delete(ownerPlayerId);
           throw new Error("The character-verification challenge expired. Request a new challenge.");
         }
-        if (!isRecord6(proof) || proof.challengeId !== pending.challengeId || proof.nonce !== pending.nonce || proof.issuedAt !== pending.issuedAt || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) {
+        if (!isRecord7(proof) || proof.challengeId !== pending.challengeId || proof.nonce !== pending.nonce || proof.issuedAt !== pending.issuedAt || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) {
           throw new Error("The character snapshot does not match the latest challenge issued to this player. Request a new challenge.");
         }
         const expected = computeCharacterVerificationDigest(profile, pending);
@@ -2944,7 +3156,24 @@ function isSharedRollLogEntry(value) {
   if (typeof entry.eventId !== "string" || typeof entry.requestId !== "string" || typeof entry.playerId !== "string" || typeof entry.playerName !== "string" || typeof entry.characterId !== "string" || typeof entry.characterName !== "string" || typeof entry.label !== "string" || typeof entry.formula !== "string" || typeof entry.createdAt !== "number" || !Number.isFinite(entry.createdAt) || !isRollVisibility(entry.visibility)) return false;
   if (!entry.result || typeof entry.result !== "object" || Array.isArray(entry.result)) return false;
   const result = entry.result;
-  return typeof result.formula === "string" && typeof result.total === "number" && Number.isFinite(result.total) && Array.isArray(result.rolls);
+  if (typeof result.formula !== "string" || typeof result.total !== "number" || !Number.isFinite(result.total) || !Array.isArray(result.rolls)) return false;
+  if (result.postRoll !== void 0) {
+    const postRoll = result.postRoll;
+    if (!postRoll || typeof postRoll !== "object" || Array.isArray(postRoll)) return false;
+    const evaluation = postRoll;
+    const validRuleTypes = /* @__PURE__ */ new Set([
+      "success-count",
+      "cancel-successes",
+      "matching-sets",
+      "sum-combination",
+      "total-threshold",
+      "highest-lowest",
+      "sequence"
+    ]);
+    if (!Number.isSafeInteger(evaluation.successes) || Number(evaluation.successes) < 0 || Number(evaluation.successes) > 1e7 || !Number.isSafeInteger(evaluation.netSuccesses) || Math.abs(Number(evaluation.netSuccesses)) > 1e7 || !Number.isSafeInteger(evaluation.diceCount) || Number(evaluation.diceCount) < 0 || Number(evaluation.diceCount) > 500 || !Array.isArray(evaluation.rules) || evaluation.rules.length > 12) return false;
+    if (evaluation.rules.some((rule) => !rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(String(rule.id)) || !validRuleTypes.has(String(rule.type)) || !Number.isSafeInteger(rule.successes) || Math.abs(Number(rule.successes)) > 1e6 || typeof rule.detail !== "string" || String(rule.detail).length > 240)) return false;
+  }
+  return true;
 }
 var MAX_ENTRIES, RollLogStore;
 var init_model2 = __esm({
@@ -2990,7 +3219,7 @@ var init_model2 = __esm({
 });
 
 // src/core/formula/dicePool.ts
-function isRecord7(value) {
+function isRecord8(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function dieToken(type) {
@@ -3009,7 +3238,7 @@ function getManualDicePoolTypes(pool) {
   return result;
 }
 function normalizeManualDicePool(value) {
-  if (!isRecord7(value)) throw new Error("Choose dice for the pool.");
+  if (!isRecord8(value)) throw new Error("Choose dice for the pool.");
   const normalized = {};
   let total = 0;
   for (const [key, rawCount] of Object.entries(value)) {
@@ -3042,7 +3271,7 @@ function validateThreshold(value, type, allowZero = false) {
 }
 function normalizeOptions(value, pool) {
   if (value === void 0 || value === null) return {};
-  if (!isRecord7(value)) throw new Error("The dice-pool options are invalid.");
+  if (!isRecord8(value)) throw new Error("The dice-pool options are invalid.");
   const allowed = /* @__PURE__ */ new Set(["advantage", "targetDie", "label", "keepDrop", "reroll", "explode", "tally", "arithmetic"]);
   if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("The dice-pool options contain an unsupported property.");
   const result = {};
@@ -3068,51 +3297,77 @@ function normalizeOptions(value, pool) {
     result.label = value.label.trim();
   }
   if (value.keepDrop !== void 0) {
-    if (!isRecord7(value.keepDrop) || value.keepDrop.mode !== "keep" && value.keepDrop.mode !== "drop" || value.keepDrop.end !== "highest" && value.keepDrop.end !== "lowest" || !Number.isSafeInteger(value.keepDrop.count) || Number(value.keepDrop.count) < 1 || Number(value.keepDrop.count) > MAX_MANUAL_POOL_DICE) {
+    if (!isRecord8(value.keepDrop) || value.keepDrop.mode !== "keep" && value.keepDrop.mode !== "drop" || value.keepDrop.end !== "highest" && value.keepDrop.end !== "lowest" || !Number.isSafeInteger(value.keepDrop.count) || Number(value.keepDrop.count) < 1 || Number(value.keepDrop.count) > MAX_MANUAL_POOL_DICE) {
       throw new Error("Keep/Drop must specify a valid mode, direction and count from 1 to 20.");
     }
     if (Number(value.keepDrop.count) > (pool[targetDie] ?? 0)) throw new Error("Keep/Drop count cannot exceed the number of selected target dice.");
     result.keepDrop = { mode: value.keepDrop.mode, end: value.keepDrop.end, count: Number(value.keepDrop.count) };
   }
   if (value.reroll !== void 0) {
-    if (!isRecord7(value.reroll) || value.reroll.mode !== "once" && value.reroll.mode !== "repeat") throw new Error("Choose a valid reroll mode.");
+    if (!isRecord8(value.reroll) || value.reroll.mode !== "once" && value.reroll.mode !== "repeat") throw new Error("Choose a valid reroll mode.");
     validateComparison(value.reroll.operator);
     result.reroll = { mode: value.reroll.mode, operator: value.reroll.operator, value: validateThreshold(value.reroll.value, targetDie) };
   }
   if (value.explode !== void 0) {
-    if (!isRecord7(value.explode) || value.explode.mode !== "once" && value.explode.mode !== "repeat" || value.explode.operator !== ">" && value.explode.operator !== ">=") throw new Error("Choose a valid explosion mode and comparison.");
+    if (!isRecord8(value.explode) || value.explode.mode !== "once" && value.explode.mode !== "repeat" || value.explode.operator !== ">" && value.explode.operator !== ">=") throw new Error("Choose a valid explosion mode and comparison.");
     result.explode = { mode: value.explode.mode, operator: value.explode.operator, value: validateThreshold(value.explode.value, targetDie) };
   }
   if (value.tally !== void 0) {
-    if (!isRecord7(value.tally) || value.tally.mode !== "successes" && value.tally.mode !== "failures") throw new Error("Choose a valid success/failure tally mode.");
+    if (!isRecord8(value.tally) || value.tally.mode !== "successes" && value.tally.mode !== "failures") throw new Error("Choose a valid success/failure tally mode.");
     validateComparison(value.tally.operator);
     result.tally = { mode: value.tally.mode, operator: value.tally.operator, value: validateThreshold(value.tally.value, targetDie, true) };
   }
   if (value.arithmetic !== void 0) {
-    if (!isRecord7(value.arithmetic) || value.arithmetic.operator !== "multiply" && value.arithmetic.operator !== "divide" || !Number.isSafeInteger(value.arithmetic.value) || Number(value.arithmetic.value) < 2 || Number(value.arithmetic.value) > 99) {
+    if (!isRecord8(value.arithmetic) || value.arithmetic.operator !== "multiply" && value.arithmetic.operator !== "divide" || !Number.isSafeInteger(value.arithmetic.value) || Number(value.arithmetic.value) < 2 || Number(value.arithmetic.value) > 99) {
       throw new Error("The total multiplier/divisor must be a whole number from 2 to 99.");
     }
     result.arithmetic = { operator: value.arithmetic.operator, value: Number(value.arithmetic.value) };
   }
   return result;
 }
-function buildManualDicePoolFormula(value, modifier = 0, rawOptions) {
+function buildManualDicePoolFormula(value, modifier = 0, rawOptions, diceSetGroups) {
   const pool = normalizeManualDicePool(value);
   if (!Number.isSafeInteger(modifier) || Number(modifier) < -MAX_MANUAL_POOL_MODIFIER || Number(modifier) > MAX_MANUAL_POOL_MODIFIER) {
     throw new Error(`The modifier must be a whole number between -${MAX_MANUAL_POOL_MODIFIER} and ${MAX_MANUAL_POOL_MODIFIER}.`);
   }
   const options = normalizeOptions(rawOptions, pool);
-  const terms = getManualDicePoolTypes(pool).map((type) => {
-    let term = `${pool[type]}${dieToken(type)}`;
-    if (options.targetDie === type) {
+  const terms = [];
+  const types = getManualDicePoolTypes(pool);
+  const remaining = new Map(types.map((type) => [type, pool[type] ?? 0]));
+  const emitted = /* @__PURE__ */ new Set();
+  const appendTerm = (type, count, decorate) => {
+    let term = `${count}${dieToken(type)}`;
+    if (decorate && options.targetDie === type) {
       if (options.label) term += `[${options.label}]`;
       if (options.reroll) term += `r${options.reroll.mode === "once" ? "o" : "r"}${options.reroll.operator === "=" ? "" : options.reroll.operator}${options.reroll.value}`;
       if (options.explode) term += `x${options.explode.mode === "once" ? "o" : ""}${options.explode.operator}${options.explode.value}`;
       if (options.keepDrop) term += `${options.keepDrop.mode === "keep" ? "k" : "d"}${options.keepDrop.end === "highest" ? "h" : "l"}${options.keepDrop.count}`;
       if (options.tally) term += `c${options.tally.mode === "successes" ? "s" : "f"}${options.tally.operator}${options.tally.value}`;
     }
-    return term;
-  });
+    terms.push(term);
+  };
+  for (const group of diceSetGroups ?? []) {
+    const type = group.sides;
+    const available = remaining.get(type) ?? 0;
+    if (available <= 0) continue;
+    if (options.targetDie === type && options.keepDrop) {
+      if (!emitted.has(type)) {
+        appendTerm(type, available, true);
+        remaining.set(type, 0);
+        emitted.add(type);
+      }
+      continue;
+    }
+    const allocated = Math.min(available, group.count);
+    if (allocated > 0) {
+      appendTerm(type, allocated, true);
+      remaining.set(type, available - allocated);
+    }
+  }
+  for (const type of types) {
+    const count = remaining.get(type) ?? 0;
+    if (count > 0) appendTerm(type, count, true);
+  }
   const bonus = Number(modifier);
   if (bonus > 0) terms.push(String(bonus));
   else if (bonus < 0) terms.push(String(bonus));
@@ -3121,6 +3376,47 @@ function buildManualDicePoolFormula(value, modifier = 0, rawOptions) {
   if (options.advantage) formula += ` ${options.advantage === "advantage" ? "adv" : "dis"}`;
   if (formula.length > 500) throw new Error("The dice-pool options create an expression that is too long.");
   return formula;
+}
+function applyManualDicePoolSetDiceAppearance(result, diceSet) {
+  const appearancesBySides = /* @__PURE__ */ new Map();
+  for (const group of diceSet.dice) {
+    const appearances = appearancesBySides.get(group.sides) ?? [];
+    for (let index = 0; index < group.count; index += 1) {
+      appearances.push({
+        ...group.name ? { name: group.name } : {},
+        ...group.colour ? { colour: group.colour } : {}
+      });
+    }
+    appearancesBySides.set(group.sides, appearances);
+  }
+  const nextBaseIndex = /* @__PURE__ */ new Map();
+  const currentAppearance = /* @__PURE__ */ new Map();
+  let changed = false;
+  const rolls = result.rolls.map((die) => {
+    const appearances = appearancesBySides.get(die.max);
+    if (!appearances?.length) return die;
+    const index = nextBaseIndex.get(die.max) ?? 0;
+    let appearance;
+    if (die.advantage) return die;
+    if (die.rerolled) {
+      appearance = appearances[index];
+    } else if (die.exploded) {
+      appearance = currentAppearance.get(die.max);
+    } else {
+      appearance = appearances[index];
+      nextBaseIndex.set(die.max, index + 1);
+      currentAppearance.set(die.max, appearance);
+    }
+    if (!appearance || die.label) return die;
+    const { name: _oldName, colour: _oldColour, ...base } = die;
+    changed = true;
+    return {
+      ...base,
+      ...appearance.name ? { name: appearance.name } : {},
+      ...appearance.colour ? { colour: appearance.colour } : {}
+    };
+  });
+  return changed ? { ...result, rolls } : result;
 }
 function normalizeManualDicePoolOptions(value, pool) {
   return normalizeOptions(value, normalizeManualDicePool(pool));
@@ -3146,7 +3442,7 @@ var init_messages = __esm({
 });
 
 // src/roll-log/restModel.ts
-function isRecord8(value) {
+function isRecord9(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isSharedRestLogEntry(value) {
@@ -3157,11 +3453,11 @@ function isSharedRestLogEntry(value) {
   const receipt = entry.receipt;
   const calculation = entry.calculation;
   const forOthers = entry.forOthers;
-  const forOthersRecord = isRecord8(forOthers) ? forOthers : null;
+  const forOthersRecord = isRecord9(forOthers) ? forOthers : null;
   const actionNames = forOthersRecord?.actionNames;
   const targetReceipt = forOthersRecord?.targetReceipt;
   const targetCalculation = forOthersRecord?.calculation;
-  const forOthersValid = forOthers === void 0 || forOthersRecord !== null && typeof forOthersRecord.targetPlayerId === "string" && typeof forOthersRecord.targetCharacterId === "string" && typeof forOthersRecord.targetCharacterName === "string" && Array.isArray(actionNames) && actionNames.every((name) => typeof name === "string") && isRecord8(targetReceipt) && isRecord8(targetCalculation) && targetReceipt.characterId === forOthersRecord.targetCharacterId && Array.isArray(targetCalculation.resourceChanges) && Array.isArray(targetCalculation.counterChanges) && Array.isArray(targetCalculation.formulaRolls) && Array.isArray(targetCalculation.skipped);
+  const forOthersValid = forOthers === void 0 || forOthersRecord !== null && typeof forOthersRecord.targetPlayerId === "string" && typeof forOthersRecord.targetCharacterId === "string" && typeof forOthersRecord.targetCharacterName === "string" && Array.isArray(actionNames) && actionNames.every((name) => typeof name === "string") && isRecord9(targetReceipt) && isRecord9(targetCalculation) && targetReceipt.characterId === forOthersRecord.targetCharacterId && Array.isArray(targetCalculation.resourceChanges) && Array.isArray(targetCalculation.counterChanges) && Array.isArray(targetCalculation.formulaRolls) && Array.isArray(targetCalculation.skipped);
   return forOthersValid && receipt.idempotencyKey === entry.idempotencyKey && receipt.characterId === entry.characterId && Array.isArray(calculation.resourceChanges) && Array.isArray(calculation.counterChanges) && Array.isArray(calculation.formulaRolls) && Array.isArray(calculation.skipped);
 }
 var MAX_ENTRIES2, RestLogStore;
@@ -3197,6 +3493,226 @@ var init_restModel = __esm({
         this.eventIds.clear();
       }
     };
+  }
+});
+
+// src/core/formula/conditionalDiceFormula.ts
+function stripWholeParentheses(source) {
+  let result = source.trim();
+  for (; ; ) {
+    if (!result.startsWith("(")) return result;
+    let depth = 0;
+    let close = -1;
+    let label = false;
+    for (let index = 0; index < result.length; index += 1) {
+      const char = result[index];
+      if (char === "[") label = true;
+      else if (char === "]") label = false;
+      else if (!label && char === "(") depth += 1;
+      else if (!label && char === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          close = index;
+          break;
+        }
+      }
+    }
+    if (close !== result.length - 1) return result;
+    result = result.slice(1, -1).trim();
+  }
+}
+function splitConditionalDiceFormula(source) {
+  const text = stripWholeParentheses(source);
+  let depth = 0;
+  let question = -1;
+  let pending = 0;
+  let colon = -1;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "[" || char === "{") {
+      const close = text.indexOf(char === "[" ? "]" : "}", index + 1);
+      if (close < 0) return { kind: "invalid" };
+      index = close;
+      continue;
+    }
+    if (char === "(") {
+      depth += 1;
+      continue;
+    }
+    if (char === ")") {
+      depth -= 1;
+      if (depth < 0) return { kind: "invalid" };
+      continue;
+    }
+    if (depth !== 0) continue;
+    if (char === "?") {
+      if (question < 0) question = index;
+      pending += 1;
+    } else if (char === ":" && pending > 0) {
+      pending -= 1;
+      if (pending === 0) {
+        colon = index;
+        break;
+      }
+    }
+  }
+  if (question < 0) return { kind: "none" };
+  if (depth !== 0 || colon < 0 || pending !== 0) return { kind: "invalid" };
+  const condition = text.slice(0, question).trim();
+  const whenTrue = text.slice(question + 1, colon).trim();
+  const whenFalse = text.slice(colon + 1).trim();
+  return condition && whenTrue && whenFalse ? { kind: "conditional", parts: { condition, whenTrue, whenFalse } } : { kind: "invalid" };
+}
+function evaluateDiceFormulaCondition(source) {
+  const tokens = [];
+  const pattern = /\s*(?:(\d+(?:\.\d+)?|\.\d+)|(true|false)\b|([A-Za-z_][A-Za-z0-9_]*)|(>=|<=|==|!=|&&|\|\||[,()+\-*/%<>!]))/gyi;
+  let offset = 0;
+  while (offset < source.length) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(source);
+    if (!match || match.index !== offset) return null;
+    if (match[1] !== void 0) tokens.push({ type: "number", value: Number(match[1]) });
+    else if (match[2] !== void 0) tokens.push({ type: "boolean", value: match[2].toLowerCase() === "true" });
+    else if (match[3] !== void 0) tokens.push({ type: "name", value: match[3] });
+    else if (match[4] !== void 0) tokens.push({ type: "operator", value: match[4] });
+    offset = pattern.lastIndex;
+    if (tokens.length > 5e3) return null;
+  }
+  tokens.push({ type: "end", value: "" });
+  let cursor = 0;
+  const peek = () => tokens[cursor] ?? { type: "end", value: "" };
+  const take = () => tokens[cursor++] ?? { type: "end", value: "" };
+  const op = () => peek().type === "operator" ? String(peek().value) : "";
+  const consume = (wanted) => {
+    if (op() !== wanted) return false;
+    take();
+    return true;
+  };
+  const bound = (value) => Number.isFinite(value) && Math.abs(value) <= MAX_CONDITION_VALUE ? value : null;
+  const truth = (value) => typeof value === "boolean" ? value : value !== 0;
+  const primary = () => {
+    const token = take();
+    if (token.type === "number") return bound(Number(token.value));
+    if (token.type === "boolean") return Boolean(token.value);
+    if (token.type === "name") {
+      const name = String(token.value).toLowerCase();
+      if (!["floor", "ceil", "round", "abs", "min", "max"].includes(name) || !consume("(")) return null;
+      const args = [];
+      if (op() !== ")") {
+        for (; ; ) {
+          const argument = logicalOr();
+          if (argument === null) return null;
+          args.push(argument);
+          if (!consume(",")) break;
+        }
+      }
+      if (!consume(")") || args.length === 0 || args.some((argument) => typeof argument !== "number")) return null;
+      const numbers = args;
+      if (name !== "min" && name !== "max" && numbers.length !== 1) return null;
+      const result2 = name === "floor" ? Math.floor(numbers[0]) : name === "ceil" ? Math.ceil(numbers[0]) : name === "round" ? Math.round(numbers[0]) : name === "abs" ? Math.abs(numbers[0]) : name === "min" ? Math.min(...numbers) : Math.max(...numbers);
+      return bound(result2);
+    }
+    if (token.type === "operator" && token.value === "(") {
+      const value = logicalOr();
+      return value !== null && consume(")") ? value : null;
+    }
+    return null;
+  };
+  const unary = () => {
+    const operator = op();
+    if (operator === "+" || operator === "-" || operator === "!") {
+      take();
+      const value = unary();
+      if (value === null) return null;
+      if (operator === "!") return !truth(value);
+      if (typeof value !== "number") return null;
+      return bound(operator === "-" ? -value : value);
+    }
+    return primary();
+  };
+  const product = () => {
+    let value = unary();
+    while (value !== null && ["*", "/", "%"].includes(op())) {
+      const operator = String(take().value);
+      const right = unary();
+      if (typeof value !== "number" || typeof right !== "number" || (operator === "/" || operator === "%") && right === 0) return null;
+      value = bound(operator === "*" ? value * right : operator === "/" ? value / right : value % right);
+    }
+    return value;
+  };
+  const sum = () => {
+    let value = product();
+    while (value !== null && (op() === "+" || op() === "-")) {
+      const operator = String(take().value);
+      const right = product();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = bound(operator === "+" ? value + right : value - right);
+    }
+    return value;
+  };
+  const compare = () => {
+    let value = sum();
+    while (value !== null && [">", ">=", "<", "<="].includes(op())) {
+      const operator = String(take().value);
+      const right = sum();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = operator === ">" ? value > right : operator === ">=" ? value >= right : operator === "<" ? value < right : value <= right;
+    }
+    return value;
+  };
+  const equal = () => {
+    let value = compare();
+    while (value !== null && (op() === "==" || op() === "!=")) {
+      const operator = String(take().value);
+      const right = compare();
+      if (right === null || typeof value !== typeof right) return null;
+      value = operator === "==" ? value === right : value !== right;
+    }
+    return value;
+  };
+  const and = () => {
+    let value = equal();
+    while (value !== null && consume("&&")) {
+      const right = equal();
+      if (right === null) return null;
+      value = truth(value) && truth(right);
+    }
+    return value;
+  };
+  const logicalOr = () => {
+    let value = and();
+    while (value !== null && consume("||")) {
+      const right = and();
+      if (right === null) return null;
+      value = truth(value) || truth(right);
+    }
+    return value;
+  };
+  if (!source.trim()) return null;
+  const result = logicalOr();
+  return result !== null && peek().type === "end" ? truth(result) : null;
+}
+function resolveConditionalDiceFormula(source, depth = 0) {
+  if (depth > 16) return null;
+  const split = splitConditionalDiceFormula(source);
+  if (split.kind === "none") return source.trim();
+  if (split.kind === "invalid") return null;
+  const condition = evaluateDiceFormulaCondition(split.parts.condition);
+  if (condition === null) return null;
+  return resolveConditionalDiceFormula(condition ? split.parts.whenTrue : split.parts.whenFalse, depth + 1);
+}
+function validateConditionalDiceFormula(source, validateBranch, depth = 0) {
+  if (depth > 16) return false;
+  const split = splitConditionalDiceFormula(source);
+  if (split.kind === "none") return validateBranch(source.trim());
+  if (split.kind === "invalid" || evaluateDiceFormulaCondition(split.parts.condition) === null) return false;
+  return validateConditionalDiceFormula(split.parts.whenTrue, validateBranch, depth + 1) && validateConditionalDiceFormula(split.parts.whenFalse, validateBranch, depth + 1);
+}
+var MAX_CONDITION_VALUE;
+var init_conditionalDiceFormula = __esm({
+  "src/core/formula/conditionalDiceFormula.ts"() {
+    "use strict";
+    MAX_CONDITION_VALUE = 1e9;
   }
 });
 
@@ -3299,7 +3815,7 @@ var init_references = __esm({
 });
 
 // src/server/verification/verifiedCharacterProfiles.ts
-function isRecord9(value) {
+function isRecord10(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function boundedText2(value, maximum) {
@@ -3310,12 +3826,12 @@ function hasOnlyKeys(value, allowed) {
   return Object.keys(value).every((key) => keys.has(key));
 }
 function isReferenceValues(value, expectedKeys) {
-  if (!isRecord9(value) || Object.keys(value).length !== expectedKeys.length) return false;
+  if (!isRecord10(value) || Object.keys(value).length !== expectedKeys.length) return false;
   const expected = new Set(expectedKeys);
   return Object.entries(value).every(([key, item]) => expected.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
 }
 function isReferenceCandidateValues(value, allowedKeys) {
-  if (!isRecord9(value) || Object.keys(value).length > allowedKeys.length) return false;
+  if (!isRecord10(value) || Object.keys(value).length > allowedKeys.length) return false;
   const allowed = new Set(allowedKeys);
   return Object.entries(value).every(([key, item]) => allowed.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
 }
@@ -3337,10 +3853,17 @@ function validateTemplateDiceFields(contract) {
     const sampleValues = Object.fromEntries(field.references.map((reference) => [reference, 1]));
     const declaredRoots = contract.fieldKeys;
     const resolved = resolveForgeReferences(field.formula, (path) => sampleValues[path], declaredRoots, true);
-    const parsed = resolved.ok ? parseForgeDiceFormula(resolved.formula) : null;
-    if (!parsed?.ok) {
+    const written = resolved.ok ? splitWrittenAdvantage(resolved.formula) : null;
+    const valid = Boolean(written) && validateConditionalDiceFormula(written.formula, (branch) => {
+      const parsedBranch = parseForgeDiceFormula(branch);
+      return parsedBranch.ok && parsedBranch.terms.some((term) => term.kind === "dice");
+    });
+    if (!valid) {
       throw new Error(`The Dice Field formula in the GM Template is invalid: ${field.label}.`);
     }
+    const selectedSample = written ? resolveConditionalDiceFormula(written.formula) : null;
+    const parsed = selectedSample ? parseForgeDiceFormula(`${selectedSample}${written?.requestedAdvantage ? ` ${written.requestedAdvantage === "advantage" ? "adv" : "dis"}` : ""}`) : null;
+    if (!parsed?.ok) throw new Error(`The Dice Field formula in the GM Template is invalid: ${field.label}.`);
     if (parsed.requestedAdvantage && !contract.diceSet[parsed.requestedAdvantage]) {
       throw new Error(`The ${contract.diceSet.name} Dice Set does not define ${parsed.requestedAdvantage} for ${field.label}.`);
     }
@@ -3349,22 +3872,22 @@ function validateTemplateDiceFields(contract) {
   return fields;
 }
 function isCharacterVerificationProposalInput(value) {
-  if (!isRecord9(value) || !hasOnlyKeys(value, ["version", "characterId", "characterName", "sourceRevision", "templateId", "templateFingerprint", "referenceValues", "sourceProof"]) || value.version !== 3 || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord9(value.referenceValues) || Object.keys(value.referenceValues).length > MAX_FIELDS * 4 || Object.entries(value.referenceValues).some(([key, item]) => !boundedText2(key, 120) || !Number.isSafeInteger(item) || Math.abs(Number(item)) > 1e9)) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["version", "characterId", "characterName", "sourceRevision", "templateId", "templateFingerprint", "referenceValues", "sourceProof"]) || value.version !== 3 || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord10(value.referenceValues) || Object.keys(value.referenceValues).length > MAX_FIELDS * 4 || Object.entries(value.referenceValues).some(([key, item]) => !boundedText2(key, 120) || !Number.isSafeInteger(item) || Math.abs(Number(item)) > 1e9)) return false;
   const proof = value.sourceProof;
-  if (!isRecord9(proof) || !hasOnlyKeys(proof, ["challengeId", "nonce", "issuedAt", "digest"]) || !boundedText2(proof.challengeId, 100) || typeof proof.nonce !== "string" || !/^[a-f0-9]{64}$/.test(proof.nonce) || typeof proof.issuedAt !== "number" || !Number.isFinite(proof.issuedAt) || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) return false;
+  if (!isRecord10(proof) || !hasOnlyKeys(proof, ["challengeId", "nonce", "issuedAt", "digest"]) || !boundedText2(proof.challengeId, 100) || typeof proof.nonce !== "string" || !/^[a-f0-9]{64}$/.test(proof.nonce) || typeof proof.issuedAt !== "number" || !Number.isFinite(proof.issuedAt) || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) return false;
   return new TextEncoder().encode(JSON.stringify(value)).length <= MAX_PROFILE_BYTES2;
 }
 function isHostField(value) {
-  if (!isRecord9(value) || !hasOnlyKeys(value, ["fieldKey", "label", "hostFormula", "references"]) || !boundedText2(value.fieldKey, 100) || !boundedText2(value.label, 80) || typeof value.hostFormula !== "string" || value.hostFormula.length < 1 || value.hostFormula.length > 500 || !Array.isArray(value.references) || value.references.length > 80 || value.references.some((item) => !boundedText2(item, 120))) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["fieldKey", "label", "hostFormula", "references"]) || !boundedText2(value.fieldKey, 100) || !boundedText2(value.label, 80) || typeof value.hostFormula !== "string" || value.hostFormula.length < 1 || value.hostFormula.length > 5e3 || !Array.isArray(value.references) || value.references.length > 80 || value.references.some((item) => !boundedText2(item, 120))) return false;
   return true;
 }
 function isProposal(value) {
-  if (!isRecord9(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues", "sourceEvidence"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isCharacterVerificationProposalInput(value.profile) || !Array.isArray(value.hostFields) || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord9(value.candidateValues) || !isRecord9(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues", "sourceEvidence"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isCharacterVerificationProposalInput(value.profile) || !Array.isArray(value.hostFields) || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord10(value.candidateValues) || !isRecord10(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) return false;
   const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
   return new Set(value.hostFields.map((field) => field.fieldKey)).size === value.hostFields.length && isReferenceCandidateValues(value.candidateValues, references) && candidateMapsMatch(value.profile.referenceValues, value.candidateValues);
 }
 function isApproved(value) {
-  if (!isRecord9(value) || !hasOnlyKeys(value, ["profileId", "ownerPlayerId", "playerName", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fieldKeys", "fields", "authoritativeValues", "sourceEvidence", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText2(key, 100)) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || !value.fields.every(isHostField) || value.sourceEvidence !== void 0 && value.sourceEvidence !== null && (!isRecord9(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["profileId", "ownerPlayerId", "playerName", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fieldKeys", "fields", "authoritativeValues", "sourceEvidence", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText2(key, 100)) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || !value.fields.every(isHostField) || value.sourceEvidence !== void 0 && value.sourceEvidence !== null && (!isRecord10(value.sourceEvidence) || !hasOnlyKeys(value.sourceEvidence, ["challengeId", "digest", "issuedAt", "verifiedAt"]) || !boundedText2(value.sourceEvidence.challengeId, 100) || typeof value.sourceEvidence.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.sourceEvidence.digest) || typeof value.sourceEvidence.issuedAt !== "number" || !Number.isFinite(value.sourceEvidence.issuedAt) || typeof value.sourceEvidence.verifiedAt !== "number" || !Number.isFinite(value.sourceEvidence.verifiedAt)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
   const fields = value.fields;
   const references = [...new Set(fields.flatMap((field) => field.references))].sort();
   return new Set(fields.map((field) => field.fieldKey)).size === fields.length && new Set(value.fieldKeys).size === value.fieldKeys.length && isReferenceValues(value.authoritativeValues, references);
@@ -3372,9 +3895,14 @@ function isApproved(value) {
 function resolveApprovedDiceFieldFormula(field, values, declaredFieldKeys = []) {
   const resolved = resolveForgeReferences(field.hostFormula, (path) => values[path], declaredFieldKeys, true);
   if (!resolved.ok) throw new Error(`The value for ${resolved.field} is missing or is not a safe integer.`);
-  const parsed = parseForgeDiceFormula(resolved.formula);
+  const written = splitWrittenAdvantage(resolved.formula);
+  const selected = resolveConditionalDiceFormula(written.formula);
+  if (!selected) throw new Error("The matched Template Dice Field has an invalid or unevaluable conditional expression.");
+  const formula = `${selected}${written.requestedAdvantage ? ` ${written.requestedAdvantage === "advantage" ? "adv" : "dis"}` : ""}`;
+  const parsed = parseForgeDiceFormula(formula);
   if (!parsed.ok) throw new Error("The matched Template Dice Field is invalid.");
-  return resolved.formula;
+  const suffix = parsed.requestedAdvantage ? ` ${parsed.requestedAdvantage === "advantage" ? "adv" : "dis"}` : "";
+  return `${parsed.source}${suffix}`;
 }
 function toPublicApprovedCharacterProfile(profile) {
   return {
@@ -3391,11 +3919,11 @@ function toPublicApprovedCharacterProfile(profile) {
   };
 }
 function isPublicApprovedCharacterProfile(value) {
-  if (!isRecord9(value) || !hasOnlyKeys(value, ["profileId", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fields", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || value.fields.some((field) => !isRecord9(field) || !hasOnlyKeys(field, ["fieldKey", "label"]) || !boundedText2(field.fieldKey, 100) || !boundedText2(field.label, 80)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["profileId", "characterId", "characterName", "sourceRevision", "templateId", "templateName", "templateFingerprint", "fields", "verificationMode", "approvedAt"]) || !boundedText2(value.profileId, 100) || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || !boundedText2(value.templateName, 120) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !Array.isArray(value.fields) || value.fields.length > MAX_FIELDS || value.fields.some((field) => !isRecord10(field) || !hasOnlyKeys(field, ["fieldKey", "label"]) || !boundedText2(field.fieldKey, 100) || !boundedText2(field.label, 80)) || value.verificationMode !== "template-match-gm-values" || typeof value.approvedAt !== "number" || !Number.isFinite(value.approvedAt)) return false;
   return new Set(value.fields.map((field) => field.fieldKey)).size === value.fields.length;
 }
 function isPersistedVerifiedCharacterProfiles(value) {
-  if (!isRecord9(value)) return false;
+  if (!isRecord10(value)) return false;
   if (value.version === 1 || value.version === 2 || value.version === 3 || value.version === 4) {
     return Array.isArray(value.proposals) && Array.isArray(value.approved);
   }
@@ -3412,7 +3940,7 @@ function isPersistedVerifiedCharacterProfiles(value) {
   return new Set(templateIds).size === templateIds.length;
 }
 function isLegacyV5Proposal(value) {
-  if (!isRecord9(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isRecord9(value.profile) || value.profile.version !== 2 || !isOpaqueCharacterId(value.profile.characterId) || !boundedText2(value.profile.characterName, 80) || !boundedText2(value.profile.sourceRevision, 128) || !boundedText2(value.profile.templateId, 128) || typeof value.profile.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.profile.templateFingerprint) || !isRecord9(value.profile.referenceValues) || !Array.isArray(value.hostFields) || value.hostFields.length < 1 || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord9(value.candidateValues)) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["proposalId", "ownerPlayerId", "playerName", "submittedAt", "profile", "hostFields", "candidateValues"]) || !boundedText2(value.proposalId, 100) || !boundedText2(value.ownerPlayerId, 128) || !boundedText2(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || !isRecord10(value.profile) || value.profile.version !== 2 || !isOpaqueCharacterId(value.profile.characterId) || !boundedText2(value.profile.characterName, 80) || !boundedText2(value.profile.sourceRevision, 128) || !boundedText2(value.profile.templateId, 128) || typeof value.profile.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.profile.templateFingerprint) || !isRecord10(value.profile.referenceValues) || !Array.isArray(value.hostFields) || value.hostFields.length < 1 || value.hostFields.length > MAX_FIELDS || !value.hostFields.every(isHostField) || !isRecord10(value.candidateValues)) return false;
   const references = [...new Set(value.hostFields.flatMap((field) => field.references))].sort();
   return isReferenceValues(value.candidateValues, references);
 }
@@ -3422,6 +3950,7 @@ var init_verifiedCharacterProfiles = __esm({
     "use strict";
     init_portableCrypto();
     init_parser();
+    init_conditionalDiceFormula();
     init_references();
     init_opaqueCharacterId();
     init_characterVerificationChallenge();
@@ -4112,17 +4641,17 @@ __export(resumeCredentialVault_exports, {
   encryptResumeCredential: () => encryptResumeCredential,
   isEncryptedResumeCredential: () => isEncryptedResumeCredential
 });
-function isRecord12(value) {
+function isRecord13(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isBase64Url(value, min, max) {
   return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
 }
 function isEncryptedResumeCredential(value) {
-  return isRecord12(value) && value.version === 1 && isBase64Url(value.salt, 20, 32) && isBase64Url(value.iv, 16, 24) && isBase64Url(value.tag, 20, 24) && isBase64Url(value.ciphertext, 40, 4096);
+  return isRecord13(value) && value.version === 1 && isBase64Url(value.salt, 20, 32) && isBase64Url(value.iv, 16, 24) && isBase64Url(value.tag, 20, 24) && isBase64Url(value.ciphertext, 40, 4096);
 }
 function validatePayload(value) {
-  if (!isRecord12(value) || typeof value.hostUrl !== "string" || value.hostUrl.length > 300 || typeof value.playerId !== "string" || value.playerId.length < 1 || value.playerId.length > 128 || typeof value.resumeToken !== "string" || value.resumeToken.length < 32 || value.resumeToken.length > 256 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
+  if (!isRecord13(value) || typeof value.hostUrl !== "string" || value.hostUrl.length > 300 || typeof value.playerId !== "string" || value.playerId.length < 1 || value.playerId.length > 128 || typeof value.resumeToken !== "string" || value.resumeToken.length < 32 || value.resumeToken.length > 256 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
   let url;
   try {
     url = new URL(value.hostUrl);
@@ -4217,14 +4746,14 @@ __export(supabaseAuthSessionVault_exports, {
   encryptSupabaseVaultValue: () => encryptSupabaseVaultValue,
   isEncryptedSupabaseAuthSession: () => isEncryptedSupabaseAuthSession
 });
-function isRecord13(value) {
+function isRecord14(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isB64Url(value, min, max) {
   return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
 }
 function isEncryptedSupabaseAuthSession(value) {
-  return isRecord13(value) && value.version === 1 && isB64Url(value.salt, 20, 32) && isB64Url(value.iv, 16, 24) && isB64Url(value.tag, 20, 24) && isB64Url(value.ciphertext, 80, 22e3);
+  return isRecord14(value) && value.version === 1 && isB64Url(value.salt, 20, 32) && isB64Url(value.iv, 16, 24) && isB64Url(value.tag, 20, 24) && isB64Url(value.ciphertext, 80, 22e3);
 }
 function validateProjectUrl(projectUrl) {
   let url;
@@ -4245,7 +4774,7 @@ function validatePassphrase2(passphrase) {
   }
 }
 function validatePayload2(value) {
-  if (!isRecord13(value) || typeof value.projectUrl !== "string" || typeof value.accessToken !== "string" || value.accessToken.length < 20 || value.accessToken.length > 8192 || typeof value.refreshToken !== "string" || value.refreshToken.length < 20 || value.refreshToken.length > 8192 || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt) || typeof value.userId !== "string" || !/^[0-9a-f-]{36}$/i.test(value.userId) || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
+  if (!isRecord14(value) || typeof value.projectUrl !== "string" || typeof value.accessToken !== "string" || value.accessToken.length < 20 || value.accessToken.length > 8192 || typeof value.refreshToken !== "string" || value.refreshToken.length < 20 || value.refreshToken.length > 8192 || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt) || typeof value.userId !== "string" || !/^[0-9a-f-]{36}$/i.test(value.userId) || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return false;
   try {
     return validateProjectUrl(value.projectUrl) === value.projectUrl;
   } catch {
@@ -4366,14 +4895,14 @@ __export(hostTlsIdentityVault_exports, {
   isEncryptedHostTlsIdentity: () => isEncryptedHostTlsIdentity,
   isValidHostTlsIdentity: () => isValidHostTlsIdentity
 });
-function isRecord14(value) {
+function isRecord15(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isBase64Url2(value, min, max) {
   return typeof value === "string" && value.length >= min && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
 }
 function isEncryptedHostTlsIdentity(value) {
-  return isRecord14(value) && value.version === 1 && isBase64Url2(value.salt, 20, 32) && isBase64Url2(value.iv, 16, 24) && isBase64Url2(value.tag, 20, 24) && isBase64Url2(value.ciphertext, 40, 32768);
+  return isRecord15(value) && value.version === 1 && isBase64Url2(value.salt, 20, 32) && isBase64Url2(value.iv, 16, 24) && isBase64Url2(value.tag, 20, 24) && isBase64Url2(value.ciphertext, 40, 32768);
 }
 function validatePassphrase3(passphrase) {
   if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 256 || passphrase.trim().length < 12 || /[\u0000-\u001f\u007f]/.test(passphrase)) {
@@ -4389,7 +4918,7 @@ function deriveKey3(passphrase, salt) {
   });
 }
 function isValidHostTlsIdentity(value) {
-  if (!isRecord14(value) || typeof value.key !== "string" || value.key.length < 100 || value.key.length > 16384 || typeof value.cert !== "string" || value.cert.length < 100 || value.cert.length > 16384 || typeof value.fingerprint !== "string" || typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt) || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt)) return false;
+  if (!isRecord15(value) || typeof value.key !== "string" || value.key.length < 100 || value.key.length > 16384 || typeof value.cert !== "string" || value.cert.length < 100 || value.cert.length > 16384 || typeof value.fingerprint !== "string" || typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt) || typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt)) return false;
   try {
     const certificate = new import_node_crypto5.X509Certificate(value.cert);
     const privateKey = (0, import_node_crypto5.createPrivateKey)(value.key);
@@ -4703,7 +5232,7 @@ function forOthersGrantKey(sourcePlayerId, sourceCharacterId, targetPlayerId, ta
   return `${sourcePlayerId}\0${sourceCharacterId}\0${targetPlayerId}\0${targetCharacterId}`;
 }
 function isForOthersGrant(value) {
-  if (!isRecord20(value)) return false;
+  if (!isRecord21(value)) return false;
   return validText(value.grantId, 128) && validText(value.sourcePlayerId, 128) && isOpaqueCharacterId(value.sourceCharacterId) && validText(value.targetPlayerId, 128) && isOpaqueCharacterId(value.targetCharacterId) && value.sourcePlayerId !== value.targetPlayerId && value.sourceCharacterId !== value.targetCharacterId && validText(value.templateId, 128) && typeof value.templateFingerprint === "string" && /^[a-f0-9]{64}$/i.test(value.templateFingerprint) && typeof value.grantedAt === "number" && Number.isFinite(value.grantedAt);
 }
 function validText(value, maximum) {
@@ -4718,44 +5247,44 @@ function requestFingerprint(request) {
     expectedRevision: request.expectedRevision
   });
 }
-function isRecord20(value) {
+function isRecord21(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isRemoteRestRequest(value) {
-  if (!isRecord20(value) || !validText(value.characterId, 2048) || !validText(value.restButtonId, 128) || !validText(value.expectedRevision, 128) || !validText(value.idempotencyKey, 128) || !Array.isArray(value.picks) || value.picks.length > 48 || !isRecord20(value.spends)) return false;
+  if (!isRecord21(value) || !validText(value.characterId, 2048) || !validText(value.restButtonId, 128) || !validText(value.expectedRevision, 128) || !validText(value.idempotencyKey, 128) || !Array.isArray(value.picks) || value.picks.length > 48 || !isRecord21(value.spends)) return false;
   if (Object.keys(value.spends).length > 128 || Object.entries(value.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) return false;
-  return value.picks.every((pick) => isRecord20(pick) && typeof pick.choice === "string" && pick.choice.length > 0 && pick.choice.length <= 100 && typeof pick.action === "string" && pick.action.length > 0 && pick.action.length <= 100 && (pick.forOther === void 0 || pick.forOther === true) && (pick.targetCharacterName === void 0 && pick.targetPlayerName === void 0) && (pick.targetCharacterId === void 0 || pick.forOther === true && isOpaqueCharacterId(pick.targetCharacterId)) && (pick.forOther === true || pick.targetCharacterId === void 0));
+  return value.picks.every((pick) => isRecord21(pick) && typeof pick.choice === "string" && pick.choice.length > 0 && pick.choice.length <= 100 && typeof pick.action === "string" && pick.action.length > 0 && pick.action.length <= 100 && (pick.forOther === void 0 || pick.forOther === true) && (pick.targetCharacterName === void 0 && pick.targetPlayerName === void 0) && (pick.targetCharacterId === void 0 || pick.forOther === true && isOpaqueCharacterId(pick.targetCharacterId)) && (pick.forOther === true || pick.targetCharacterId === void 0));
 }
 function isCalculation(value) {
-  return isRecord20(value) && Array.isArray(value.resourceChanges) && Array.isArray(value.counterChanges) && Array.isArray(value.formulaRolls) && Array.isArray(value.skipped);
+  return isRecord21(value) && Array.isArray(value.resourceChanges) && Array.isArray(value.counterChanges) && Array.isArray(value.formulaRolls) && Array.isArray(value.skipped);
 }
 function isPreparedRemoteRest(value) {
-  if (!isRecord20(value) || !validText(value.requestId, 100) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.characterName, 80) || typeof value.replayed !== "boolean" || !isCalculation(value.calculation) || !isRecord20(value.commitRequest)) return false;
+  if (!isRecord21(value) || !validText(value.requestId, 100) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.characterName, 80) || typeof value.replayed !== "boolean" || !isCalculation(value.calculation) || !isRecord21(value.commitRequest)) return false;
   const commit = value.commitRequest;
-  return commit.idempotencyKey === value.idempotencyKey && commit.characterId === value.characterId && typeof commit.expectedRevision === "string" && isRecord20(commit.nextData) && isRecord20(commit.event);
+  return commit.idempotencyKey === value.idempotencyKey && commit.characterId === value.characterId && typeof commit.expectedRevision === "string" && isRecord21(commit.nextData) && isRecord21(commit.event);
 }
 function isForOthersDelivery(value, role) {
-  return isRecord20(value) && validText(value.transactionId, 128) && validText(value.parentIdempotencyKey, 128) && value.participantRole === role && validText(value.participantPlayerId, 128) && validText(value.otherCharacterName, 80) && isPreparedRemoteRest(value.prepared);
+  return isRecord21(value) && validText(value.transactionId, 128) && validText(value.parentIdempotencyKey, 128) && value.participantRole === role && validText(value.participantPlayerId, 128) && validText(value.otherCharacterName, 80) && isPreparedRemoteRest(value.prepared);
 }
 function isPendingForOthersRest(value) {
-  if (!isRecord20(value) || !validText(value.transactionId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.targetPlayerId, 128) || value.ownerPlayerId === value.targetPlayerId || !validText(value.requestId, 100) || !isRemoteRestRequest(value.request) || !isForOthersDelivery(value.source, "source") || !isForOthersDelivery(value.target, "target") || !isRecord20(value.sourceResult) || !isRestTransactionReceipt(value.sourceResult.receipt) || !isCalculation(value.sourceResult.calculation) || typeof value.sourceResult.replayed !== "boolean" || value.sourceAcknowledgement !== null && !isRemoteRestProfile(value.sourceAcknowledgement) || value.targetAcknowledgement !== null && !isRemoteRestProfile(value.targetAcknowledgement) || value.targetRequired !== true || !Array.isArray(value.targetActionNames) || value.targetActionNames.length > 8 || value.targetActionNames.some((name) => typeof name !== "string" || name.length > 100) || value.sourceFailure !== void 0 && (typeof value.sourceFailure !== "string" || value.sourceFailure.length > 240) || value.targetFailure !== void 0 && (typeof value.targetFailure !== "string" || value.targetFailure.length > 240)) return false;
+  if (!isRecord21(value) || !validText(value.transactionId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.targetPlayerId, 128) || value.ownerPlayerId === value.targetPlayerId || !validText(value.requestId, 100) || !isRemoteRestRequest(value.request) || !isForOthersDelivery(value.source, "source") || !isForOthersDelivery(value.target, "target") || !isRecord21(value.sourceResult) || !isRestTransactionReceipt(value.sourceResult.receipt) || !isCalculation(value.sourceResult.calculation) || typeof value.sourceResult.replayed !== "boolean" || value.sourceAcknowledgement !== null && !isRemoteRestProfile(value.sourceAcknowledgement) || value.targetAcknowledgement !== null && !isRemoteRestProfile(value.targetAcknowledgement) || value.targetRequired !== true || !Array.isArray(value.targetActionNames) || value.targetActionNames.length > 8 || value.targetActionNames.some((name) => typeof name !== "string" || name.length > 100) || value.sourceFailure !== void 0 && (typeof value.sourceFailure !== "string" || value.sourceFailure.length > 240) || value.targetFailure !== void 0 && (typeof value.targetFailure !== "string" || value.targetFailure.length > 240)) return false;
   const request = value.request;
   const source = value.source;
   const target = value.target;
   return source.transactionId === value.transactionId && target.transactionId === value.transactionId && source.parentIdempotencyKey === request.idempotencyKey && target.parentIdempotencyKey === request.idempotencyKey && source.participantPlayerId === value.ownerPlayerId && target.participantPlayerId === value.targetPlayerId && source.prepared.idempotencyKey === request.idempotencyKey && source.prepared.characterId === request.characterId && target.prepared.idempotencyKey !== request.idempotencyKey && target.prepared.characterId !== request.characterId && request.picks.some((pick) => pick.forOther === true && pick.targetCharacterId === target.prepared.characterId) && value.sourceResult.receipt.idempotencyKey === request.idempotencyKey && value.sourceResult.receipt.characterId === request.characterId;
 }
 function isRestTransactionReceipt(value) {
-  if (!isRecord20(value) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.revision, 128) || typeof value.committedAt !== "string" || !Number.isFinite(Date.parse(value.committedAt)) || !isRecord20(value.event)) return false;
+  if (!isRecord21(value) || !validText(value.idempotencyKey, 128) || !validText(value.characterId, 2048) || !validText(value.revision, 128) || typeof value.committedAt !== "string" || !Number.isFinite(Date.parse(value.committedAt)) || !isRecord21(value.event)) return false;
   const event = value.event;
-  return event.id === value.idempotencyKey && event.type === "rest.completed" && event.characterId === value.characterId && validText(event.actorId, 128) && validText(event.buttonId, 128) && validText(event.buttonName, 100) && Array.isArray(event.picks) && event.picks.length <= 48 && isRecord20(event.spends) && Array.isArray(event.resourceChanges) && Array.isArray(event.counterChanges) && Array.isArray(event.formulaRolls) && Array.isArray(event.skipped) && typeof event.createdAt === "string" && Number.isFinite(Date.parse(event.createdAt));
+  return event.id === value.idempotencyKey && event.type === "rest.completed" && event.characterId === value.characterId && validText(event.actorId, 128) && validText(event.buttonId, 128) && validText(event.buttonName, 100) && Array.isArray(event.picks) && event.picks.length <= 48 && isRecord21(event.spends) && Array.isArray(event.resourceChanges) && Array.isArray(event.counterChanges) && Array.isArray(event.formulaRolls) && Array.isArray(event.skipped) && typeof event.createdAt === "string" && Number.isFinite(Date.parse(event.createdAt));
 }
 function isCommittedRemoteRest(value) {
-  if (!isRecord20(value) || !isSharedRestLogEntry(value.entry) || !isRecord20(value.result) || !isRestTransactionReceipt(value.result.receipt) || !isCalculation(value.result.calculation) || typeof value.result.replayed !== "boolean") return false;
+  if (!isRecord21(value) || !isSharedRestLogEntry(value.entry) || !isRecord21(value.result) || !isRestTransactionReceipt(value.result.receipt) || !isCalculation(value.result.calculation) || typeof value.result.replayed !== "boolean") return false;
   return value.result.receipt.idempotencyKey === value.entry.idempotencyKey;
 }
 function stableJson3(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson3).join(",")}]`;
-  if (isRecord20(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson3(value[key])}`).join(",")}}`;
+  if (isRecord21(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson3(value[key])}`).join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
 function sameJson(left, right) {
@@ -4765,7 +5294,7 @@ function sameRestState(left, right) {
   return left.version === 2 && left.templateId === right.templateId && left.templateFingerprint === right.templateFingerprint && (left.restFingerprint === void 0 || left.restFingerprint === right.restFingerprint) && sameJson(left.snapshot.data, right.snapshot.data) && sameJson(left.numericFields, right.numericFields);
 }
 function isRestStateApprovalProposal(value) {
-  if (!isRecord20(value) || !validText(value.proposalId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || value.reason !== "initial-approval" && value.reason !== "state-changed" || !isRemoteRestProfile(value.profile)) return false;
+  if (!isRecord21(value) || !validText(value.proposalId, 128) || !validText(value.ownerPlayerId, 128) || !validText(value.playerName, 40) || typeof value.submittedAt !== "number" || !Number.isFinite(value.submittedAt) || value.reason !== "initial-approval" && value.reason !== "state-changed" || !isRemoteRestProfile(value.profile)) return false;
   return true;
 }
 var import_node_crypto6, RestStateApprovalRequiredError, RestSessionAuthority;
@@ -5449,7 +5978,7 @@ var init_restSessionAuthority = __esm({
           for (const change of prepared.calculation.resourceChanges) {
             const field = canonicalProfile.snapshot.template.fields.find((item) => item.key === change.field);
             if ((field?.type === "number" || field?.type === "rating") && Object.prototype.hasOwnProperty.call(canonicalProfile.numericFields, change.field)) {
-              const tracked = isRecord20(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
+              const tracked = isRecord21(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
               const raw = tracked ?? canonicalProfile.snapshot.data[change.field];
               if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 1e9) canonicalProfile.numericFields[change.field] = raw;
             }
@@ -5494,7 +6023,7 @@ var init_restSessionAuthority = __esm({
             for (const change of pending.result.receipt.event.resourceChanges) {
               const field = canonicalProfile.snapshot.template.fields.find((item) => item.key === change.field);
               if ((field?.type === "number" || field?.type === "rating") && Object.prototype.hasOwnProperty.call(canonicalProfile.numericFields, change.field)) {
-                const tracked = isRecord20(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
+                const tracked = isRecord21(canonicalProfile.snapshot.data.__forgeResourceValues) ? canonicalProfile.snapshot.data.__forgeResourceValues[change.field] : void 0;
                 const raw = tracked ?? canonicalProfile.snapshot.data[change.field];
                 if (typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 1e9) canonicalProfile.numericFields[change.field] = raw;
               }
@@ -5607,12 +6136,12 @@ var init_restSessionAuthority = __esm({
         };
       }
       restoreState(value) {
-        if (!isRecord20(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 || !Array.isArray(value.profiles) || value.version >= 2 && !Array.isArray(value.stateProposals) || value.version >= 3 && !Array.isArray(value.forOthersGrants) || value.version === 4 && !Array.isArray(value.forOthersPending) || !Array.isArray(value.pending) || !Array.isArray(value.completed) || !Array.isArray(value.log) || value.profiles.length > 256 || Array.isArray(value.stateProposals) && value.stateProposals.length > 256 || value.pending.length > 64 || value.completed.length > 500 || Array.isArray(value.forOthersPending) && value.forOthersPending.length > 64 || value.log.length > 500) {
+        if (!isRecord21(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 || !Array.isArray(value.profiles) || value.version >= 2 && !Array.isArray(value.stateProposals) || value.version >= 3 && !Array.isArray(value.forOthersGrants) || value.version === 4 && !Array.isArray(value.forOthersPending) || !Array.isArray(value.pending) || !Array.isArray(value.completed) || !Array.isArray(value.log) || value.profiles.length > 256 || Array.isArray(value.stateProposals) && value.stateProposals.length > 256 || value.pending.length > 64 || value.completed.length > 500 || Array.isArray(value.forOthersPending) && value.forOthersPending.length > 64 || value.log.length > 500) {
           throw new Error("Persisted Rest authority data is invalid or uses an unsupported schema. It was not discarded.");
         }
         const profiles = /* @__PURE__ */ new Map();
         for (const item of value.profiles) {
-          if (!isRecord20(item) || !validText(item.playerId, 128) || !isPersistedRemoteRestProfile(item.profile)) {
+          if (!isRecord21(item) || !validText(item.playerId, 128) || !isPersistedRemoteRestProfile(item.profile)) {
             throw new Error("Persisted Rest profile data is invalid. Host recovery was stopped to avoid losing pending operations.");
           }
           const persistedProfile = item.profile;
@@ -5653,7 +6182,7 @@ var init_restSessionAuthority = __esm({
         const pending = /* @__PURE__ */ new Map();
         const activeByProfile = /* @__PURE__ */ new Map();
         for (const item of value.pending) {
-          if (!isRecord20(item) || !validText(item.ownerPlayerId, 128) || !validText(item.requestId, 100) || !isRemoteRestRequest(item.request) || !isPreparedRemoteRest(item.prepared) || !isRecord20(item.result) || !isRestTransactionReceipt(item.result.receipt) || !isCalculation(item.result.calculation) || typeof item.result.replayed !== "boolean" || item.lastFailure !== void 0 && (typeof item.lastFailure !== "string" || item.lastFailure.length > 240)) {
+          if (!isRecord21(item) || !validText(item.ownerPlayerId, 128) || !validText(item.requestId, 100) || !isRemoteRestRequest(item.request) || !isPreparedRemoteRest(item.prepared) || !isRecord21(item.result) || !isRestTransactionReceipt(item.result.receipt) || !isCalculation(item.result.calculation) || typeof item.result.replayed !== "boolean" || item.lastFailure !== void 0 && (typeof item.lastFailure !== "string" || item.lastFailure.length > 240)) {
             throw new Error("Persisted pending Rest data is invalid. Host recovery was stopped to avoid rerolling a prepared Rest.");
           }
           const request = item.request;
@@ -5700,7 +6229,7 @@ var init_restSessionAuthority = __esm({
         }
         const completed = /* @__PURE__ */ new Map();
         for (const item of value.completed) {
-          if (!isRecord20(item) || !validText(item.idempotencyKey, 128) || !validText(item.ownerPlayerId, 128) || typeof item.fingerprint !== "string" || item.fingerprint.length > 2e4 || !isCommittedRemoteRest(item.committed) || item.committed.entry.idempotencyKey !== item.idempotencyKey) {
+          if (!isRecord21(item) || !validText(item.idempotencyKey, 128) || !validText(item.ownerPlayerId, 128) || typeof item.fingerprint !== "string" || item.fingerprint.length > 2e4 || !isCommittedRemoteRest(item.committed) || item.committed.entry.idempotencyKey !== item.idempotencyKey) {
             throw new Error("Persisted completed Rest data is invalid.");
           }
           if (completed.has(item.idempotencyKey)) throw new Error("Persisted completed Rest data contains duplicate transaction IDs.");
@@ -5794,14 +6323,14 @@ var init_restSessionAuthority = __esm({
 });
 
 // src/server/persistence.ts
-function isRecord21(value) {
+function isRecord22(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isPersistedHostStateV1(value) {
-  if (!isRecord21(value) || value.schemaVersion !== 1 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt) || typeof value.resumeAvailable !== "boolean" || !Array.isArray(value.players) || value.players.length > 32 || !Array.isArray(value.rollLog) || value.rollLog.length > 500 || !isRecord21(value.restAuthority)) return false;
+  if (!isRecord22(value) || value.schemaVersion !== 1 || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt) || typeof value.resumeAvailable !== "boolean" || !Array.isArray(value.players) || value.players.length > 32 || !Array.isArray(value.rollLog) || value.rollLog.length > 500 || !isRecord22(value.restAuthority)) return false;
   const playerIds = /* @__PURE__ */ new Set();
   const playersValid = value.players.every((item) => {
-    if (!isRecord21(item) || typeof item.playerId !== "string" || item.playerId.length < 1 || item.playerId.length > 128 || playerIds.has(item.playerId) || typeof item.displayName !== "string" || item.displayName.length < 1 || item.displayName.length > 40 || typeof item.connectedAt !== "number" || !Number.isFinite(item.connectedAt) || typeof item.lastSeenAt !== "number" || !Number.isFinite(item.lastSeenAt) || typeof item.tokenHash !== "string" || !/^[a-f0-9]{64}$/i.test(item.tokenHash) || !Array.isArray(item.processedRollRequestIds) || item.processedRollRequestIds.length > 500 || item.processedRollRequestIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 100) || item.campaignRosterId !== void 0 && (typeof item.campaignRosterId !== "string" || !/^[0-9a-f-]{36}$/i.test(item.campaignRosterId))) return false;
+    if (!isRecord22(item) || typeof item.playerId !== "string" || item.playerId.length < 1 || item.playerId.length > 128 || playerIds.has(item.playerId) || typeof item.displayName !== "string" || item.displayName.length < 1 || item.displayName.length > 40 || typeof item.connectedAt !== "number" || !Number.isFinite(item.connectedAt) || typeof item.lastSeenAt !== "number" || !Number.isFinite(item.lastSeenAt) || typeof item.tokenHash !== "string" || !/^[a-f0-9]{64}$/i.test(item.tokenHash) || !Array.isArray(item.processedRollRequestIds) || item.processedRollRequestIds.length > 500 || item.processedRollRequestIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 100) || item.campaignRosterId !== void 0 && (typeof item.campaignRosterId !== "string" || !/^[0-9a-f-]{36}$/i.test(item.campaignRosterId))) return false;
     playerIds.add(item.playerId);
     return new Set(item.processedRollRequestIds).size === item.processedRollRequestIds.length;
   });
@@ -5856,11 +6385,11 @@ __export(localSessionServer_exports, {
   DEFAULT_PORT: () => DEFAULT_PORT,
   LocalSessionServer: () => LocalSessionServer
 });
-function isRecord22(value) {
+function isRecord23(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function isProtocolInput(value) {
-  if (!isRecord22(value) || !isRecord22(value.payload)) return false;
+  if (!isRecord23(value) || !isRecord23(value.payload)) return false;
   return value.protocol === PROTOCOL_VERSION && typeof value.type === "string" && typeof value.messageId === "string" && value.messageId.length >= 1 && value.messageId.length <= 100 && typeof value.sentAt === "number" && Number.isFinite(value.sentAt);
 }
 function envelope(type, payload) {
@@ -5928,6 +6457,7 @@ var init_localSessionServer = __esm({
     init_parser();
     init_advantage();
     init_roller();
+    init_postRoll();
     init_dicePool();
     init_model2();
     init_messages();
@@ -7128,7 +7658,7 @@ var init_localSessionServer = __esm({
           peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The queued roll modifier request is invalid." }));
           return;
         }
-        if (!isOpaqueCharacterId(characterId) || !characterName || !fieldKey || fieldKey.length > 100 || !sourceRevision || sourceRevision.length > 128 || !templateId || templateId.length > 128 || templateFingerprint !== "" && !/^[a-f0-9]{64}$/.test(templateFingerprint) || !isRollVisibility(visibility) || !isRecord22(referenceValues) || Object.keys(referenceValues).length > 80 || Object.values(referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9) || payload.linkFormula !== void 0 && (!linkFormula || linkFormula.length > 500) || payload.linkLabel !== void 0 && (!linkLabel || linkLabel.length > 80)) {
+        if (!isOpaqueCharacterId(characterId) || !characterName || !fieldKey || fieldKey.length > 100 || !sourceRevision || sourceRevision.length > 128 || !templateId || templateId.length > 128 || templateFingerprint !== "" && !/^[a-f0-9]{64}$/.test(templateFingerprint) || !isRollVisibility(visibility) || !isRecord23(referenceValues) || Object.keys(referenceValues).length > 80 || Object.values(referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9) || payload.linkFormula !== void 0 && (!linkFormula || linkFormula.length > 500) || payload.linkLabel !== void 0 && (!linkLabel || linkLabel.length > 80)) {
           peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The Template Dice Field request is invalid." }));
           return;
         }
@@ -7206,7 +7736,8 @@ var init_localSessionServer = __esm({
           formula,
           diceSet: trustedTemplate.diceSet,
           visibility,
-          sendToAtlas: true
+          sendToAtlas: true,
+          ...field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}
         });
       }
       /** Executes a GM-created manual dice pool directly on the host without going through the player request channel. */
@@ -7220,14 +7751,14 @@ var init_localSessionServer = __esm({
         const characterId = input.characterId.trim();
         const characterName = cleanDisplayName(input.characterName) ?? characterId;
         const label = cleanDisplayName(input.label) ?? "Dice Pool";
-        const formula = buildManualDicePoolFormula(input.dicePool, input.modifier ?? 0, input.options);
-        const parsed = parseForgeDiceFormula(formula);
-        if (!parsed.ok) throw new Error(`Invalid custom dice pool: ${parsed.message}`);
         let diceSet;
         if (input.templateId) {
           const trusted = this.verifiedCharacters.getTrustedTemplate(input.templateId);
           if (trusted && isForgeTemplateDiceSet(trusted.diceSet)) diceSet = trusted.diceSet;
         }
+        const formula = buildManualDicePoolFormula(input.dicePool, input.modifier ?? 0, input.options, diceSet?.dice);
+        const parsed = parseForgeDiceFormula(formula);
+        if (!parsed.ok) throw new Error(`Invalid custom dice pool: ${parsed.message}`);
         if (parsed.requestedAdvantage && !diceSet) {
           throw new Error("Advantage/Disadvantage requires a Dice Set from a Template enabled for this session.");
         }
@@ -7263,7 +7794,7 @@ var init_localSessionServer = __esm({
       /** Executes a GM-local Forge roll link from any rendered Field, without a per-roll approval step. */
       async rollForgeLinkAsGM(input) {
         if (!this.running || this.stopping) throw new Error("Start the GM session before rolling from a Forge statblock.");
-        if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.formula !== "string" || !input.formula.trim() || input.formula.length > 500 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || input.prependTemplateDefaultDice !== void 0 && typeof input.prependTemplateDefaultDice !== "boolean" || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
+        if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.formula !== "string" || !input.formula.trim() || input.formula.length > 5e3 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || input.prependTemplateDefaultDice !== void 0 && typeof input.prependTemplateDefaultDice !== "boolean" || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
           throw new Error("The direct Forge roll-link request is invalid.");
         }
         const duplicate = this.rollLog.list().find((entry2) => entry2.requestId === input.requestId);
@@ -7312,7 +7843,7 @@ var init_localSessionServer = __esm({
       /** Executes a GM-local Forge Dice Field directly, without a network approval step. */
       async rollDiceFieldAsGM(input) {
         if (!this.running || this.stopping) throw new Error("Start the GM session before rolling from a Forge statblock.");
-        if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || !isRecord22(input.referenceValues) || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
+        if (typeof input.requestId !== "string" || input.requestId.length < 1 || input.requestId.length > 100 || !isOpaqueCharacterId(input.characterId) || !cleanDisplayName(input.characterName) || typeof input.fieldKey !== "string" || !input.fieldKey.trim() || input.fieldKey.length > 100 || typeof input.templateId !== "string" || !input.templateId.trim() || input.templateId.length > 128 || !/^[a-f0-9]{64}$/.test(input.templateFingerprint) || !isRecord23(input.referenceValues) || input.requestedAdvantage !== void 0 && !isRequestedAdvantage(input.requestedAdvantage)) {
           throw new Error("The direct Forge Dice Field roll request is invalid.");
         }
         const duplicate = this.rollLog.list().find((entry2) => entry2.requestId === input.requestId);
@@ -7354,7 +7885,8 @@ var init_localSessionServer = __esm({
           diceSet: contract.diceSet,
           visibility: "public",
           sendToAtlas: true,
-          localCharacterPath: input.localCharacterPath
+          localCharacterPath: input.localCharacterPath,
+          ...field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}
         });
         const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
         if (!entry) throw new Error("The GM host did not publish the Forge Dice Field roll.");
@@ -7395,7 +7927,14 @@ var init_localSessionServer = __esm({
             fieldLabel: input.label,
             localCharacterPath: input.localCharacterPath
           }) : null;
+          const wasResolvedByAtlas = result !== null;
           if (!result) result = input.diceSet ? rollForgeFormulaWithDiceSet(input.formula, input.diceSet) : rollForgeFormula(input.formula);
+          if (input.diceSet && (!wasResolvedByAtlas || input.presentation === "custom-dice-pool")) {
+            result = applyManualDicePoolSetDiceAppearance(result, input.diceSet);
+          }
+          if (input.postRollRules?.length) {
+            result = { ...result, postRoll: evaluatePostRollRules(result.rolls, input.postRollRules) };
+          }
         } catch (error) {
           peer?.sendJson(envelope("request.rejected", { requestId, reason: error instanceof Error ? error.message.slice(0, 200) : "The formula could not be rolled." }));
           if (!peer) throw error;
@@ -7480,7 +8019,7 @@ var init_localSessionServer = __esm({
           peer.sendJson(envelope("request.rejected", { requestId, code: "rest-profile-rejected", reason: "You must be an approved, connected player to sync a Rest profile." }));
           return;
         }
-        if (!isRecord22(payload.profile) || payload.profile.version !== 2 || !isOpaqueCharacterId(payload.profile.characterId) || !isRemoteRestProfile(payload.profile) || typeof payload.profile.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(payload.profile.restFingerprint)) {
+        if (!isRecord23(payload.profile) || payload.profile.version !== 2 || !isOpaqueCharacterId(payload.profile.characterId) || !isRemoteRestProfile(payload.profile) || typeof payload.profile.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(payload.profile.restFingerprint)) {
           peer.sendJson(envelope("request.rejected", { requestId, code: "rest-profile-rejected", reason: "The Rest profile is invalid or exceeds the supported 8 KB limit." }));
           return;
         }
@@ -7522,7 +8061,7 @@ var init_localSessionServer = __esm({
           sanitized.snapshot.data = Object.fromEntries(Object.entries(sanitized.snapshot.data).filter(([key]) => sanitizedKeys.has(key) || key === "__forgeResourceValues"));
           sanitized.numericFields = Object.fromEntries(Object.entries(sanitized.numericFields).filter(([key]) => projectedKeys.includes(key) && (hostFields.get(key)?.type === "number" || hostFields.get(key)?.type === "rating")));
           const resourceValueMap2 = sanitized.snapshot.data.__forgeResourceValues;
-          if (isRecord22(resourceValueMap2)) {
+          if (isRecord23(resourceValueMap2)) {
             const allowedResourceKeys = new Set(trustedProjection.resourceKeys);
             sanitized.snapshot.data.__forgeResourceValues = Object.fromEntries(Object.entries(resourceValueMap2).filter(([key]) => allowedResourceKeys.has(key)));
           }
@@ -7565,7 +8104,7 @@ var init_localSessionServer = __esm({
           return;
         }
         player.restTimes.push(now);
-        if (!isOpaqueCharacterId(payload.characterId) || !Array.isArray(payload.picks) || payload.picks.length > 48 || !isRecord22(payload.spends) || Object.keys(payload.spends).length > 128 || payload.picks.some((pick) => !isRecord22(pick) || typeof pick.choice !== "string" || pick.choice.length < 1 || pick.choice.length > 100 || typeof pick.action !== "string" || pick.action.length < 1 || pick.action.length > 100 || pick.forOther !== void 0 && pick.forOther !== true || pick.targetCharacterId !== void 0 && (pick.forOther !== true || !isOpaqueCharacterId(pick.targetCharacterId)) || pick.forOther !== true && pick.targetCharacterId !== void 0 || ("targetCharacterName" in pick || "targetPlayerName" in pick)) || Object.entries(payload.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) {
+        if (!isOpaqueCharacterId(payload.characterId) || !Array.isArray(payload.picks) || payload.picks.length > 48 || !isRecord23(payload.spends) || Object.keys(payload.spends).length > 128 || payload.picks.some((pick) => !isRecord23(pick) || typeof pick.choice !== "string" || pick.choice.length < 1 || pick.choice.length > 100 || typeof pick.action !== "string" || pick.action.length < 1 || pick.action.length > 100 || pick.forOther !== void 0 && pick.forOther !== true || pick.targetCharacterId !== void 0 && (pick.forOther !== true || !isOpaqueCharacterId(pick.targetCharacterId)) || pick.forOther !== true && pick.targetCharacterId !== void 0 || ("targetCharacterName" in pick || "targetPlayerName" in pick)) || Object.entries(payload.spends).some(([key, amount]) => key.length < 1 || key.length > 96 || !Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1e6)) {
           peer.sendJson(envelope("request.rejected", { requestId, code: "rest-prepare-rejected", reason: "Rest choices or spend selections are invalid." }));
           return;
         }
@@ -7920,6 +8459,21 @@ var init_localSessionServer = __esm({
             code: "dice-set-advantage-unsupported",
             reason: `The selected ${diceSet.name} Dice Set does not define ${requestedAdvantage}.`
           }));
+          return;
+        }
+        try {
+          formula = buildManualDicePoolFormula(payload.dicePool, payload.modifier ?? 0, payload.options, diceSet?.dice);
+        } catch (error) {
+          peer.sendJson(envelope("request.rejected", {
+            requestId,
+            code: "invalid-dice-pool",
+            reason: error instanceof Error ? error.message.slice(0, 200) : "The dice pool is invalid."
+          }));
+          return;
+        }
+        const finalFormula = parseForgeDiceFormula(formula);
+        if (!finalFormula.ok) {
+          peer.sendJson(envelope("request.rejected", { requestId, code: "invalid-dice-pool", reason: finalFormula.message }));
           return;
         }
         await this.executeRoll(peer, player, requestId, { characterId, characterName, label, formula, ...diceSet ? { diceSet } : {}, visibility, sendToAtlas: true, presentation: "custom-dice-pool" });
@@ -8825,6 +9379,7 @@ var strings = {
   "Loading characters from Statblock Forge\u2026": { en: "Loading characters from Statblock Forge\u2026", "pt-BR": "Carregando personagens do Statblock Forge\u2026" },
   "No Forge statblocks found": { en: "No Forge statblocks found", "pt-BR": "Nenhum statblock do Forge encontrado" },
   "Create or open a Statblock Forge character, then return here to perform a Rest.": { en: "Create or open a Statblock Forge character, then return here to perform a Rest.", "pt-BR": "Crie ou abra um personagem do Statblock Forge e volte aqui para realizar um descanso." },
+  "Post-roll successes": { en: "Post-roll successes", "pt-BR": "Sucessos p\xF3s-rolagem" },
   "Rest character": { en: "Rest character", "pt-BR": "Personagem do descanso" },
   "Choose which local character will receive the Rest changes.": { en: "Choose which local character will receive the Rest changes.", "pt-BR": "Escolha qual personagem local receber\xE1 as altera\xE7\xF5es do descanso." },
   "Character": { en: "Character", "pt-BR": "Personagem" },
@@ -10070,6 +10625,7 @@ var DiceTogetherView = class extends import_obsidian.ItemView {
     root.empty();
     root.addClass("drt-workspace");
     root.classList.toggle("is-mobile", this.options.isMobile);
+    root.classList.toggle("is-session-connected", this.options.isMobile && this.activeTab === "session" && isConnectedPlayer);
     const header = node("div", "drt-header");
     const headerRow = node("div", "drt-header-row");
     headerRow.append(
@@ -12053,7 +12609,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
           await this.render();
         }
       })();
-    }, "drt-button drt-button-primary");
+    }, "drt-button drt-button-primary drt-roll-dice-submit");
     refreshTargetOptions();
     syncThresholdInputs();
     sendButton.disabled = getPoolTotal() < 1;
@@ -12625,6 +13181,11 @@ Code: ${snapshot.sessionCode ?? ""}`;
     const total = node("strong", "drt-roll-total", String(entry.result.total));
     heading.append(identity, total);
     item.append(heading);
+    if (entry.result.postRoll) {
+      item.append(node("p", "drt-roll-postroll-summary", `${t("Post-roll successes", this.language)}: ${entry.result.postRoll.successes}`));
+      const ruleDetails = entry.result.postRoll.rules.map((rule) => `${rule.detail} (${rule.successes >= 0 ? "+" : ""}${rule.successes})`).join(" \xB7 ");
+      if (ruleDetails) item.append(node("p", "drt-roll-postroll-details", ruleDetails));
+    }
     const formulaDisclosure = node("details", "drt-roll-formula-disclosure");
     formulaDisclosure.append(
       node("summary", "", t("Show formula", this.language)),
@@ -13243,7 +13804,7 @@ function normalizeSessionTemplateDescriptors(value) {
   if (!Array.isArray(value)) return [];
   const byId = /* @__PURE__ */ new Map();
   for (const item of value) {
-    if (!isRecord10(item) || typeof item.templateId !== "string" || !item.templateId.trim() || item.templateId.length > 128 || typeof item.templateName !== "string" || !item.templateName.trim() || item.templateName.length > 120 || typeof item.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(item.fingerprint)) continue;
+    if (!isRecord11(item) || typeof item.templateId !== "string" || !item.templateId.trim() || item.templateId.length > 128 || typeof item.templateName !== "string" || !item.templateName.trim() || item.templateName.length > 120 || typeof item.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(item.fingerprint)) continue;
     byId.set(item.templateId, { templateId: item.templateId, templateName: item.templateName, fingerprint: item.fingerprint });
   }
   return [...byId.values()].sort((a, b) => a.templateName.localeCompare(b.templateName));
@@ -13297,7 +13858,7 @@ function makeEnvelope(type, payload, messageId = globalThis.crypto.randomUUID())
     payload
   };
 }
-function isRecord10(value) {
+function isRecord11(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 var PlayerSessionClient = class {
@@ -13718,7 +14279,7 @@ var PlayerSessionClient = class {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        const detail = isRecord10(event) && event.error instanceof Error ? event.error.message : "Could not connect to the GM host.";
+        const detail = isRecord11(event) && event.error instanceof Error ? event.error.message : "Could not connect to the GM host.";
         reject(new Error(detail));
       }, { once: true });
       socket.addEventListener("close", () => {
@@ -13783,7 +14344,7 @@ var PlayerSessionClient = class {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        const detail = isRecord10(event) && event.error instanceof Error ? event.error.message : "Could not reconnect to the GM host.";
+        const detail = isRecord11(event) && event.error instanceof Error ? event.error.message : "Could not reconnect to the GM host.";
         reject(new Error(detail));
       }, { once: true });
       socket.addEventListener("close", () => {
@@ -13996,7 +14557,7 @@ var PlayerSessionClient = class {
       this.emit({ type: "error", message: "The host sent invalid JSON." });
       return;
     }
-    if (!isRecord10(message) || message.protocol !== PROTOCOL_VERSION || typeof message.type !== "string" || !isRecord10(message.payload)) {
+    if (!isRecord11(message) || message.protocol !== PROTOCOL_VERSION || typeof message.type !== "string" || !isRecord11(message.payload)) {
       this.emit({ type: "error", message: "The host sent an unsupported protocol message." });
       return;
     }
@@ -14023,7 +14584,7 @@ var PlayerSessionClient = class {
         if (validIdentity && isForgeTemplateDiceSet(payload.diceSet)) pending.resolve(structuredClone(payload.diceSet));
         else pending.reject(new Error("The GM returned a Set Dice profile for a different or invalid Template."));
       }
-    } else if (message.type === "character.profile.challenge" && typeof payload.requestId === "string" && isRecord10(payload.challenge) && typeof payload.challenge.challengeId === "string" && typeof payload.challenge.nonce === "string" && typeof payload.challenge.issuedAt === "number" && typeof payload.challenge.expiresAt === "number") {
+    } else if (message.type === "character.profile.challenge" && typeof payload.requestId === "string" && isRecord11(payload.challenge) && typeof payload.challenge.challengeId === "string" && typeof payload.challenge.nonce === "string" && typeof payload.challenge.issuedAt === "number" && typeof payload.challenge.expiresAt === "number") {
       const pending = this.pendingCharacterChallenges.get(payload.requestId);
       if (pending) {
         clearTimeout(pending.timeout);
@@ -14066,7 +14627,7 @@ var PlayerSessionClient = class {
         clearTimeout(pending.timeout);
         this.pendingForOthersTargets.delete(payload.requestId);
         const targets = payload.targets.flatMap((target) => {
-          if (!isRecord10(target) || typeof target.characterId !== "string" || !isOpaqueCharacterId(target.characterId) || typeof target.characterName !== "string" || typeof target.playerName !== "string") return [];
+          if (!isRecord11(target) || typeof target.characterId !== "string" || !isOpaqueCharacterId(target.characterId) || typeof target.characterName !== "string" || typeof target.playerName !== "string") return [];
           return [{ characterId: target.characterId, characterName: target.characterName.slice(0, 80), playerName: target.playerName.slice(0, 40) }];
         });
         pending.resolve(targets);
@@ -14086,13 +14647,13 @@ var PlayerSessionClient = class {
       this.approvedRestCharacterIds.delete(payload.characterId);
       const reason = typeof payload.reason === "string" ? payload.reason.slice(0, 200) : "The GM rejected the Rest state.";
       this.update({ ...this.snapshot, notice: reason });
-    } else if (message.type === "rest.prepared" && isRecord10(payload.prepared)) {
+    } else if (message.type === "rest.prepared" && isRecord11(payload.prepared)) {
       void this.applyPreparedRest(payload.prepared);
-    } else if (message.type === "rest.for-others.prepared" && isRecord10(payload.delivery)) {
+    } else if (message.type === "rest.for-others.prepared" && isRecord11(payload.delivery)) {
       void this.applyPreparedForOthers(payload.delivery);
     } else if (message.type === "rest.for-others.status" && typeof payload.message === "string") {
       this.update({ ...this.snapshot, notice: payload.message.slice(0, 240) });
-    } else if (message.type === "rest.committed" && isRecord10(payload.committed)) {
+    } else if (message.type === "rest.committed" && isRecord11(payload.committed)) {
       const committed = payload.committed;
       if (isSharedRestLogEntry(committed.entry) && !this.receivedRestEventIds.has(committed.entry.eventId)) {
         this.receivedRestEventIds.add(committed.entry.eventId);
@@ -14320,7 +14881,7 @@ var PlayerSessionClient = class {
 
 // src/integration/statblock-forge/remoteRestCommit.ts
 init_remoteProfile();
-function isRecord11(value) {
+function isRecord12(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function clone2(value) {
@@ -14338,15 +14899,15 @@ function whole2(value) {
 }
 function stableJson2(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson2).join(",")}]`;
-  if (isRecord11(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson2(value[key])}`).join(",")}}`;
+  if (isRecord12(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson2(value[key])}`).join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
 function resourceValue(data, fieldKey) {
-  const tracked = isRecord11(data.__forgeResourceValues) ? data.__forgeResourceValues[fieldKey] : void 0;
+  const tracked = isRecord12(data.__forgeResourceValues) ? data.__forgeResourceValues[fieldKey] : void 0;
   return tracked ?? data[fieldKey];
 }
 function isSelfTrackedResourceField(field, fields) {
-  const configuredMaxKey = isRecord11(field.tracks) && typeof field.tracks.max === "string" ? field.tracks.max : null;
+  const configuredMaxKey = isRecord12(field.tracks) && typeof field.tracks.max === "string" ? field.tracks.max : null;
   const maxField = configuredMaxKey ? fields.get(configuredMaxKey) : void 0;
   return !maxField || maxField.type !== "number" || maxField.key === field.key;
 }
@@ -14361,11 +14922,11 @@ function receiptMatchesPreparedPatch(receipt, request, current) {
     const currentRows = current.data[change.field];
     const expectedRows = request.nextData[change.field];
     if (!Array.isArray(currentRows) || !Array.isArray(expectedRows)) return false;
-    const currentVisible = currentRows.filter((item) => isRecord11(item) && whole2(item.max) && item.max > 0);
-    const expectedVisible = expectedRows.filter((item) => isRecord11(item) && whole2(item.max) && item.max > 0);
+    const currentVisible = currentRows.filter((item) => isRecord12(item) && whole2(item.max) && item.max > 0);
+    const expectedVisible = expectedRows.filter((item) => isRecord12(item) && whole2(item.max) && item.max > 0);
     const currentRow = currentVisible[change.row];
     const expectedRow = expectedVisible[change.row];
-    if (!isRecord11(currentRow) || !isRecord11(expectedRow) || !whole2(currentRow.max) || !whole2(currentRow.used) || !whole2(expectedRow.max) || !whole2(expectedRow.used) || currentRow.max - currentRow.used !== change.to || expectedRow.max - expectedRow.used !== change.to) return false;
+    if (!isRecord12(currentRow) || !isRecord12(expectedRow) || !whole2(currentRow.max) || !whole2(currentRow.used) || !whole2(expectedRow.max) || !whole2(expectedRow.used) || currentRow.max - currentRow.used !== change.to || expectedRow.max - expectedRow.used !== change.to) return false;
   }
   return true;
 }
@@ -14386,7 +14947,7 @@ function mergeRestChangesIntoLocalSnapshot(current, request) {
   if (request.characterId !== current.characterId || request.event.characterId !== current.characterId || request.event.type !== "rest.completed" || request.event.id !== request.idempotencyKey) {
     throw new Error("The remote Rest commit does not match the currently selected Forge character.");
   }
-  if (!isRecord11(current.data) || !isRecord11(request.nextData)) throw new Error("The local Forge character data is invalid.");
+  if (!isRecord12(current.data) || !isRecord12(request.nextData)) throw new Error("The local Forge character data is invalid.");
   const fields = new Map(current.template.fields.map((field) => [field.key, field]));
   for (const key of Object.keys(request.nextData)) {
     if (key !== "__forgeResourceValues" && !fields.has(key)) {
@@ -14411,16 +14972,16 @@ function mergeRestChangesIntoLocalSnapshot(current, request) {
         throw new Error(`The remote Rest Resource result does not match Field ${change.field}.`);
       }
       nextData[change.field] = clone2(nextValue);
-    } else if (!isRecord11(request.nextData.__forgeResourceValues) || !Object.prototype.hasOwnProperty.call(request.nextData.__forgeResourceValues, change.field)) {
+    } else if (!isRecord12(request.nextData.__forgeResourceValues) || !Object.prototype.hasOwnProperty.call(request.nextData.__forgeResourceValues, change.field)) {
       throw new Error(`The remote Rest commit omitted the updated value for Resource ${change.field}.`);
     }
   }
   const sourceResourceValues = request.nextData.__forgeResourceValues;
-  if (sourceResourceValues !== void 0 && !isRecord11(sourceResourceValues)) {
+  if (sourceResourceValues !== void 0 && !isRecord12(sourceResourceValues)) {
     throw new Error("The remote Rest tracked Resource map is invalid.");
   }
-  if (changedResourceFields.size > 0 && isRecord11(sourceResourceValues)) {
-    const currentResourceValues = isRecord11(current.data.__forgeResourceValues) ? clone2(current.data.__forgeResourceValues) : {};
+  if (changedResourceFields.size > 0 && isRecord12(sourceResourceValues)) {
+    const currentResourceValues = isRecord12(current.data.__forgeResourceValues) ? clone2(current.data.__forgeResourceValues) : {};
     for (const fieldKey of changedResourceFields) {
       if (!Object.prototype.hasOwnProperty.call(sourceResourceValues, fieldKey)) continue;
       const nextValue = sourceResourceValues[fieldKey];
@@ -14445,9 +15006,9 @@ function mergeRestChangesIntoLocalSnapshot(current, request) {
     if (!field || field.type !== "counters" || !Array.isArray(rows)) {
       throw new Error(`The remote Rest commit targets an invalid Counter Field: ${change.field}.`);
     }
-    const visibleRows = rows.filter((item) => isRecord11(item) && whole2(item.max) && item.max > 0);
+    const visibleRows = rows.filter((item) => isRecord12(item) && whole2(item.max) && item.max > 0);
     const row = visibleRows[change.row];
-    if (!isRecord11(row) || !whole2(row.max) || !whole2(row.used) || row.max - row.used !== change.to) {
+    if (!isRecord12(row) || !whole2(row.max) || !whole2(row.used) || row.max - row.used !== change.to) {
       throw new Error(`The remote Rest Counter result does not match Field ${change.field}, row ${change.row}.`);
     }
     nextData[change.field] = clone2(rows);
@@ -14567,17 +15128,17 @@ var DEFAULT_DATA = {
   activeCampaignId: null
 };
 var MAX_PLUGIN_DATA_BYTES = 16 * 1024 * 1024;
-function isRecord15(value) {
+function isRecord16(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function hasLegacyCampaignSheetApproval(hostState, playerId, campaignPlayerId) {
-  if (!playerId || !isRecord15(hostState) || !Array.isArray(hostState.players) || !isRecord15(hostState.verifiedCharacters)) return false;
-  const wasLinkedToThisRoster = hostState.players.some((candidate) => isRecord15(candidate) && candidate.playerId === playerId && candidate.campaignRosterId === campaignPlayerId);
+  if (!playerId || !isRecord16(hostState) || !Array.isArray(hostState.players) || !isRecord16(hostState.verifiedCharacters)) return false;
+  const wasLinkedToThisRoster = hostState.players.some((candidate) => isRecord16(candidate) && candidate.playerId === playerId && candidate.campaignRosterId === campaignPlayerId);
   const approvedProfiles = hostState.verifiedCharacters.approved;
-  return wasLinkedToThisRoster && Array.isArray(approvedProfiles) && approvedProfiles.some((profile) => isRecord15(profile) && profile.ownerPlayerId === playerId);
+  return wasLinkedToThisRoster && Array.isArray(approvedProfiles) && approvedProfiles.some((profile) => isRecord16(profile) && profile.ownerPlayerId === playerId);
 }
 function isCharacterAliasMap(value) {
-  if (!isRecord15(value)) return false;
+  if (!isRecord16(value)) return false;
   const entries = Object.entries(value);
   if (entries.length > 512) return false;
   const aliases = /* @__PURE__ */ new Set();
@@ -14591,27 +15152,27 @@ function clone3(value) {
   return structuredClone(value);
 }
 function isEncryptedLegacyVaultRecord(value, maxCiphertext = 22e3) {
-  if (!isRecord15(value) || value.version !== 1) return false;
+  if (!isRecord16(value) || value.version !== 1) return false;
   const encoded = (item, min, max) => typeof item === "string" && item.length >= min && item.length <= max && /^[A-Za-z0-9_-]+$/.test(item);
   return encoded(value.salt, 20, 32) && encoded(value.iv, 16, 24) && encoded(value.tag, 20, 24) && encoded(value.ciphertext, 4, maxCiphertext);
 }
 function isEncryptedResumeCredentialShape(value) {
-  return isRecord15(value) && value.version === 1 && typeof value.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt) && typeof value.iv === "string" && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv) && typeof value.tag === "string" && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag) && typeof value.ciphertext === "string" && /^[A-Za-z0-9_-]{40,4096}$/.test(value.ciphertext);
+  return isRecord16(value) && value.version === 1 && typeof value.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt) && typeof value.iv === "string" && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv) && typeof value.tag === "string" && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag) && typeof value.ciphertext === "string" && /^[A-Za-z0-9_-]{40,4096}$/.test(value.ciphertext);
 }
 function isEncryptedHostTlsIdentityShape(value) {
-  return isRecord15(value) && value.version === 1 && typeof value.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt) && typeof value.iv === "string" && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv) && typeof value.tag === "string" && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag) && typeof value.ciphertext === "string" && /^[A-Za-z0-9_-]{40,32768}$/.test(value.ciphertext);
+  return isRecord16(value) && value.version === 1 && typeof value.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(value.salt) && typeof value.iv === "string" && /^[A-Za-z0-9_-]{16,24}$/.test(value.iv) && typeof value.tag === "string" && /^[A-Za-z0-9_-]{20,24}$/.test(value.tag) && typeof value.ciphertext === "string" && /^[A-Za-z0-9_-]{40,32768}$/.test(value.ciphertext);
 }
 function isSupabaseAuthSessionMap(value) {
-  if (!isRecord15(value) || Object.keys(value).length > 10) return false;
+  if (!isRecord16(value) || Object.keys(value).length > 10) return false;
   return Object.entries(value).every(([projectUrl, encrypted]) => projectUrl.length <= 300 && isEncryptedLegacyVaultRecord(encrypted));
 }
 function isSupabasePlayerOutbox(value) {
   if (!Array.isArray(value) || value.length > 100) return false;
-  return value.every((item) => isRecord15(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.messageId === "string" && /^[0-9a-f-]{36}$/i.test(item.messageId) && typeof item.messageType === "string" && /^[a-z][a-z0-9.-]{1,79}$/.test(item.messageType) && typeof item.senderUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.senderUserId) && isRecord15(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length >= 16 && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
+  return value.every((item) => isRecord16(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.messageId === "string" && /^[0-9a-f-]{36}$/i.test(item.messageId) && typeof item.messageType === "string" && /^[a-z][a-z0-9.-]{1,79}$/.test(item.messageType) && typeof item.senderUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.senderUserId) && isRecord16(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length >= 16 && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
 }
 function isSupabaseOutbox(value) {
   if (!Array.isArray(value) || value.length > 5e3) return false;
-  return value.every((item) => isRecord15(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.eventId === "string" && /^[0-9a-f-]{36}$/i.test(item.eventId) && typeof item.eventType === "string" && item.eventType.length > 0 && item.eventType.length <= 80 && (item.visibility === "public" || item.visibility === "private" || item.visibility === "gm") && (item.recipientUserId === null || typeof item.recipientUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.recipientUserId)) && isRecord15(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
+  return value.every((item) => isRecord16(item) && typeof item.roomId === "string" && /^[0-9a-f-]{36}$/i.test(item.roomId) && typeof item.eventId === "string" && /^[0-9a-f-]{36}$/i.test(item.eventId) && typeof item.eventType === "string" && item.eventType.length > 0 && item.eventType.length <= 80 && (item.visibility === "public" || item.visibility === "private" || item.visibility === "gm") && (item.recipientUserId === null || typeof item.recipientUserId === "string" && /^[0-9a-f-]{36}$/i.test(item.recipientUserId)) && isRecord16(item.payload) && item.payload.version === 1 && typeof item.payload.iv === "string" && item.payload.iv.length <= 32 && typeof item.payload.ciphertext === "string" && item.payload.ciphertext.length <= 131072 && typeof item.createdAt === "number" && Number.isFinite(item.createdAt) && Number.isInteger(item.attempts) && item.attempts >= 0 && item.attempts <= 1e4 && (item.lastError === void 0 || typeof item.lastError === "string" && item.lastError.length <= 240));
 }
 var PluginDataRepository = class {
   data = clone3(DEFAULT_DATA);
@@ -14631,12 +15192,12 @@ var PluginDataRepository = class {
       this.loaded = true;
       return;
     }
-    if (!isRecord15(raw)) throw new Error("Dice Roll Together plugin data is not a valid object. It was not overwritten.");
+    if (!isRecord16(raw)) throw new Error("Dice Roll Together plugin data is not a valid object. It was not overwritten.");
     const schemaVersion = raw.schemaVersion;
     if (typeof schemaVersion === "number" && schemaVersion > 7) {
       throw new Error(`Dice Roll Together data schema ${schemaVersion} is newer than this plugin. Update the plugin before writing host data.`);
     }
-    const settingsSource = isRecord15(raw.settings) ? raw.settings : raw;
+    const settingsSource = isRecord16(raw.settings) ? raw.settings : raw;
     const language = settingsSource.language === "pt-BR" ? "pt-BR" : "en";
     const supabaseUrl = typeof settingsSource.supabaseUrl === "string" && settingsSource.supabaseUrl.length <= 300 ? settingsSource.supabaseUrl : "";
     const supabasePublicKey = typeof settingsSource.supabasePublicKey === "string" && settingsSource.supabasePublicKey.length <= 4096 ? settingsSource.supabasePublicKey : "";
@@ -14801,7 +15362,7 @@ var PluginDataRepository = class {
       throw new Error("The saved player invitation list is invalid or exceeds the 24-invitation limit.");
     }
     for (const invite of invites) {
-      if (!isRecord15(invite) || invite.roomId !== roomId || invite.provider !== "supabase" || typeof invite.inviteToken !== "string" || invite.inviteToken.length < 32 || invite.inviteToken.length > 256 || typeof invite.roomSecret !== "string" || invite.roomSecret.length < 20 || invite.roomSecret.length > 256 || typeof invite.gmUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(invite.gmUserId) || typeof invite.createdAt !== "number" || !Number.isFinite(invite.createdAt)) {
+      if (!isRecord16(invite) || invite.roomId !== roomId || invite.provider !== "supabase" || typeof invite.inviteToken !== "string" || invite.inviteToken.length < 32 || invite.inviteToken.length > 256 || typeof invite.roomSecret !== "string" || invite.roomSecret.length < 20 || invite.roomSecret.length > 256 || typeof invite.gmUserId !== "string" || !/^[0-9a-f-]{36}$/i.test(invite.gmUserId) || typeof invite.createdAt !== "number" || !Number.isFinite(invite.createdAt)) {
         throw new Error("A player invitation cannot be saved because its room binding or credentials are invalid.");
       }
     }
@@ -14817,7 +15378,7 @@ var PluginDataRepository = class {
     if (!encrypted) return null;
     const { decryptSupabaseVaultValue: decryptSupabaseVaultValue2 } = await Promise.resolve().then(() => (init_supabaseAuthSessionVault(), supabaseAuthSessionVault_exports));
     const payload = await decryptSupabaseVaultValue2(clone3(encrypted), projectUrl, "issued-player-invites", passphrase);
-    if (!isRecord15(payload) || payload.roomId !== roomId || !Array.isArray(payload.invites) || payload.invites.length > 24) {
+    if (!isRecord16(payload) || payload.roomId !== roomId || !Array.isArray(payload.invites) || payload.invites.length > 24) {
       throw new Error("The saved player invitation list does not match the resumed room.");
     }
     return clone3(payload.invites);
@@ -15231,7 +15792,7 @@ async function probeSupabaseProject(config, fetcher = globalThis.fetch.bind(glob
 var SUPABASE_SETUP_SQL = "-- Dice Roll Together \u2014 Supabase BYOS foundation\n-- Apply this script in Supabase Dashboard \u2192 SQL Editor.\n-- Do not put a service_role/secret key in the Obsidian plugin.\n\ncreate extension if not exists pgcrypto with schema extensions;\n\ncreate table if not exists public.drt_rooms (\n  id uuid primary key,\n  owner_id uuid not null references auth.users(id) on delete cascade,\n  invite_hash bytea not null,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  ended_at timestamptz,\n  schema_version integer not null default 7\n);\n\n-- Upgrade room metadata for the session Template package request contract (schema 7).\nalter table public.drt_rooms alter column schema_version set default 7;\nupdate public.drt_rooms set schema_version = 7 where schema_version < 7;\n\ncreate table if not exists public.drt_room_members (\n  id uuid primary key default gen_random_uuid(),\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  user_id uuid not null references auth.users(id) on delete cascade,\n  role text not null check (role in ('gm', 'player')),\n  display_name text not null check (char_length(display_name) between 1 and 64),\n  approval_status text not null default 'approved' check (approval_status in ('pending', 'approved', 'rejected')),\n  joined_at timestamptz not null default now(),\n  unique (room_id, user_id)\n);\n\ncreate table if not exists public.drt_room_invites (\n  id uuid primary key default gen_random_uuid(),\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  token_hash bytea not null,\n  created_by uuid not null references auth.users(id) on delete cascade,\n  created_at timestamptz not null default now(),\n  expires_at timestamptz not null,\n  revoked_at timestamptz,\n  used_by uuid references auth.users(id) on delete set null,\n  unique (room_id, token_hash),\n  check (expires_at > created_at)\n);\n\ncreate table if not exists public.drt_room_events (\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  event_id uuid not null,\n  actor_user_id uuid not null references auth.users(id) on delete restrict,\n  event_type text not null check (char_length(event_type) between 1 and 80),\n  visibility text not null default 'public' check (visibility in ('public', 'private', 'gm')),\n  recipient_user_id uuid references auth.users(id) on delete set null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now(),\n  primary key (room_id, event_id),\n  check (octet_length(payload::text) <= 65536)\n);\n\n-- Durable player -> GM inbox. Payloads are already AES-GCM encrypted by the plugin.\n-- Realtime is only a low-latency wake-up; this table is the recovery source of truth.\ncreate table if not exists public.drt_room_inbox (\n  room_id uuid not null references public.drt_rooms(id) on delete cascade,\n  message_id text not null check (char_length(message_id) between 1 and 100),\n  sender_user_id uuid not null references auth.users(id) on delete cascade,\n  message_type text not null check (message_type in (\n    'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll',\n    'character.profile.challenge.request', 'character.profile.propose',\n    'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n    'rest.commit.ack', 'rest.for-others.commit.ack'\n  )),\n  payload jsonb not null check (octet_length(payload::text) <= 65536),\n  created_at timestamptz not null default now(),\n  acknowledged_at timestamptz,\n  primary key (room_id, message_id)\n);\n\nalter table public.drt_room_inbox drop constraint if exists drt_room_inbox_message_type_check;\n-- Drop queued alpha.51 free-form formula requests; alpha.52 no longer executes this message type.\ndelete from public.drt_room_inbox where message_type = 'roll.request';\nalter table public.drt_room_inbox add constraint drt_room_inbox_message_type_check check (message_type in (\n  'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll',\n  'character.profile.challenge.request', 'character.profile.propose',\n  'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n  'rest.commit.ack', 'rest.for-others.commit.ack'\n));\n\n-- Migrate early alpha.33 tables without discarding persisted events.\nalter table public.drt_room_members add column if not exists approval_status text not null default 'approved';\nalter table public.drt_room_members drop constraint if exists drt_room_members_approval_status_check;\nalter table public.drt_room_members add constraint drt_room_members_approval_status_check check (approval_status in ('pending', 'approved', 'rejected'));\nalter table public.drt_room_events\n  add column if not exists visibility text not null default 'public';\nalter table public.drt_room_events\n  add column if not exists recipient_user_id uuid references auth.users(id) on delete set null;\nalter table public.drt_room_events\n  drop constraint if exists drt_room_events_visibility_check;\nalter table public.drt_room_events\n  add constraint drt_room_events_visibility_check check (visibility in ('public', 'private', 'gm'));\n\ncreate index if not exists drt_room_events_created_idx\n  on public.drt_room_events (room_id, created_at desc);\ncreate index if not exists drt_room_events_history_idx\n  on public.drt_room_events (room_id, created_at asc, event_id asc);\ncreate index if not exists drt_room_invites_expiry_idx\n  on public.drt_room_invites (room_id, expires_at) where revoked_at is null;\ncreate index if not exists drt_room_members_user_idx\n  on public.drt_room_members (user_id, room_id);\ncreate index if not exists drt_room_inbox_pending_idx\n  on public.drt_room_inbox (room_id, created_at, message_id) where acknowledged_at is null;\ncreate index if not exists drt_room_inbox_sender_pending_idx\n  on public.drt_room_inbox (room_id, sender_user_id, created_at) where acknowledged_at is null;\n\ncreate or replace function public.drt_is_room_participant(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = (select auth.uid()) and m.role = 'player'\n  );\n$$;\n\ncreate or replace function public.drt_is_room_member(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = (select auth.uid())\n      and (m.role = 'gm' or (m.role = 'player' and m.approval_status = 'approved'))\n  );\n$$;\n\ncreate or replace function public.drt_is_room_gm(p_room_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id\n      and m.user_id = (select auth.uid())\n      and m.role = 'gm'\n  );\n$$;\n\ncreate or replace function public.drt_create_room(\n  p_room_id uuid,\n  p_invite_token text,\n  p_display_name text\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_member_id uuid;\nbegin\n  if v_user_id is null then raise exception 'Sign-in required'; end if;\n  if p_room_id is null then raise exception 'Room ID required'; end if;\n  if p_invite_token is null or char_length(p_invite_token) < 32 or char_length(p_invite_token) > 256 then\n    raise exception 'Invite token must contain 32 to 256 characters';\n  end if;\n  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 64 then\n    raise exception 'Display name must contain 1 to 64 characters';\n  end if;\n  insert into public.drt_rooms (id, owner_id, invite_hash)\n    values (p_room_id, v_user_id, extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256'));\n  insert into public.drt_room_members (room_id, user_id, role, display_name, approval_status)\n    values (p_room_id, v_user_id, 'gm', trim(p_display_name), 'approved')\n    returning id into v_member_id;\n  return v_member_id;\nend;\n$$;\n\ncreate or replace function public.drt_join_room(\n  p_room_id uuid,\n  p_invite_token text,\n  p_display_name text\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_member_id uuid;\n  v_invite_id uuid;\n  v_invite_used_by uuid;\n  v_invite_expires_at timestamptz;\n  v_invite_revoked_at timestamptz;\n  v_valid_legacy boolean;\nbegin\n  if v_user_id is null then raise exception 'Sign-in required'; end if;\n  if p_invite_token is null or char_length(p_invite_token) < 32 or char_length(p_invite_token) > 256 then\n    raise exception 'Invite token is invalid';\n  end if;\n  if p_display_name is null or char_length(trim(p_display_name)) not between 1 and 64 then\n    raise exception 'Display name must contain 1 to 64 characters';\n  end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'Room invite is invalid or the room has ended';\n  end if;\n\n  select i.id, i.used_by, i.expires_at, i.revoked_at\n    into v_invite_id, v_invite_used_by, v_invite_expires_at, v_invite_revoked_at\n    from public.drt_room_invites i\n    where i.room_id = p_room_id\n      and i.token_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256')\n    for update;\n\n  if v_invite_id is not null then\n    if v_invite_revoked_at is not null then raise exception 'This player invitation was revoked'; end if;\n    if v_invite_used_by is not null and v_invite_used_by <> v_user_id then raise exception 'This player invitation was already used by another account'; end if;\n    if v_invite_expires_at <= now() and v_invite_used_by is null then raise exception 'This player invitation has expired'; end if;\n    update public.drt_room_invites set used_by = coalesce(used_by, v_user_id) where id = v_invite_id;\n  else\n    select exists (\n      select 1 from public.drt_rooms r\n      where r.id = p_room_id and r.ended_at is null\n        and r.invite_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256')\n    ) into v_valid_legacy;\n    if not v_valid_legacy then raise exception 'Room invite is invalid or the room has ended'; end if;\n  end if;\n\n  if exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = v_user_id and m.role = 'gm'\n  ) then raise exception 'The room owner cannot join as a player'; end if;\n  insert into public.drt_room_members (room_id, user_id, role, display_name, approval_status)\n    values (p_room_id, v_user_id, 'player', trim(p_display_name), 'pending')\n  on conflict (room_id, user_id) do update set\n    display_name = excluded.display_name,\n    approval_status = case\n      when public.drt_room_members.approval_status = 'approved' then 'approved'\n      else 'pending'\n    end\n  returning id into v_member_id;\n  return v_member_id;\nend;\n$$;\n\ncreate or replace function public.drt_create_player_invite(\n  p_room_id uuid,\n  p_invite_token text,\n  p_expires_in_seconds integer default 86400\n)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_id uuid;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can create player invitations'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then raise exception 'The session has ended'; end if;\n  if p_invite_token is null or char_length(p_invite_token) not between 32 and 256 then raise exception 'Invalid player invitation token'; end if;\n  if p_expires_in_seconds is null or p_expires_in_seconds not between 60 and 604800 then raise exception 'Player invitation expiry must be between 1 minute and 7 days'; end if;\n  insert into public.drt_room_invites (room_id, token_hash, created_by, expires_at)\n    values (p_room_id, extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256'), auth.uid(), now() + make_interval(secs => p_expires_in_seconds))\n    returning id into v_id;\n  return v_id;\nend;\n$$;\n\ncreate or replace function public.drt_revoke_player_invite(p_room_id uuid, p_invite_token text)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can revoke player invitations'; end if;\n  update public.drt_room_invites set revoked_at = coalesce(revoked_at, now())\n    where room_id = p_room_id and token_hash = extensions.digest(convert_to(p_invite_token, 'UTF8'), 'sha256') and revoked_at is null;\n  get diagnostics v_updated = row_count;\n  return v_updated = 1;\nend;\n$$;\n\ncreate or replace function public.drt_resume_room(p_room_id uuid)\nreturns boolean\nlanguage plpgsql\nstable\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  return public.drt_is_room_gm(p_room_id)\n    and exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.owner_id = auth.uid() and r.ended_at is null);\nend;\n$$;\n\ncreate or replace function public.drt_approve_room_member(p_room_id uuid, p_user_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can approve room members'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  update public.drt_room_members set approval_status = 'approved'\n    where room_id = p_room_id and user_id = p_user_id and role = 'player' and approval_status = 'pending';\n  get diagnostics v_updated = row_count;\n  return v_updated = 1 or exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = p_user_id and m.role = 'player' and m.approval_status = 'approved'\n  );\nend;\n$$;\n\ncreate or replace function public.drt_reject_room_member(p_room_id uuid, p_user_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can reject room members'; end if;\n  update public.drt_room_members set approval_status = 'rejected'\n    where room_id = p_room_id and user_id = p_user_id and role = 'player' and approval_status = 'pending';\n  get diagnostics v_updated = row_count;\n  return v_updated = 1;\nend;\n$$;\n\n-- Remove previous draft signatures before installing the authoritative online-session RPCs.\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb);\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb, text);\ndrop function if exists public.drt_write_event(uuid, uuid, text, jsonb, text, uuid);\n\ncreate or replace function public.drt_write_event(\n  p_room_id uuid,\n  p_event_id uuid,\n  p_event_type text,\n  p_payload jsonb,\n  p_visibility text default 'public',\n  p_recipient_user_id uuid default null\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_inserted integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can persist authoritative room events'; end if;\n  if p_event_id is null then raise exception 'Event ID required'; end if;\n  if p_event_type is null or char_length(p_event_type) not between 1 and 80 then raise exception 'Invalid event type'; end if;\n  if p_visibility is null or p_visibility not in ('public', 'private', 'gm') then raise exception 'Invalid event visibility'; end if;\n  if p_visibility = 'private' then\n    if p_recipient_user_id is null or not exists (\n      select 1 from public.drt_room_members m\n      where m.room_id = p_room_id and m.user_id = p_recipient_user_id and m.role = 'player' and m.approval_status = 'approved'\n    ) then raise exception 'A private event requires an approved player recipient in this room'; end if;\n  elsif p_recipient_user_id is not null then\n    raise exception 'A recipient is only valid for private events';\n  end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536 then raise exception 'Event payload is missing or too large'; end if;\n  insert into public.drt_room_events (room_id, event_id, actor_user_id, event_type, visibility, recipient_user_id, payload)\n    values (p_room_id, p_event_id, auth.uid(), p_event_type, p_visibility, p_recipient_user_id, p_payload)\n    on conflict (room_id, event_id) do nothing;\n  get diagnostics v_inserted = row_count;\n  if v_inserted = 1 and p_visibility <> 'gm' then\n    perform realtime.send(\n      payload => jsonb_build_object(\n        'sender_user_id', auth.uid(),\n        'recipient_user_id', p_recipient_user_id,\n        'message_id', p_event_id::text,\n        'message_type', p_event_type,\n        'payload', p_payload\n      ),\n      event => 'gm_message',\n      topic => case when p_visibility = 'private'\n        then 'drt:' || p_room_id::text || ':player:' || p_recipient_user_id::text\n        else 'drt:' || p_room_id::text || ':events'\n      end,\n      private => true\n    );\n  end if;\n  return v_inserted = 1;\nend;\n$$;\n\ncreate or replace function public.drt_send_player_message(\n  p_room_id uuid,\n  p_message_id text,\n  p_message_type text,\n  p_payload jsonb\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_user_id uuid := auth.uid();\n  v_existing public.drt_room_inbox%rowtype;\n  v_inserted integer := 0;\n  v_sender_pending integer;\n  v_room_pending integer;\nbegin\n  if v_user_id is null or not public.drt_is_room_participant(p_room_id) or public.drt_is_room_gm(p_room_id) then\n    raise exception 'Only a room player can send player messages';\n  end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 then raise exception 'Invalid message ID'; end if;\n  if p_message_type is null or p_message_type not in (\n    'session.join', 'session.resume', 'dice.pool.request', 'template.dice-set.request', 'template.package.request', 'campaign.return.request', 'dice.field.roll',\n    'character.profile.challenge.request', 'character.profile.propose',\n    'rest.profile.sync', 'rest.for-others.targets.request', 'rest.request',\n    'rest.commit.ack', 'rest.for-others.commit.ack'\n  ) then raise exception 'Player message type is not allowed'; end if;\n  if not public.drt_is_room_member(p_room_id) and p_message_type not in ('session.join', 'session.resume') then\n    raise exception 'This player is pending GM approval and may only request admission';\n  end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536\n    or coalesce(p_payload->>'version', '') <> '1'\n    or coalesce(p_payload->>'iv', '') !~ '^[A-Za-z0-9_-]{16,24}$'\n    -- PostgreSQL's regex engine limits bounded repetition counts. Keep the\n    -- minimum-length check separate; the JSON byte limit above is the upper bound.\n    or char_length(coalesce(p_payload->>'ciphertext', '')) < 20\n    or coalesce(p_payload->>'ciphertext', '') ~ '[^A-Za-z0-9_-]' then\n    raise exception 'Player message must contain a bounded encrypted payload';\n  end if;\n\n  select * into v_existing from public.drt_room_inbox i\n    where i.room_id = p_room_id and i.message_id = p_message_id for update;\n  if found then\n    if v_existing.sender_user_id <> v_user_id or v_existing.message_type <> p_message_type or v_existing.payload <> p_payload then\n      raise exception 'Message ID was already used for a different player request';\n    end if;\n    if v_existing.acknowledged_at is not null then return true; end if;\n  else\n    select count(*) into v_sender_pending from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.sender_user_id = v_user_id and i.acknowledged_at is null;\n    if v_sender_pending >= 200 then raise exception 'This player has too many pending requests. Wait for the GM to reconnect.'; end if;\n    select count(*) into v_room_pending from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.acknowledged_at is null;\n    if v_room_pending >= 5000 then raise exception 'The room request inbox is full. The GM must reconnect and process pending requests.'; end if;\n    insert into public.drt_room_inbox (room_id, message_id, sender_user_id, message_type, payload)\n      values (p_room_id, p_message_id, v_user_id, p_message_type, p_payload);\n  end if;\n\n  -- Broadcast is a wake-up only. The encrypted row above remains until the GM\n  -- acknowledges a correlated response, and can be replayed after host restart.\n  perform realtime.send(\n    payload => jsonb_build_object(\n      'sender_user_id', v_user_id,\n      'message_id', p_message_id,\n      'message_type', p_message_type,\n      'payload', p_payload\n    ),\n    event => 'player_message',\n    topic => 'drt:' || p_room_id::text || ':requests',\n    private => true\n  );\n  return true;\nend;\n$$;\n\ncreate or replace function public.drt_list_pending_player_messages(\n  p_room_id uuid,\n  p_after_created_at timestamptz default null,\n  p_after_message_id text default null,\n  p_limit integer default 100\n)\nreturns table (\n  message_id text,\n  sender_user_id uuid,\n  message_type text,\n  payload jsonb,\n  created_at timestamptz\n)\nlanguage plpgsql\nstable\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can read pending player messages'; end if;\n  if (p_after_created_at is null) <> (p_after_message_id is null) then raise exception 'Both inbox cursor values must be supplied together'; end if;\n  if p_limit is null or p_limit not between 1 and 200 then raise exception 'Inbox page size must be between 1 and 200'; end if;\n  return query\n    select i.message_id, i.sender_user_id, i.message_type, i.payload, i.created_at\n    from public.drt_room_inbox i\n    where i.room_id = p_room_id and i.acknowledged_at is null\n      and (p_after_created_at is null or (i.created_at, i.message_id) > (p_after_created_at, p_after_message_id))\n    order by i.created_at asc, i.message_id asc\n    limit p_limit;\nend;\n$$;\n\ncreate or replace function public.drt_ack_player_message(\n  p_room_id uuid,\n  p_message_id text,\n  p_sender_user_id uuid\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can acknowledge player messages'; end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 or p_sender_user_id is null then\n    raise exception 'Invalid player message acknowledgement';\n  end if;\n  update public.drt_room_inbox set acknowledged_at = coalesce(acknowledged_at, now())\n    where room_id = p_room_id and message_id = p_message_id and sender_user_id = p_sender_user_id;\n  get diagnostics v_updated = row_count;\n  if v_updated = 1 then\n    -- Retain a short acknowledgement window for idempotent retries, then prune\n    -- old completed inbox rows. Unacknowledged rows are never pruned here.\n    delete from public.drt_room_inbox\n      where room_id = p_room_id and acknowledged_at < now() - interval '30 days';\n    return true;\n  end if;\n  return exists (\n    select 1 from public.drt_room_inbox i\n      where i.room_id = p_room_id and i.message_id = p_message_id\n        and i.sender_user_id = p_sender_user_id and i.acknowledged_at is not null\n  );\nend;\n$$;\n\ncreate or replace function public.drt_send_gm_message(\n  p_room_id uuid,\n  p_recipient_user_id uuid,\n  p_message_id text,\n  p_message_type text,\n  p_payload jsonb\n)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can send room responses'; end if;\n  if exists (select 1 from public.drt_rooms r where r.id = p_room_id and r.ended_at is not null) then\n    raise exception 'The session has ended';\n  end if;\n  if p_recipient_user_id is null or not exists (\n    select 1 from public.drt_room_members m\n    where m.room_id = p_room_id and m.user_id = p_recipient_user_id and m.role = 'player'\n  ) then raise exception 'The message recipient is not a player in this room'; end if;\n  if p_message_id is null or char_length(p_message_id) not between 1 and 100 then raise exception 'Invalid message ID'; end if;\n  if p_message_type is null or char_length(p_message_type) not between 1 and 80 then raise exception 'Invalid GM message type'; end if;\n  if p_payload is null or octet_length(p_payload::text) > 65536 then raise exception 'GM message is missing or too large'; end if;\n  perform realtime.send(\n    payload => jsonb_build_object(\n      'sender_user_id', auth.uid(),\n      'recipient_user_id', p_recipient_user_id,\n      'message_id', p_message_id,\n      'message_type', p_message_type,\n      'payload', p_payload\n    ),\n    event => 'gm_message',\n    topic => 'drt:' || p_room_id::text || ':player:' || p_recipient_user_id::text,\n    private => true\n  );\n  return true;\nend;\n$$;\n\ncreate or replace function public.drt_end_room(p_room_id uuid)\nreturns boolean\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_updated integer;\nbegin\n  if not public.drt_is_room_gm(p_room_id) then raise exception 'Only the GM can end this room'; end if;\n  update public.drt_rooms set ended_at = coalesce(ended_at, now()), updated_at = now()\n    where id = p_room_id and owner_id = auth.uid();\n  get diagnostics v_updated = row_count;\n  if v_updated = 1 then\n    delete from public.drt_room_inbox where room_id = p_room_id;\n  end if;\n  return v_updated = 1;\nend;\n$$;\n\ncreate or replace function public.drt_health_check()\nreturns jsonb\nlanguage sql\nstable\nsecurity invoker\nset search_path = ''\nas $$\n  select jsonb_build_object('schema_version', 7, 'status', 'ready');\n$$;\n\nalter table public.drt_rooms enable row level security;\nalter table public.drt_room_members enable row level security;\nalter table public.drt_room_events enable row level security;\nalter table public.drt_room_invites enable row level security;\nalter table public.drt_room_inbox enable row level security;\n\n-- Members can inspect only rooms they have joined.\ndrop policy if exists drt_rooms_member_select on public.drt_rooms;\ncreate policy drt_rooms_member_select on public.drt_rooms\n  for select to authenticated using (public.drt_is_room_member(id));\n\ndrop policy if exists drt_members_member_select on public.drt_room_members;\ncreate policy drt_members_member_select on public.drt_room_members\n  for select to authenticated using (public.drt_is_room_member(room_id));\n\ndrop policy if exists drt_events_member_select on public.drt_room_events;\ncreate policy drt_events_member_select on public.drt_room_events\n  for select to authenticated\n  using (\n    public.drt_is_room_gm(room_id)\n    or (visibility = 'public' and public.drt_is_room_member(room_id))\n    or (visibility = 'private' and recipient_user_id = (select auth.uid()) and public.drt_is_room_member(room_id))\n  );\n\nrevoke all on public.drt_rooms, public.drt_room_members, public.drt_room_events, public.drt_room_invites, public.drt_room_inbox from anon, authenticated;\ngrant select on public.drt_rooms, public.drt_room_members, public.drt_room_events to authenticated;\nrevoke all on function public.drt_is_room_participant(uuid) from public, anon;\nrevoke all on function public.drt_is_room_member(uuid) from public, anon;\nrevoke all on function public.drt_is_room_gm(uuid) from public, anon;\nrevoke all on function public.drt_create_room(uuid, text, text) from public, anon;\nrevoke all on function public.drt_join_room(uuid, text, text) from public, anon;\nrevoke all on function public.drt_create_player_invite(uuid, text, integer) from public, anon;\nrevoke all on function public.drt_revoke_player_invite(uuid, text) from public, anon;\nrevoke all on function public.drt_resume_room(uuid) from public, anon;\nrevoke all on function public.drt_approve_room_member(uuid, uuid) from public, anon;\nrevoke all on function public.drt_reject_room_member(uuid, uuid) from public, anon;\nrevoke all on function public.drt_write_event(uuid, uuid, text, jsonb, text, uuid) from public, anon;\nrevoke all on function public.drt_send_player_message(uuid, text, text, jsonb) from public, anon;\nrevoke all on function public.drt_list_pending_player_messages(uuid, timestamptz, text, integer) from public, anon;\nrevoke all on function public.drt_ack_player_message(uuid, text, uuid) from public, anon;\nrevoke all on function public.drt_send_gm_message(uuid, uuid, text, text, jsonb) from public, anon;\nrevoke all on function public.drt_end_room(uuid) from public, anon;\nrevoke all on function public.drt_health_check() from public;\n\ngrant execute on function public.drt_is_room_participant(uuid) to authenticated;\ngrant execute on function public.drt_is_room_member(uuid) to authenticated;\ngrant execute on function public.drt_is_room_gm(uuid) to authenticated;\ngrant execute on function public.drt_create_room(uuid, text, text) to authenticated;\ngrant execute on function public.drt_join_room(uuid, text, text) to authenticated;\ngrant execute on function public.drt_create_player_invite(uuid, text, integer) to authenticated;\ngrant execute on function public.drt_revoke_player_invite(uuid, text) to authenticated;\ngrant execute on function public.drt_resume_room(uuid) to authenticated;\ngrant execute on function public.drt_approve_room_member(uuid, uuid) to authenticated;\ngrant execute on function public.drt_reject_room_member(uuid, uuid) to authenticated;\ngrant execute on function public.drt_write_event(uuid, uuid, text, jsonb, text, uuid) to authenticated;\ngrant execute on function public.drt_send_player_message(uuid, text, text, jsonb) to authenticated;\ngrant execute on function public.drt_list_pending_player_messages(uuid, timestamptz, text, integer) to authenticated;\ngrant execute on function public.drt_ack_player_message(uuid, text, uuid) to authenticated;\ngrant execute on function public.drt_send_gm_message(uuid, uuid, text, text, jsonb) to authenticated;\ngrant execute on function public.drt_end_room(uuid) to authenticated;\ngrant execute on function public.drt_health_check() to anon, authenticated;\n\n-- Realtime private channels. In the Supabase dashboard, disable public access\n-- for Realtime channels after applying these policies.\ndrop policy if exists drt_realtime_member_receive on realtime.messages;\ncreate policy drt_realtime_member_receive on realtime.messages\n  for select to authenticated\n  using (\n    realtime.messages.extension = 'broadcast'\n    and (\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:events$'\n        and public.drt_is_room_member(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:requests$'\n        and public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:player:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'\n        and nullif(split_part(realtime.topic(), ':', 4), '')::uuid = (select auth.uid())\n        and public.drt_is_room_participant(split_part(realtime.topic(), ':', 2)::uuid))\n    )\n  );\n\ndrop policy if exists drt_realtime_role_publish on realtime.messages;\ncreate policy drt_realtime_role_publish on realtime.messages\n  for insert to authenticated\n  with check (\n    realtime.messages.extension = 'broadcast'\n    and (\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:requests$'\n        and public.drt_is_room_participant(split_part(realtime.topic(), ':', 2)::uuid)\n        and not public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n      or\n      (realtime.topic() ~ '^drt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}:events$'\n        and public.drt_is_room_gm(split_part(realtime.topic(), ':', 2)::uuid))\n    )\n  );\n";
 
 // src/cloud/roomPayloadCrypto.ts
-function isRecord16(value) {
+function isRecord17(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function base64UrlEncode(bytes) {
@@ -15288,7 +15849,7 @@ async function encryptRoomPayload(roomSecret, roomId, value) {
   return { version: 1, iv: base64UrlEncode(iv), ciphertext: base64UrlEncode(new Uint8Array(ciphertext)) };
 }
 async function decryptRoomPayload(roomSecret, roomId, value) {
-  if (!isRecord16(value) || value.version !== 1 || typeof value.iv !== "string" || typeof value.ciphertext !== "string") {
+  if (!isRecord17(value) || value.version !== 1 || typeof value.iv !== "string" || typeof value.ciphertext !== "string") {
     throw new Error("Invalid encrypted room payload.");
   }
   const iv = base64UrlDecode(value.iv);
@@ -15305,7 +15866,7 @@ async function decryptRoomPayload(roomSecret, roomId, value) {
 }
 
 // src/cloud/supabaseRoomTransport.ts
-function isRecord17(value) {
+function isRecord18(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function base64UrlEncode2(bytes) {
@@ -15341,8 +15902,8 @@ function parseProjectUrl(value) {
   return url;
 }
 function extractUserId(value) {
-  if (isRecord17(value) && isRecord17(value.user) && typeof value.user.id === "string") return value.user.id;
-  if (isRecord17(value) && typeof value.id === "string") return value.id;
+  if (isRecord18(value) && isRecord18(value.user) && typeof value.user.id === "string") return value.user.id;
+  if (isRecord18(value) && typeof value.id === "string") return value.id;
   throw new Error("Supabase Auth did not return a user ID.");
 }
 function isUuid(value) {
@@ -15499,7 +16060,7 @@ var SupabaseByosClient = class {
       p_after_message_id: cursor?.messageId ?? null,
       p_limit: Math.max(1, Math.min(200, Math.floor(limit)))
     });
-    if (!Array.isArray(rows) || rows.some((row) => !isRecord17(row) || typeof row.message_id !== "string" || row.message_id.length < 1 || row.message_id.length > 100 || !isUuid(row.sender_user_id) || typeof row.message_type !== "string" || !PLAYER_MESSAGE_TYPES.has(row.message_type) || typeof row.created_at !== "string" || !isRecord17(row.payload) || row.payload.version !== 1 || typeof row.payload.iv !== "string" || typeof row.payload.ciphertext !== "string")) {
+    if (!Array.isArray(rows) || rows.some((row) => !isRecord18(row) || typeof row.message_id !== "string" || row.message_id.length < 1 || row.message_id.length > 100 || !isUuid(row.sender_user_id) || typeof row.message_type !== "string" || !PLAYER_MESSAGE_TYPES.has(row.message_type) || typeof row.created_at !== "string" || !isRecord18(row.payload) || row.payload.version !== 1 || typeof row.payload.iv !== "string" || typeof row.payload.ciphertext !== "string")) {
       throw new Error("Supabase returned an invalid pending player-message page.");
     }
     return rows;
@@ -15546,7 +16107,7 @@ var SupabaseByosClient = class {
     const body = await response.text();
     if (!response.ok) throw new Error(`Could not load saved session history (${response.status}). ${responseError(body)}`);
     const rows = JSON.parse(body);
-    if (!Array.isArray(rows) || rows.some((row) => !isRecord17(row) || typeof row.event_id !== "string" || typeof row.event_type !== "string")) {
+    if (!Array.isArray(rows) || rows.some((row) => !isRecord18(row) || typeof row.event_id !== "string" || typeof row.event_type !== "string")) {
       throw new Error("Supabase returned an invalid session history response.");
     }
     const events = [];
@@ -15615,13 +16176,13 @@ var SupabaseByosClient = class {
     const text = await response.text();
     if (!response.ok) throw new Error(`Supabase Auth failed (${response.status}). ${responseError(text)}`);
     const data = JSON.parse(text);
-    if (!isRecord17(data) || typeof data.access_token !== "string" || typeof data.refresh_token !== "string") {
+    if (!isRecord18(data) || typeof data.access_token !== "string" || typeof data.refresh_token !== "string") {
       throw new Error("Supabase Auth did not return a usable anonymous session. Enable Anonymous Sign-Ins in Supabase Authentication settings.");
     }
     return data;
   }
   toSession(value) {
-    if (!isRecord17(value) || typeof value.access_token !== "string" || typeof value.refresh_token !== "string") throw new Error("Supabase Auth returned an invalid session.");
+    if (!isRecord18(value) || typeof value.access_token !== "string" || typeof value.refresh_token !== "string") throw new Error("Supabase Auth returned an invalid session.");
     const expiresIn = typeof value.expires_in === "number" ? value.expires_in : 3600;
     const userId = extractUserId(value);
     return { accessToken: value.access_token, refreshToken: value.refresh_token, expiresAt: Date.now() + Math.max(60, expiresIn) * 1e3, userId };
@@ -15761,20 +16322,20 @@ var SupabaseRealtimeConnection = class {
     } catch {
       return;
     }
-    if (!isRecord17(message) || typeof message.event !== "string") return;
+    if (!isRecord18(message) || typeof message.event !== "string") return;
     const ref = typeof message.ref === "string" ? message.ref : null;
     if (message.event === "phx_reply" && ref) {
       const pending = this.pending.get(ref);
       if (!pending) return;
       clearTimeout(pending.timer);
       this.pending.delete(ref);
-      const payload = isRecord17(message.payload) ? message.payload : {};
+      const payload = isRecord18(message.payload) ? message.payload : {};
       if (payload.status === "ok") pending.resolve();
       else pending.reject(new Error("Supabase Realtime channel authorization failed. Check the SQL policies and private-channel setting."));
       return;
     }
     if (message.event === "system") {
-      const payload = isRecord17(message.payload) ? message.payload : {};
+      const payload = isRecord18(message.payload) ? message.payload : {};
       if (payload.status === "error") this.failAll(new Error(typeof payload.message === "string" ? payload.message : "Supabase Realtime reported a channel error."));
       return;
     }
@@ -15782,8 +16343,8 @@ var SupabaseRealtimeConnection = class {
     const topic = message.topic.replace(/^realtime:/, "");
     const channel = this.channels.get(topic);
     if (!channel) return;
-    const outer = isRecord17(message.payload) ? message.payload : {};
-    const inner = isRecord17(outer.payload) ? outer.payload : outer;
+    const outer = isRecord18(message.payload) ? message.payload : {};
+    const inner = isRecord18(outer.payload) ? outer.payload : outer;
     for (const handler of channel.handlers) handler(inner);
   }
   failAll(error) {
@@ -15813,7 +16374,7 @@ function parseSupabaseInvite(value) {
   } catch {
     throw new Error("Paste the complete Dice Roll Together Supabase invitation.");
   }
-  if (!isRecord17(raw) || raw.version !== 1 || raw.provider !== "supabase" || typeof raw.projectUrl !== "string" || typeof raw.publishableKey !== "string" || !isUuid(raw.roomId) || typeof raw.inviteToken !== "string" || typeof raw.roomSecret !== "string" || !/^[A-F0-9]{8}$/i.test(String(raw.sessionCode)) || !isUuid(raw.gmUserId) || typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt) || raw.createdAt <= 0) throw new Error("This is not a valid Supabase session invitation.");
+  if (!isRecord18(raw) || raw.version !== 1 || raw.provider !== "supabase" || typeof raw.projectUrl !== "string" || typeof raw.publishableKey !== "string" || !isUuid(raw.roomId) || typeof raw.inviteToken !== "string" || typeof raw.roomSecret !== "string" || !/^[A-F0-9]{8}$/i.test(String(raw.sessionCode)) || !isUuid(raw.gmUserId) || typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt) || raw.createdAt <= 0) throw new Error("This is not a valid Supabase session invitation.");
   base64UrlDecode2(raw.inviteToken);
   base64UrlDecode2(raw.roomSecret);
   parseProjectUrl(raw.projectUrl);
@@ -15877,7 +16438,7 @@ var SupabaseExternalPeer = class {
     if (this.closedValue) return;
     try {
       const decoded = JSON.parse(message);
-      if (isRecord17(decoded) && typeof decoded.messageId === "string" && inboxMessageId) {
+      if (isRecord18(decoded) && typeof decoded.messageId === "string" && inboxMessageId) {
         this.inboxByRequestId.set(decoded.messageId, inboxMessageId);
         if (decoded.type === "session.join" || decoded.type === "session.resume") this.currentJoinInboxId = inboxMessageId;
       }
@@ -15887,13 +16448,13 @@ var SupabaseExternalPeer = class {
   }
   sendJson(value) {
     if (this.closedValue) return false;
-    const record = isRecord17(value) ? value : null;
+    const record = isRecord18(value) ? value : null;
     const type = record && typeof record.type === "string" ? record.type : "server.message";
     const messageId = record && typeof record.messageId === "string" ? record.messageId : globalThis.crypto.randomUUID();
-    const payload = record && isRecord17(record.payload) ? record.payload : {};
+    const payload = record && isRecord18(record.payload) ? record.payload : {};
     if (type === "roll.accepted" && payload.visibility !== "gm-only") return true;
-    const nestedEntry = isRecord17(payload.entry) ? payload.entry : {};
-    const nestedPrepared = isRecord17(payload.prepared) ? payload.prepared : {};
+    const nestedEntry = isRecord18(payload.entry) ? payload.entry : {};
+    const nestedPrepared = isRecord18(payload.prepared) ? payload.prepared : {};
     const requestId = typeof payload.requestId === "string" ? payload.requestId : typeof nestedEntry.requestId === "string" ? nestedEntry.requestId : typeof nestedPrepared.requestId === "string" ? nestedPrepared.requestId : "";
     if (type === "session.pending" && requestId && this.currentJoinInboxId) {
       this.joinInboxByRequestId.set(requestId, this.currentJoinInboxId);
@@ -16194,7 +16755,7 @@ var SupabaseRoomHostBridge = class {
         await discardMalformedInboxItem();
         return;
       }
-      if (!isRecord17(decoded) || decoded.protocol !== 1 || typeof decoded.type !== "string" || typeof decoded.messageId !== "string" || !isRecord17(decoded.payload)) {
+      if (!isRecord18(decoded) || decoded.protocol !== 1 || typeof decoded.type !== "string" || typeof decoded.messageId !== "string" || !isRecord18(decoded.payload)) {
         await discardMalformedInboxItem();
         return;
       }
@@ -16485,7 +17046,7 @@ var SupabasePlayerSocket = class _SupabasePlayerSocket {
     } catch {
       throw new Error("Player protocol message must be valid JSON.");
     }
-    if (!isRecord17(message) || message.protocol !== 1 || typeof message.type !== "string" || typeof message.messageId !== "string" || !isRecord17(message.payload)) {
+    if (!isRecord18(message) || message.protocol !== 1 || typeof message.type !== "string" || typeof message.messageId !== "string" || !isRecord18(message.payload)) {
       throw new Error("Player protocol envelope is invalid.");
     }
     if (!PLAYER_MESSAGE_TYPES.has(message.type)) throw new Error("This message type is not permitted from a player.");
@@ -16609,7 +17170,7 @@ var SupabasePlayerSocket = class _SupabasePlayerSocket {
     } catch {
       return;
     }
-    if (!isRecord17(decoded)) return;
+    if (!isRecord18(decoded)) return;
     if (typeof decoded.type === "string") {
       if (decoded.type === "transport.close") {
         this.close(1e3, "GM ended the connection");
@@ -16691,11 +17252,11 @@ function makeSupabaseRoomInviteUri(invite) {
 
 // src/roll-log/playerDicePoolPresentation.ts
 init_model2();
-function isRecord18(value) {
+function isRecord19(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function consumeOwnCustomDicePoolResult(payload, pendingRequestIds, playerId) {
-  if (!isRecord18(payload) || payload.replayed === true || !isSharedRollLogEntry(payload.entry)) return null;
+  if (!isRecord19(payload) || payload.replayed === true || !isSharedRollLogEntry(payload.entry)) return null;
   const entry = payload.entry;
   if (!pendingRequestIds.has(entry.requestId)) return null;
   pendingRequestIds.delete(entry.requestId);
@@ -16706,7 +17267,7 @@ function consumeOwnCustomDicePoolResult(payload, pendingRequestIds, playerId) {
 // src/campaigns/joinCode.ts
 var PREFIX = "DRTCAMP1.";
 var MAX_CODE_LENGTH = 2e4;
-function isRecord19(value) {
+function isRecord20(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function base64UrlEncode3(value) {
@@ -16726,10 +17287,10 @@ function validCampaignSecret(value) {
   return typeof value === "string" && /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/i.test(value.replace(/-/g, ""));
 }
 function validateTransport(value) {
-  if (!isRecord19(value) || typeof value.mode !== "string") return false;
+  if (!isRecord20(value) || typeof value.mode !== "string") return false;
   if (value.mode === "supabase") {
     const invite = value.invite;
-    return isRecord19(invite) && invite.version === 1 && invite.provider === "supabase" && typeof invite.projectUrl === "string" && typeof invite.publishableKey === "string" && typeof invite.roomId === "string" && typeof invite.inviteToken === "string" && typeof invite.roomSecret === "string" && typeof invite.sessionCode === "string" && typeof invite.gmUserId === "string" && typeof invite.createdAt === "number";
+    return isRecord20(invite) && invite.version === 1 && invite.provider === "supabase" && typeof invite.projectUrl === "string" && typeof invite.publishableKey === "string" && typeof invite.roomId === "string" && typeof invite.inviteToken === "string" && typeof invite.roomSecret === "string" && typeof invite.sessionCode === "string" && typeof invite.gmUserId === "string" && typeof invite.createdAt === "number";
   }
   if (value.mode === "lan") {
     return Array.isArray(value.hostUrls) && value.hostUrls.length >= 1 && value.hostUrls.length <= 8 && value.hostUrls.every((item) => typeof item === "string" && item.length <= 300 && /^https:\/\//i.test(item)) && typeof value.sessionCode === "string" && /^[A-F0-9]{8}$/i.test(value.sessionCode) && typeof value.certificateFingerprint === "string" && /^(?:sha256:)?[a-f0-9:]{64,96}$/i.test(value.certificateFingerprint);
@@ -16758,7 +17319,7 @@ function parseCampaignJoinCode(value) {
   } catch {
     throw new Error("The campaign entry code is damaged or incomplete. Ask the GM to copy it again.");
   }
-  if (!isRecord19(parsed) || parsed.version !== 1 || !validCampaignSecret(parsed.returnCode) || typeof parsed.displayName !== "string" || !parsed.displayName.trim() || parsed.displayName.length > 64 || !validateTransport(parsed.transport)) {
+  if (!isRecord20(parsed) || parsed.version !== 1 || !validCampaignSecret(parsed.returnCode) || typeof parsed.displayName !== "string" || !parsed.displayName.trim() || parsed.displayName.length > 64 || !validateTransport(parsed.transport)) {
     throw new Error("This is not a valid campaign entry code. Ask the GM to generate a new one.");
   }
   return parsed;

@@ -131,6 +131,7 @@ const strings: Record<string, { en: string; 'pt-BR': string }> = {
   'Loading characters from Statblock Forge…': { en: 'Loading characters from Statblock Forge…', 'pt-BR': 'Carregando personagens do Statblock Forge…' },
   'No Forge statblocks found': { en: 'No Forge statblocks found', 'pt-BR': 'Nenhum statblock do Forge encontrado' },
   'Create or open a Statblock Forge character, then return here to perform a Rest.': { en: 'Create or open a Statblock Forge character, then return here to perform a Rest.', 'pt-BR': 'Crie ou abra um personagem do Statblock Forge e volte aqui para realizar um descanso.' },
+  'Post-roll successes': { en: 'Post-roll successes', 'pt-BR': 'Sucessos pós-rolagem' },
   'Rest character': { en: 'Rest character', 'pt-BR': 'Personagem do descanso' },
   'Choose which local character will receive the Rest changes.': { en: 'Choose which local character will receive the Rest changes.', 'pt-BR': 'Escolha qual personagem local receberá as alterações do descanso.' },
   'Character': { en: 'Character', 'pt-BR': 'Personagem' },

@@ -1,5 +1,6 @@
 import { secureRandomUUID as randomUUID } from '../../platform/portableCrypto.ts';
-import { parseForgeDiceFormula } from '../../core/formula/parser.ts';
+import { parseForgeDiceFormula, splitWrittenAdvantage } from '../../core/formula/parser.ts';
+import { resolveConditionalDiceFormula, validateConditionalDiceFormula } from '../../core/formula/conditionalDiceFormula.ts';
 import { resolveForgeReferences } from '../../core/formula/references.ts';
 import { isOpaqueCharacterId } from '../../security/opaqueCharacterId.ts';
 import { CharacterVerificationChallengeRegistry, type CharacterVerificationChallenge, type CharacterVerificationSourceProof } from '../../security/characterVerificationChallenge.ts';
@@ -144,10 +145,17 @@ function validateTemplateDiceFields(contract: ForgeTemplateRollContract): Approv
     const resolved = resolveForgeReferences(field.formula, (path) => sampleValues[path], declaredRoots, true);
     // A Dice Field may contain only a modifier; Forge completes it with the active
     // Dice Set's default dice at execution time. The parser still validates the text.
-    const parsed = resolved.ok ? parseForgeDiceFormula(resolved.formula) : null;
-    if (!parsed?.ok) {
+    const written = resolved.ok ? splitWrittenAdvantage(resolved.formula) : null;
+    const valid = Boolean(written) && validateConditionalDiceFormula(written!.formula, (branch) => {
+      const parsedBranch = parseForgeDiceFormula(branch);
+      return parsedBranch.ok && parsedBranch.terms.some((term) => term.kind === 'dice');
+    });
+    if (!valid) {
       throw new Error(`The Dice Field formula in the GM Template is invalid: ${field.label}.`);
     }
+    const selectedSample = written ? resolveConditionalDiceFormula(written.formula) : null;
+    const parsed = selectedSample ? parseForgeDiceFormula(`${selectedSample}${written?.requestedAdvantage ? ` ${written.requestedAdvantage === 'advantage' ? 'adv' : 'dis'}` : ''}`) : null;
+    if (!parsed?.ok) throw new Error(`The Dice Field formula in the GM Template is invalid: ${field.label}.`);
     if (parsed.requestedAdvantage && !contract.diceSet[parsed.requestedAdvantage]) {
       throw new Error(`The ${contract.diceSet.name} Dice Set does not define ${parsed.requestedAdvantage} for ${field.label}.`);
     }
@@ -176,7 +184,7 @@ export function isCharacterVerificationProposalInput(value: unknown): value is C
 function isHostField(value: unknown): value is ApprovedDiceFieldProfile {
   if (!isRecord(value) || !hasOnlyKeys(value, ['fieldKey', 'label', 'hostFormula', 'references'])
     || !boundedText(value.fieldKey, 100) || !boundedText(value.label, 80)
-    || typeof value.hostFormula !== 'string' || value.hostFormula.length < 1 || value.hostFormula.length > 500
+    || typeof value.hostFormula !== 'string' || value.hostFormula.length < 1 || value.hostFormula.length > 5000
     || !Array.isArray(value.references) || value.references.length > 80
     || value.references.some((item) => !boundedText(item, 120))) return false;
   return true;
@@ -468,9 +476,14 @@ export function resolveApprovedDiceFieldFormula(
 ): string {
   const resolved = resolveForgeReferences(field.hostFormula, (path) => values[path], declaredFieldKeys, true);
   if (!resolved.ok) throw new Error(`The value for ${resolved.field} is missing or is not a safe integer.`);
-  const parsed = parseForgeDiceFormula(resolved.formula);
+  const written = splitWrittenAdvantage(resolved.formula);
+  const selected = resolveConditionalDiceFormula(written.formula);
+  if (!selected) throw new Error('The matched Template Dice Field has an invalid or unevaluable conditional expression.');
+  const formula = `${selected}${written.requestedAdvantage ? ` ${written.requestedAdvantage === 'advantage' ? 'adv' : 'dis'}` : ''}`;
+  const parsed = parseForgeDiceFormula(formula);
   if (!parsed.ok) throw new Error('The matched Template Dice Field is invalid.');
-  return resolved.formula;
+  const suffix = parsed.requestedAdvantage ? ` ${parsed.requestedAdvantage === 'advantage' ? 'adv' : 'dis'}` : '';
+  return `${parsed.source}${suffix}`;
 }
 
 export interface PublicApprovedCharacterProfile {

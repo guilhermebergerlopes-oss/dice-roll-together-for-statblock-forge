@@ -1,4 +1,5 @@
 import { sha256Hex } from '../../platform/portableCrypto.ts';
+import { isPostRollRules, type PostRollRule } from '../../core/formula/postRoll.ts';
 
 export const FORGE_GENERIC_ROLL_LINK_FIELD_KEY = '__forge_roll_link__';
 
@@ -7,6 +8,7 @@ export interface ForgeTemplateDiceFieldContract {
   label: string;
   formula: string;
   references: string[];
+  postRollRules?: PostRollRule[];
 }
 
 export interface ForgeTemplateDiceGroupContract {
@@ -116,7 +118,7 @@ export function computeForgeTemplateExecutionFingerprint(input: {
   diceSetId: string | null;
   fieldKeys: string[];
   fields: Array<Record<string, unknown>>;
-  diceFields: Array<{ fieldKey: string; label: string; formula: string; references: string[] }>;
+  diceFields: Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[] }>;
   recovery: unknown[];
   layoutBlocks: Array<Record<string, unknown>>;
 }): string {
@@ -213,9 +215,10 @@ export function diagnoseForgeTemplateRollContract(value: unknown): string[] {
     const seen = new Set<string>();
     for (const item of value.diceFields) {
       if (!isRecord(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80)
-        || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 500
+        || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 5000
         || !Array.isArray(item.references) || item.references.length > 80
-        || item.references.some((ref) => !boundedText(ref, 120))) {
+        || item.references.some((ref) => !boundedText(ref, 120))
+        || (item.postRollRules !== undefined && !isPostRollRules(item.postRollRules))) {
         issues.push('One or more executable Dice Fields are malformed or exceed their limits.');
         break;
       }
@@ -284,9 +287,10 @@ export function isForgeTemplateRollContract(value: unknown): value is ForgeTempl
   const diceKeys = new Set<string>();
   for (const item of value.diceFields) {
     if (!isRecord(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80)
-      || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 500
+      || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 5000
       || !Array.isArray(item.references) || item.references.length > 80
-      || item.references.some((ref) => !boundedText(ref, 120)) || diceKeys.has(item.fieldKey)) return false;
+      || item.references.some((ref) => !boundedText(ref, 120))
+      || (item.postRollRules !== undefined && !isPostRollRules(item.postRollRules)) || diceKeys.has(item.fieldKey)) return false;
     diceKeys.add(item.fieldKey);
   }
   const size = new TextEncoder().encode(JSON.stringify(value)).length;
@@ -335,7 +339,7 @@ export function migrateLegacyForgeTemplateRollContract(value: unknown): ForgeTem
   const diceKeys = new Set<string>();
   for (const item of value.diceFields) {
     if (!isRecord(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80)
-      || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 500
+      || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 5000
       || !Array.isArray(item.references) || item.references.length > 80
       || item.references.some((ref) => !boundedText(ref, 120)) || diceKeys.has(item.fieldKey)) return null;
     diceKeys.add(item.fieldKey);
