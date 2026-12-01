@@ -213,213 +213,1359 @@ var init_portableCrypto = __esm({
 });
 
 // src/core/formula/postRoll.ts
+function postRollDieGroupSourceGroupIds(source) {
+  if (!source) return [];
+  if ("groupId" in source) return [source.groupId];
+  if ("ruleId" in source) return [];
+  return source.clauses.flatMap((clause) => postRollDieGroupSourceGroupIds(clause));
+}
+function postRollDieGroupSourceRuleClauses(source, groups, visited = /* @__PURE__ */ new Set()) {
+  if (!source) return [];
+  if ("ruleId" in source) return [source];
+  if ("groupId" in source) {
+    if (visited.has(source.groupId)) return [];
+    const nextVisited = new Set(visited);
+    nextVisited.add(source.groupId);
+    const referenced = groups.find((group) => group.id === source.groupId);
+    return referenced ? postRollDieGroupSourceRuleClauses(referenced.source, groups, nextVisited) : [];
+  }
+  return source.clauses.flatMap((clause) => postRollDieGroupSourceRuleClauses(clause, groups, visited));
+}
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function isInt(value, min, max) {
   return Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max;
 }
-function isComparison(value) {
-  return isRecord(value) && ["=", "<", "<=", ">", ">="].includes(String(value.operator)) && isInt(value.value, 0, MAX_TARGET);
+function isNumericInput(value, previousIds, min, max, groups = [], integer2 = false, previousRules) {
+  if (typeof value === "number") return Number.isFinite(value) && value >= min && value <= max && (!integer2 || Number.isSafeInteger(value));
+  if (!isRecord(value) || Object.keys(value).length !== 1) return false;
+  if (typeof value.ruleResult === "string") {
+    return RULE_ID_PATTERN.test(value.ruleResult) && previousIds.has(value.ruleResult);
+  }
+  if (typeof value.expression !== "string" || !value.expression.trim() || value.expression.length > POST_ROLL_EXPRESSION_MAX_LENGTH) return false;
+  return isValidPostRollNumericExpression(value.expression, previousIds, groups, integer2, previousRules);
 }
-function isPostRollRules(value) {
-  if (!Array.isArray(value) || value.length > MAX_RULES) return false;
-  const ids = /* @__PURE__ */ new Set();
-  for (const raw of value) {
-    if (!isRecord(raw) || typeof raw.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(raw.id) || ids.has(raw.id)) return false;
-    ids.add(raw.id);
-    switch (raw.type) {
-      case "success-count":
-        if (!isComparison(raw.when) || !isInt(raw.successesPerDie, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "cancel-successes":
-        if (!isComparison(raw.successWhen) || !isComparison(raw.failureWhen) || !isInt(raw.successesPerSuccess, 1, MAX_SUCCESS_VALUE) || !isInt(raw.cancelsPerFailure, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "matching-sets":
-        if (!isInt(raw.matchSize, 2, 20) || raw.face !== null && !isInt(raw.face, 1, MAX_TARGET) || !isInt(raw.successesPerSet, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "sum-combination":
-        if (!isInt(raw.target, 1, MAX_TARGET) || !isInt(raw.successesPerGroup, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "total-threshold":
-        if (!isInt(raw.target, 0, MAX_TARGET) || !isInt(raw.step, 1, MAX_TARGET) || !isInt(raw.successesPerStep, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "highest-lowest":
-        if (raw.pick !== "highest" && raw.pick !== "lowest" || !isComparison(raw.when) || !isInt(raw.successes, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "sequence":
-        if (!isInt(raw.length, 2, 20) || raw.direction !== "ascending" && raw.direction !== "descending" || !isInt(raw.successesPerSequence, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      default:
-        return false;
-    }
+function isComparison(value, previousIds, groups = [], previousRules) {
+  return isRecord(value) && Object.keys(value).length === 2 && ["=", "<", "<=", ">", ">="].includes(String(value.operator)) && isNumericInput(value.value, previousIds, -MAX_TARGET, MAX_TARGET, groups, false, previousRules);
+}
+function isConditionInput(value, previousIds, groups = [], previousRules) {
+  if (isComparison(value, previousIds, groups, previousRules)) return true;
+  if (!isRecord(value) || Object.keys(value).some((key) => !["join", "conditions"].includes(key)) || value.join !== "all" && value.join !== "any" || !Array.isArray(value.conditions) || value.conditions.length < 2 || value.conditions.length > 8) return false;
+  return value.conditions.every((condition) => isComparison(condition, previousIds, groups, previousRules));
+}
+function isValidOutcomePriority(value) {
+  return Array.isArray(value) && value.length === DEFAULT_POST_ROLL_OUTCOME_PRIORITY.length && value.every((item) => DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(item)) && new Set(value).size === DEFAULT_POST_ROLL_OUTCOME_PRIORITY.length;
+}
+function isPostRollDieFilter(value) {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.some((key) => !["minValue", "maxValue", "dieSides", "dieNames", "dieLabels"].includes(key))) return false;
+  if (value.minValue !== void 0 && !isInt(value.minValue, -MAX_TARGET, MAX_TARGET)) return false;
+  if (value.maxValue !== void 0 && !isInt(value.maxValue, -MAX_TARGET, MAX_TARGET)) return false;
+  if (typeof value.minValue === "number" && typeof value.maxValue === "number" && value.minValue > value.maxValue) return false;
+  if (value.dieSides !== void 0 && (!Array.isArray(value.dieSides) || value.dieSides.length < 1 || value.dieSides.length > 16 || value.dieSides.some((side) => !isInt(side, 2, 1e3)) || new Set(value.dieSides).size !== value.dieSides.length)) return false;
+  for (const key of ["dieNames", "dieLabels"]) {
+    const list = value[key];
+    if (list !== void 0 && (!Array.isArray(list) || list.length < 1 || list.length > 16 || list.some((entry) => typeof entry !== "string" || !entry.trim() || entry.length > 40 || /[\u0000-\u001f\u007f]/.test(entry)) || new Set(list.map((entry) => entry.toLocaleLowerCase())).size !== list.length)) return false;
   }
   return true;
 }
-function meets(value, condition) {
-  switch (condition.operator) {
-    case "=":
-      return value === condition.value;
-    case "<":
-      return value < condition.value;
-    case "<=":
-      return value <= condition.value;
-    case ">":
-      return value > condition.value;
-    case ">=":
-      return value >= condition.value;
+function postRollExpressionFieldIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\bfieldValue\s*\(\s*["']([A-Za-z0-9_-]{1,100})["']\s*\)/gi;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionRuleIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\b(?:ruleResult|ruleSelected|ruleConsumed|ruleOutcome|ruleSelectedCount|ruleConsumedCount|ruleRemainingCount|ruleInputCount|ruleGroupCount)\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  const outcomePattern = /\b(?:groupOutcomeCount|groupOutcomeScore)\s*\(\s*["'][A-Za-z0-9_-]{1,40}["']\s*,\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(outcomePattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionMatchingSetRuleIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\bruleGroupCount\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionOutcomeRuleIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\b(?:groupOutcomeCount|groupOutcomeScore)\s*\(\s*["'][A-Za-z0-9_-]{1,40}["']\s*,\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionGroupIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const single = /\b(?:groupCount|groupSum|groupAvg|groupAverage|groupMin|groupMax|groupMedian|groupContains|groupOutcomeCount|groupOutcomeScore)\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  const pairs = /\b(?:groupIntersectionCount|groupUnionCount|groupDifferenceCount|groupSymmetricDifferenceCount|groupIntersectionSum|groupUnionSum|groupDifferenceSum)\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']\s*,\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(single)) ids.add(match[1]);
+  for (const match of expression.matchAll(pairs)) {
+    ids.add(match[1]);
+    ids.add(match[2]);
   }
+  return [...ids];
 }
-function eligibleDice(rolls) {
-  return rolls.filter((die) => Number.isFinite(die.value) && die.rerolled !== true && die.dropped !== true && die.negative !== true);
+function isValidPostRollNumericExpression(expression, previousIds, groups, integer2 = false, previousRules) {
+  if (!expression.trim() || expression.length > POST_ROLL_EXPRESSION_MAX_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(expression)) return false;
+  const directRuleIds = postRollDieGroupExpressionRuleIds(expression);
+  if (directRuleIds.some((id) => !previousIds.has(id))) return false;
+  const outcomeRuleIds = postRollDieGroupExpressionOutcomeRuleIds(expression);
+  if (outcomeRuleIds.some((id) => previousRules?.get(id)?.type !== "critical-outcomes")) return false;
+  const matchingSetRuleIds = postRollDieGroupExpressionMatchingSetRuleIds(expression);
+  if (matchingSetRuleIds.some((id) => previousRules?.get(id)?.type !== "matching-sets")) return false;
+  const groupIds = postRollDieGroupExpressionGroupIds(expression);
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  if (groupIds.some((id) => !groupById.has(id))) return false;
+  const dependencies = [...new Set(groupIds.flatMap((id) => postRollDieGroupDependencyRuleIds(id, groups)))];
+  if (dependencies.some((id) => !previousIds.has(id))) return false;
+  const fakeResults = /* @__PURE__ */ new Map();
+  for (const id of [.../* @__PURE__ */ new Set([...directRuleIds, ...dependencies])]) fakeResults.set(id, {
+    id,
+    type: outcomeRuleIds.includes(id) ? "critical-outcomes" : matchingSetRuleIds.includes(id) ? "matching-sets" : "success-count",
+    successes: 2,
+    detail: "",
+    consumedDice: 0,
+    scopeDiceIndices: [],
+    inputDice: 2,
+    remainingDice: 2,
+    selectedDiceIndices: matchingSetRuleIds.includes(id) ? [0, 1] : [],
+    consumedDiceIndices: [],
+    groups: matchingSetRuleIds.includes(id) ? [[0, 1]] : [],
+    consideredDice: 2,
+    filteredOutDiceIndices: [],
+    dieTrace: outcomeRuleIds.includes(id) ? [
+      { dieIndex: 0, outcome: "success", reason: "validation", consumed: false },
+      { dieIndex: 1, outcome: "failure", reason: "validation", consumed: false }
+    ] : [],
+    ...outcomeRuleIds.includes(id) ? { outcomeValues: { "critical-success": 2, success: 1, failure: -1, "critical-failure": -2 } } : {}
+  });
+  const result = evaluatePostRollExpression(expression, {
+    ruleResults: fakeResults,
+    fieldValues: new Map(postRollExpressionFieldIds(expression).map((id) => [id, 1])),
+    groupValues: (id) => groupById.has(id) ? { indices: [0, 1], values: [3, 4] } : null,
+    allowPerDie: false
+  });
+  return typeof result === "number" && Number.isFinite(result) && Math.abs(result) <= POST_ROLL_EXPRESSION_MAX_VALUE && result >= -MAX_TARGET && result <= MAX_TARGET && (!integer2 || Number.isSafeInteger(result));
 }
-function countSumCombinations(dice, target) {
-  const memo = /* @__PURE__ */ new Map();
-  let visited = 0;
-  const solve = (input) => {
-    const values = input.filter((value) => Number.isFinite(value) && value > 0 && value <= target).sort((a, b) => b - a);
-    const total = values.reduce((sum, value) => sum + value, 0);
-    const upperBound = Math.floor(total / target);
-    if (upperBound === 0 || values.length < 2 && values[0] !== target) return 0;
-    const key = values.join(",");
-    const cached = memo.get(key);
-    if (cached !== void 0) return cached;
-    visited += 1;
-    if (visited > SUM_SEARCH_BUDGET) {
-      throw new Error("Post-roll sum-combination search exceeded its safety limit. Use fewer dice or a simpler target.");
-    }
-    let best = solve(values.slice(1));
-    if (best < upperBound) {
-      const pivot = values[0];
-      const selected = [0];
-      const enumerate = (start, remaining) => {
-        if (remaining === 0) {
-          const selectedSet = new Set(selected);
-          const leftover = values.filter((_, index) => !selectedSet.has(index));
-          best = Math.max(best, 1 + solve(leftover));
-          return best >= upperBound;
+function evaluatePostRollExpression(source, context) {
+  const text = source.trim();
+  if (!text || text.length > POST_ROLL_EXPRESSION_MAX_LENGTH) return null;
+  const tokens = [];
+  const pattern = /\s*(?:(\d+(?:\.\d+)?|\.\d+)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(true|false)\b|([A-Za-z_][A-Za-z0-9_.]*)|(>=|<=|==|!=|&&|\|\||[,()?+:\-*/%<>!]))/gyi;
+  let offset = 0;
+  while (offset < text.length) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(text);
+    if (!match || match.index !== offset) return null;
+    if (match[1] !== void 0) tokens.push({ type: "number", value: Number(match[1]) });
+    else if (match[2] !== void 0) {
+      let value = match[2];
+      if (value.startsWith('"')) {
+        try {
+          value = JSON.parse(value);
+        } catch {
+          return null;
         }
-        let previous = -1;
-        for (let index = start; index < values.length; index += 1) {
-          const value = values[index];
-          if (value === previous || value > remaining) continue;
-          previous = value;
-          visited += 1;
-          if (visited > SUM_SEARCH_BUDGET) {
-            throw new Error("Post-roll sum-combination search exceeded its safety limit. Use fewer dice or a simpler target.");
-          }
-          selected.push(index);
-          const stop = enumerate(index + 1, remaining - value);
-          selected.pop();
-          if (stop) return true;
-        }
-        return false;
-      };
-      if (pivot <= target) enumerate(1, target - pivot);
-    }
-    memo.set(key, best);
-    return best;
+      } else {
+        value = value.slice(1, -1).replace(/\\([\\'])/g, "$1").replace(/\\n/g, "\n");
+      }
+      tokens.push({ type: "string", value });
+    } else if (match[3] !== void 0) tokens.push({ type: "boolean", value: match[3].toLowerCase() === "true" });
+    else if (match[4] !== void 0) tokens.push({ type: "name", value: match[4] });
+    else if (match[5] !== void 0) tokens.push({ type: "operator", value: match[5] });
+    offset = pattern.lastIndex;
+    if (tokens.length > POST_ROLL_EXPRESSION_MAX_TOKENS) return null;
+  }
+  tokens.push({ type: "end", value: "" });
+  let cursor = 0;
+  const peek = () => tokens[cursor] ?? { type: "end", value: "" };
+  const take = () => tokens[cursor++] ?? { type: "end", value: "" };
+  const operator = () => peek().type === "operator" ? String(peek().value) : "";
+  const consume = (expected) => {
+    if (operator() !== expected) return false;
+    take();
+    return true;
   };
-  return solve(dice.map((die) => die.value));
+  const bounded = (value) => Number.isFinite(value) && Math.abs(value) <= POST_ROLL_EXPRESSION_MAX_VALUE ? value : null;
+  const truthy = (value) => typeof value === "boolean" ? value : typeof value === "number" && value !== 0;
+  const readRule = (id) => context.ruleResults.get(id);
+  const logicalOr = () => {
+    let value = logicalAnd();
+    while (value !== null && consume("||")) {
+      const right = logicalAnd();
+      if (right === null) return null;
+      value = truthy(value) || truthy(right);
+    }
+    return value;
+  };
+  const conditional = () => {
+    const condition = logicalOr();
+    if (condition === null || !consume("?")) return condition;
+    const whenTrue = conditional();
+    if (whenTrue === null || !consume(":")) return null;
+    const whenFalse = conditional();
+    return whenFalse === null ? null : truthy(condition) ? whenTrue : whenFalse;
+  };
+  const parseStringArgs = (count) => {
+    const args = [];
+    if (operator() !== ")") {
+      for (; ; ) {
+        const value = conditional();
+        if (value === null) return null;
+        args.push(value);
+        if (!consume(",")) break;
+      }
+    }
+    if (!consume(")") || args.length !== count || args.some((value) => typeof value !== "string")) return null;
+    return args;
+  };
+  const callRuleFunction = (name) => {
+    if (name === "ruleresult" || name === "ruleselected" || name === "ruleconsumed" || name === "ruleselectedcount" || name === "ruleconsumedcount" || name === "ruleremainingcount" || name === "ruleinputcount") {
+      const args = parseStringArgs(1);
+      if (!args) return null;
+      const result2 = readRule(args[0]);
+      if (!result2) return null;
+      if (name === "ruleresult") return bounded(result2.successes);
+      if (name === "ruleselected") return context.allowPerDie === false || context.dieIndex === void 0 ? null : result2.selectedDiceIndices.includes(context.dieIndex);
+      if (name === "ruleconsumed") return context.allowPerDie === false || context.dieIndex === void 0 ? null : result2.consumedDiceIndices.includes(context.dieIndex);
+      if (name === "ruleselectedcount") return bounded(result2.selectedDiceIndices.length);
+      if (name === "ruleconsumedcount") return bounded(result2.consumedDice);
+      if (name === "ruleremainingcount") return bounded(result2.remainingDice);
+      return bounded(result2.inputDice);
+    }
+    if (name === "rulegroupcount") {
+      const args = parseStringArgs(2);
+      if (!args || context.allowPerDie === false || context.dieIndex === void 0) return null;
+      const result2 = readRule(args[0]);
+      if (!result2 || result2.type !== "matching-sets") return null;
+      const matchingSet = result2.groups.find((indices) => indices.includes(context.dieIndex));
+      if (!matchingSet) return 0;
+      const label = args[1].toLocaleLowerCase();
+      return bounded(matchingSet.filter((index) => context.dieByIndex?.(index)?.label?.toLocaleLowerCase() === label).length);
+    }
+    if (name === "fieldvalue") {
+      const args = parseStringArgs(1);
+      if (!args) return null;
+      const value = context.fieldValues?.get(args[0]);
+      return typeof value === "number" && Number.isFinite(value) ? bounded(value) : null;
+    }
+    if (name === "ruleoutcome") {
+      const args = parseStringArgs(2);
+      if (!args || !POST_ROLL_DIE_OUTCOMES.includes(args[1])) return null;
+      if (context.allowPerDie === false || context.dieIndex === void 0) return null;
+      const trace = readRule(args[0])?.dieTrace.find((item) => item.dieIndex === context.dieIndex);
+      return trace ? trace.outcome === args[1] : false;
+    }
+    const singleGroupFunctions = /* @__PURE__ */ new Set(["groupcount", "groupsum", "groupavg", "groupaverage", "groupmin", "groupmax", "groupmedian", "groupcontains"]);
+    if (singleGroupFunctions.has(name)) {
+      const args = parseStringArgs(1);
+      if (!args) return null;
+      const group = context.groupValues?.(args[0]);
+      if (!group || group.indices.length !== group.values.length) return null;
+      if (name === "groupcontains") return context.allowPerDie === false || context.dieIndex === void 0 ? null : group.indices.includes(context.dieIndex);
+      if (name === "groupcount") return bounded(group.indices.length);
+      const sum2 = group.values.reduce((total, value) => total + value, 0);
+      if (name === "groupsum") return bounded(sum2);
+      if (group.values.length === 0) return null;
+      const values = [...group.values].sort((left, right) => left - right);
+      if (name === "groupavg" || name === "groupaverage") return bounded(sum2 / values.length);
+      if (name === "groupmin") return bounded(values[0]);
+      if (name === "groupmax") return bounded(values[values.length - 1]);
+      const middle = Math.floor(values.length / 2);
+      return bounded(values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2);
+    }
+    if (name === "groupoutcomecount" || name === "groupoutcomescore") {
+      const args = parseStringArgs(name === "groupoutcomecount" ? 3 : 2);
+      if (!args) return null;
+      const group = context.groupValues?.(args[0]);
+      const result2 = readRule(args[1]);
+      if (!group || !result2 || result2.type !== "critical-outcomes" || !result2.outcomeValues) return null;
+      const members = new Set(group.indices);
+      if (name === "groupoutcomecount") {
+        const outcome = args[2];
+        if (!DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(outcome)) return null;
+        return bounded(result2.dieTrace.filter((trace) => members.has(trace.dieIndex) && trace.outcome === outcome).length);
+      }
+      const scoreByOutcome = result2.outcomeValues;
+      const total = result2.dieTrace.reduce((sum2, trace) => {
+        return members.has(trace.dieIndex) && trace.outcome in scoreByOutcome ? sum2 + scoreByOutcome[trace.outcome] : sum2;
+      }, 0);
+      return bounded(total);
+    }
+    const setGroupFunctions = /* @__PURE__ */ new Set([
+      "groupintersectioncount",
+      "groupunioncount",
+      "groupdifferencecount",
+      "groupsymmetricdifferencecount",
+      "groupintersectionsum",
+      "groupunionsum",
+      "groupdifferencesum"
+    ]);
+    if (setGroupFunctions.has(name)) {
+      const args = parseStringArgs(2);
+      if (!args) return null;
+      const left = context.groupValues?.(args[0]);
+      const right = context.groupValues?.(args[1]);
+      if (!left || !right || left.indices.length !== left.values.length || right.indices.length !== right.values.length) return null;
+      const leftValues = new Map(left.indices.map((index, position) => [index, left.values[position]]));
+      const rightValues = new Map(right.indices.map((index, position) => [index, right.values[position]]));
+      const leftIds = new Set(left.indices);
+      const rightIds = new Set(right.indices);
+      let selected;
+      if (name.startsWith("groupintersection")) selected = [...leftIds].filter((index) => rightIds.has(index));
+      else if (name.startsWith("groupunion")) selected = [.../* @__PURE__ */ new Set([...leftIds, ...rightIds])];
+      else if (name.startsWith("groupsymmetric")) selected = [.../* @__PURE__ */ new Set([...leftIds, ...rightIds])].filter((index) => leftIds.has(index) !== rightIds.has(index));
+      else selected = [...leftIds].filter((index) => !rightIds.has(index));
+      selected.sort((a, b) => a - b);
+      if (name.endsWith("count")) return bounded(selected.length);
+      const valueByIndex = new Map([...rightValues, ...leftValues]);
+      return bounded(selected.reduce((total, index) => total + (valueByIndex.get(index) ?? 0), 0));
+    }
+    return null;
+  };
+  const primary = () => {
+    const token = take();
+    if (token.type === "number") return bounded(Number(token.value));
+    if (token.type === "boolean" || token.type === "string") return token.value;
+    if (token.type === "name") {
+      const rawName = String(token.value);
+      const name = rawName.toLowerCase();
+      if (consume("(")) {
+        if (["floor", "ceil", "round", "abs", "min", "max"].includes(name)) {
+          const args = [];
+          if (operator() !== ")") {
+            for (; ; ) {
+              const argument = conditional();
+              if (argument === null) return null;
+              args.push(argument);
+              if (!consume(",")) break;
+            }
+          }
+          if (!consume(")") || args.length === 0 || args.some((value2) => typeof value2 !== "number")) return null;
+          const numbers = args;
+          if (name !== "min" && name !== "max" && numbers.length !== 1) return null;
+          const value = name === "floor" ? Math.floor(numbers[0]) : name === "ceil" ? Math.ceil(numbers[0]) : name === "round" ? Math.round(numbers[0]) : name === "abs" ? Math.abs(numbers[0]) : name === "min" ? Math.min(...numbers) : Math.max(...numbers);
+          return bounded(value);
+        }
+        return callRuleFunction(name);
+      }
+      if (name.startsWith("die.")) {
+        if (context.allowPerDie === false || !context.die || context.dieIndex === void 0) return null;
+        if (name === "die.value") return bounded(context.die.value);
+        if (name === "die.index") return bounded(context.dieIndex);
+        if (name === "die.sides" || name === "die.max") return bounded(context.die.max);
+        if (name === "die.min") return bounded(context.die.min ?? 1);
+        if (name === "die.label") return context.die.label ?? "";
+        if (name === "die.name") return context.die.name ?? context.die.die;
+      }
+      return null;
+    }
+    if (token.type === "operator" && token.value === "(") {
+      const value = conditional();
+      return value !== null && consume(")") ? value : null;
+    }
+    return null;
+  };
+  const unary = () => {
+    const op = operator();
+    if (op === "+" || op === "-" || op === "!") {
+      take();
+      const value = unary();
+      if (value === null) return null;
+      if (op === "!") return !truthy(value);
+      if (typeof value !== "number") return null;
+      return bounded(op === "-" ? -value : value);
+    }
+    return primary();
+  };
+  const product = () => {
+    let value = unary();
+    while (value !== null && ["*", "/", "%"].includes(operator())) {
+      const op = String(take().value);
+      const right = unary();
+      if (typeof value !== "number" || typeof right !== "number" || (op === "/" || op === "%") && right === 0) return null;
+      value = bounded(op === "*" ? value * right : op === "/" ? value / right : value % right);
+    }
+    return value;
+  };
+  const sum = () => {
+    let value = product();
+    while (value !== null && (operator() === "+" || operator() === "-")) {
+      const op = String(take().value);
+      const right = product();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = bounded(op === "+" ? value + right : value - right);
+    }
+    return value;
+  };
+  const comparison = () => {
+    let value = sum();
+    while (value !== null && [">", ">=", "<", "<="].includes(operator())) {
+      const op = String(take().value);
+      const right = sum();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = op === ">" ? value > right : op === ">=" ? value >= right : op === "<" ? value < right : value <= right;
+    }
+    return value;
+  };
+  const equality = () => {
+    let value = comparison();
+    while (value !== null && (operator() === "==" || operator() === "!=")) {
+      const op = String(take().value);
+      const right = comparison();
+      if (right === null || typeof value !== typeof right) return null;
+      value = op === "==" ? value === right : value !== right;
+    }
+    return value;
+  };
+  function logicalAnd() {
+    let value = equality();
+    while (value !== null && consume("&&")) {
+      const right = equality();
+      if (right === null) return null;
+      value = truthy(value) && truthy(right);
+    }
+    return value;
+  }
+  const result = conditional();
+  return result !== null && peek().type === "end" ? result : null;
 }
-function countSequences(dice, length, direction) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const die of dice) counts.set(die.value, (counts.get(die.value) ?? 0) + 1);
-  const keys = [...counts.keys()].sort((a, b) => direction === "ascending" ? a - b : b - a);
-  let sequences = 0;
-  for (const start of keys) {
-    while ((counts.get(start) ?? 0) > 0) {
-      const run = Array.from({ length }, (_, index) => start + (direction === "ascending" ? index : -index));
-      if (!run.every((value) => (counts.get(value) ?? 0) > 0)) {
-        counts.set(start, 0);
+function isValidPostRollDieGroupExpression(expression) {
+  if (typeof expression !== "string" || !expression.trim() || expression.length > POST_ROLL_EXPRESSION_MAX_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(expression) || postRollDieGroupExpressionOutcomeRuleIds(expression).length > 0) return false;
+  const ruleIds = postRollDieGroupExpressionRuleIds(expression);
+  const matchingSetRuleIds = postRollDieGroupExpressionMatchingSetRuleIds(expression);
+  const fakeResults = /* @__PURE__ */ new Map();
+  for (const id of ruleIds) fakeResults.set(id, {
+    id,
+    type: matchingSetRuleIds.includes(id) ? "matching-sets" : "success-count",
+    successes: 1,
+    detail: "",
+    consumedDice: 0,
+    scopeDiceIndices: [0, 1],
+    inputDice: 2,
+    remainingDice: 2,
+    selectedDiceIndices: matchingSetRuleIds.includes(id) ? [0, 1] : [0],
+    consumedDiceIndices: [],
+    groups: matchingSetRuleIds.includes(id) ? [[0, 1]] : [],
+    consideredDice: 2,
+    filteredOutDiceIndices: [],
+    dieTrace: [{ dieIndex: 0, outcome: "success", reason: "validation", consumed: false }]
+  });
+  const result = evaluatePostRollExpression(expression, {
+    die: { die: "d10", value: 10, max: 10, label: "hunger" },
+    dieIndex: 0,
+    ruleResults: fakeResults,
+    fieldValues: new Map(postRollExpressionFieldIds(expression).map((id) => [id, 1])),
+    groupValues: () => ({ indices: [0, 1], values: [10, 10] }),
+    dieByIndex: (index) => index === 0 ? { die: "d10", value: 10, max: 10, label: "hunger" } : { die: "d10", value: 10, max: 10, label: "normal" },
+    allowPerDie: true
+  });
+  return typeof result === "boolean";
+}
+function postRollDieGroupDependencyRuleIds(groupId, groups, visited = /* @__PURE__ */ new Set()) {
+  if (visited.has(groupId)) return [];
+  const group = groups.find((item) => item.id === groupId);
+  if (!group) return [];
+  const nextVisited = new Set(visited);
+  nextVisited.add(groupId);
+  const ids = [
+    ...postRollDieGroupExpressionRuleIds(group.expression),
+    ...postRollDieGroupSourceRuleClauses(group.source, groups).map((clause) => clause.ruleId),
+    ...postRollDieGroupSourceGroupIds(group.source).flatMap((id) => postRollDieGroupDependencyRuleIds(id, groups, nextVisited)),
+    ...postRollDieGroupExpressionGroupIds(group.expression).flatMap((id) => postRollDieGroupDependencyRuleIds(id, groups, nextVisited))
+  ];
+  return [...new Set(ids)];
+}
+function isPostRollDieGroupSourceClause(value) {
+  if (!isRecord(value) || Object.keys(value).some((key) => !["ruleId", "mode", "outcomes", "condition"].includes(key)) || typeof value.ruleId !== "string" || !RULE_ID_PATTERN.test(value.ruleId)) return false;
+  if (value.mode === "die-outcome") {
+    return Array.isArray(value.outcomes) && value.outcomes.length >= 1 && value.outcomes.length <= POST_ROLL_DIE_OUTCOMES.length && value.outcomes.every((outcome) => POST_ROLL_DIE_OUTCOMES.includes(outcome)) && new Set(value.outcomes).size === value.outcomes.length && value.condition === void 0;
+  }
+  if (value.mode === "rule-result") {
+    const condition = value.condition;
+    if (!isRecord(condition) || Object.keys(condition).length !== 2 || !["=", "<", "<=", ">", ">="].includes(String(condition.operator))) return false;
+    const input = condition.value;
+    const validInput = isInt(input, -MAX_TARGET, MAX_TARGET) || isRecord(input) && typeof input.ruleResult === "string" && RULE_ID_PATTERN.test(input.ruleResult) && Object.keys(input).length === 1;
+    return validInput && value.outcomes === void 0;
+  }
+  return ["selected", "not-selected"].includes(String(value.mode)) && value.outcomes === void 0 && value.condition === void 0;
+}
+function isPostRollDieGroupSource(value, depth = 0, state = { nodes: 0 }) {
+  if (!isRecord(value) || depth > MAX_POST_ROLL_GROUP_SOURCE_DEPTH || ++state.nodes > MAX_POST_ROLL_GROUP_SOURCE_NODES) return false;
+  if ("ruleId" in value) return isPostRollDieGroupSourceClause(value);
+  if ("groupId" in value) return Object.keys(value).length === 1 && typeof value.groupId === "string" && RULE_ID_PATTERN.test(value.groupId);
+  if (Object.keys(value).some((key) => !["join", "clauses"].includes(key)) || value.join !== "all" && value.join !== "any" || !Array.isArray(value.clauses) || value.clauses.length < 2 || value.clauses.length > 8 || !value.clauses.every((clause) => isPostRollDieGroupSource(clause, depth + 1, state))) return false;
+  const signatures = value.clauses.map((clause) => JSON.stringify(clause));
+  return new Set(signatures).size === signatures.length;
+}
+function isPostRollDieGroups(value) {
+  if (!Array.isArray(value) || value.length > MAX_POST_ROLL_GROUPS) return false;
+  const ids = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set();
+  for (const group of value) {
+    if (!isRecord(group) || Object.keys(group).some((key) => !["id", "name", "filter", "resultCondition", "source", "expression"].includes(key)) || typeof group.id !== "string" || !RULE_ID_PATTERN.test(group.id) || typeof group.name !== "string" || !group.name.trim() || group.name.length > 40 || /[\u0000-\u001f\u007f]/.test(group.name) || ids.has(group.id) || names.has(group.name.trim().toLocaleLowerCase()) || !isPostRollDieFilter(group.filter) || Object.keys(group.filter).length === 0 && group.resultCondition === void 0 && group.source === void 0 && group.expression === void 0 || group.resultCondition !== void 0 && !isConditionInput(group.resultCondition, /* @__PURE__ */ new Set()) || group.source !== void 0 && !isPostRollDieGroupSource(group.source) || group.expression !== void 0 && !isValidPostRollDieGroupExpression(group.expression)) return false;
+    ids.add(group.id);
+    names.add(group.name.trim().toLocaleLowerCase());
+  }
+  const byId = new Map(value.map((group) => [group.id, group]));
+  for (const group of value) {
+    if (postRollDieGroupSourceGroupIds(group.source).some((id) => !byId.has(id)) || postRollDieGroupExpressionGroupIds(group.expression).some((id) => !byId.has(id))) return false;
+  }
+  const visiting = /* @__PURE__ */ new Set();
+  const visited = /* @__PURE__ */ new Set();
+  const visit = (id) => {
+    if (visiting.has(id)) return false;
+    if (visited.has(id)) return true;
+    visiting.add(id);
+    const group = byId.get(id);
+    const dependencies = [
+      ...postRollDieGroupSourceGroupIds(group?.source),
+      ...postRollDieGroupExpressionGroupIds(group?.expression)
+    ];
+    for (const dependency of dependencies) {
+      if (!visit(dependency)) return false;
+    }
+    visiting.delete(id);
+    visited.add(id);
+    return true;
+  };
+  return [...byId.keys()].every(visit);
+}
+function isPostRollRules(value, groups = []) {
+  if (!Array.isArray(value) || value.length > MAX_RULES || !isPostRollDieGroups(groups)) return false;
+  const groupIds = new Set(groups.map((group) => group.id));
+  const allRuleIds = new Set(value.filter((item) => isRecord(item)).map((item) => typeof item.id === "string" ? item.id : "").filter(Boolean));
+  if (groups.some((group) => postRollDieGroupExpressionRuleIds(group.expression).some((dependencyId) => !allRuleIds.has(dependencyId)))) return false;
+  const ids = /* @__PURE__ */ new Set();
+  const previousRules = /* @__PURE__ */ new Map();
+  for (const raw of value) {
+    if (!isRecord(raw) || typeof raw.id !== "string" || !RULE_ID_PATTERN.test(raw.id) || ids.has(raw.id) || raw.consumeDice !== void 0 && typeof raw.consumeDice !== "boolean" || raw.groupId !== void 0 && (typeof raw.groupId !== "string" || !groupIds.has(raw.groupId)) || raw.dieFilter !== void 0 && !isPostRollDieFilter(raw.dieFilter)) return false;
+    if (raw.groupId !== void 0) {
+      const selectedGroup = groups.find((group) => group.id === raw.groupId);
+      const dependencies = selectedGroup ? postRollDieGroupDependencyRuleIds(selectedGroup.id, groups) : [];
+      const sourceClauses = postRollDieGroupSourceRuleClauses(selectedGroup?.source, groups);
+      const matchingSetReferences = groups.flatMap((candidate) => postRollDieGroupExpressionMatchingSetRuleIds(candidate.expression)).filter((dependencyId) => dependencies.includes(dependencyId));
+      if (dependencies.some((dependencyId) => !ids.has(dependencyId)) || matchingSetReferences.some((dependencyId) => previousRules.get(dependencyId)?.type !== "matching-sets") || sourceClauses.some((clause) => clause.mode === "rule-result" && typeof clause.condition?.value === "object" && "ruleResult" in clause.condition.value && !ids.has(clause.condition.value.ruleResult))) return false;
+    }
+    let valid = false;
+    switch (raw.type) {
+      case "success-count":
+        valid = isConditionInput(raw.when, ids, groups, previousRules) && isNumericInput(raw.successesPerDie, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "cancel-successes":
+        valid = isConditionInput(raw.successWhen, ids, groups, previousRules) && isConditionInput(raw.failureWhen, ids, groups, previousRules) && isNumericInput(raw.successesPerSuccess, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.cancelsPerFailure, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "matching-sets":
+        valid = isNumericInput(raw.matchSize, ids, 2, 20, groups, true, previousRules) && (raw.face === null || isNumericInput(raw.face, ids, 1, MAX_TARGET, groups, true, previousRules)) && isNumericInput(raw.successesPerSet, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.selection === void 0 || raw.selection === "first-rolled" || raw.selection === "last-rolled") && (raw.maxGroups === void 0 || isNumericInput(raw.maxGroups, ids, 1, 500, groups, true, previousRules)) && (raw.groupOrder === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.groupOrder)));
+        break;
+      case "sum-combination":
+        valid = isNumericInput(raw.target, ids, 1, MAX_TARGET, groups, false, previousRules) && isNumericInput(raw.successesPerGroup, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.selection === void 0 || ["max-groups", "fewest-dice", "most-dice", "highest-values", "lowest-values"].includes(String(raw.selection))) && (raw.maxGroups === void 0 || isNumericInput(raw.maxGroups, ids, 1, 500, groups, true, previousRules)) && (raw.groupOrder === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.groupOrder))) && (raw.searchBudget === void 0 || isInt(raw.searchBudget, MIN_SUM_SEARCH_BUDGET, MAX_SUM_SEARCH_BUDGET));
+        break;
+      case "total-threshold":
+        valid = isNumericInput(raw.target, ids, 0, MAX_TARGET, groups, false, previousRules) && isNumericInput(raw.step, ids, 1, MAX_TARGET, groups, false, previousRules) && isNumericInput(raw.successesPerStep, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "highest-lowest":
+        valid = (raw.pick === "highest" || raw.pick === "lowest") && isConditionInput(raw.when, ids, groups, previousRules) && isNumericInput(raw.successes, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "sequence":
+        valid = isNumericInput(raw.length, ids, 2, 20, groups, true, previousRules) && (raw.direction === "ascending" || raw.direction === "descending") && isNumericInput(raw.successesPerSequence, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.selection === void 0 || raw.selection === "first-rolled" || raw.selection === "last-rolled") && (raw.maxGroups === void 0 || isNumericInput(raw.maxGroups, ids, 1, 500, groups, true, previousRules)) && (raw.groupOrder === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.groupOrder)));
+        break;
+      case "critical-outcomes":
+        valid = isConditionInput(raw.criticalSuccessWhen, ids, groups, previousRules) && isConditionInput(raw.successWhen, ids, groups, previousRules) && isConditionInput(raw.failureWhen, ids, groups, previousRules) && isConditionInput(raw.criticalFailureWhen, ids, groups, previousRules) && isNumericInput(raw.criticalSuccessesPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.successesPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.failurePenaltyPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.criticalFailurePenaltyPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.priority === void 0 || isValidOutcomePriority(raw.priority));
+        break;
+      case "result-modifier": {
+        const target = typeof raw.targetRuleId === "string" ? previousRules.get(raw.targetRuleId) : void 0;
+        const noDiceScope = raw.consumeDice !== true && raw.groupId === void 0 && raw.dieFilter === void 0;
+        const common = noDiceScope && typeof raw.targetRuleId === "string" && RULE_ID_PATTERN.test(raw.targetRuleId) && Boolean(target) && target?.type !== "result-modifier";
+        if (!common) {
+          valid = false;
+          break;
+        }
+        const validWhen = raw.when === void 0 || isConditionInput(raw.when, ids, groups, previousRules);
+        if (raw.operation === "add" || raw.operation === "subtract" || raw.operation === "multiply" || raw.operation === "divide" || raw.operation === "set" || raw.operation === "minimum" || raw.operation === "maximum") {
+          valid = validWhen && isNumericInput(raw.value, ids, -MAX_TARGET, MAX_TARGET, groups, false, previousRules);
+        } else if (raw.operation === "convert-outcomes" || raw.operation === "replace-outcomes") {
+          valid = validWhen && target?.type === "critical-outcomes" && DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(raw.fromOutcome) && DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(raw.toOutcome) && raw.fromOutcome !== raw.toOutcome && (raw.operation === "convert-outcomes" ? isNumericInput(raw.count, ids, 1, 500, groups, true, previousRules) : raw.count === void 0 || isNumericInput(raw.count, ids, 1, 500, groups, true, previousRules)) && (raw.dieWhen === void 0 || isConditionInput(raw.dieWhen, ids, groups, previousRules)) && (raw.selection === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.selection))) && (raw.priority === void 0 || isInt(raw.priority, -100, 100));
+        } else if (raw.operation === "protect-outcomes") {
+          valid = validWhen && target?.type === "critical-outcomes" && Array.isArray(raw.outcomes) && raw.outcomes.length >= 1 && raw.outcomes.length <= 4 && raw.outcomes.every((outcome) => DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(outcome)) && new Set(raw.outcomes).size === raw.outcomes.length && (raw.dieWhen === void 0 || isConditionInput(raw.dieWhen, ids, groups, previousRules));
+        } else if (raw.operation === "cancel-result") {
+          valid = validWhen;
+        }
         break;
       }
-      for (const value of run) counts.set(value, (counts.get(value) ?? 0) - 1);
-      sequences += 1;
+      default:
+        return false;
+    }
+    if (!valid) return false;
+    ids.add(raw.id);
+    previousRules.set(raw.id, raw);
+  }
+  return true;
+}
+function resolveNumericInput(input, previousResults, min, max, resolveExpression) {
+  const value = typeof input === "number" ? input : "ruleResult" in input ? previousResults.get(input.ruleResult) : resolveExpression?.(input.expression) ?? null;
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max && Math.abs(value) <= POST_ROLL_EXPRESSION_MAX_VALUE ? value : null;
+}
+function meetsComparison(value, condition, previousResults, resolveExpression) {
+  const target = resolveNumericInput(condition.value, previousResults, -MAX_TARGET, MAX_TARGET, resolveExpression);
+  if (target === null) return false;
+  switch (condition.operator) {
+    case "=":
+      return value === target;
+    case "<":
+      return value < target;
+    case "<=":
+      return value <= target;
+    case ">":
+      return value > target;
+    case ">=":
+      return value >= target;
+  }
+}
+function meets(value, condition, previousResults, resolveExpression) {
+  if ("operator" in condition) return meetsComparison(value, condition, previousResults, resolveExpression);
+  const tests = condition.conditions.map((comparison) => meetsComparison(value, comparison, previousResults, resolveExpression));
+  return condition.join === "all" ? tests.every(Boolean) : tests.some(Boolean);
+}
+function eligibleDice(rolls) {
+  return rolls.flatMap((die, index) => Number.isFinite(die.value) && die.rerolled !== true && die.dropped !== true && die.negative !== true ? [{ die, index }] : []);
+}
+function applyPostRollDieFilter(dice, filter) {
+  if (!filter) return [...dice];
+  const matchesText = (list, candidates) => list === void 0 || list.some((entry) => candidates.some((candidate) => candidate?.toLocaleLowerCase() === entry.toLocaleLowerCase()));
+  return dice.filter(({ die }) => (filter.minValue === void 0 || die.value >= filter.minValue) && (filter.maxValue === void 0 || die.value <= filter.maxValue) && (filter.dieSides === void 0 || filter.dieSides.includes(die.max)) && matchesText(filter.dieNames, [die.name, die.die]) && matchesText(filter.dieLabels, [die.label]));
+}
+function findSumCombinationGroups(dice, target, selection = "max-groups", searchBudget = DEFAULT_SUM_SEARCH_BUDGET) {
+  const memo = /* @__PURE__ */ new Map();
+  let visited = 0;
+  let limitReached = false;
+  const tick = () => {
+    if (visited >= searchBudget) {
+      limitReached = true;
+      return false;
+    }
+    visited += 1;
+    return true;
+  };
+  const usesGroupCountOnly = selection === "max-groups";
+  const solve = (input) => {
+    if (limitReached) return [];
+    const items = input.filter((item) => Number.isFinite(item.die.value) && item.die.value > 0 && item.die.value <= target).slice().sort((a, b) => b.die.value - a.die.value || a.index - b.index);
+    const values = items.map((item) => item.die.value);
+    const suffixSums = new Array(values.length + 1).fill(0);
+    for (let index = values.length - 1; index >= 0; index -= 1) suffixSums[index] = suffixSums[index + 1] + values[index];
+    const total = suffixSums[0];
+    const upperBound = Math.floor(total / target);
+    if (upperBound === 0 || items.length < 2 && items[0]?.die.value !== target) return [];
+    const key = values.join(",");
+    const cached = memo.get(key);
+    if (cached) return cached.map((group) => [...group]);
+    if (!tick()) return [];
+    let best = solve(items.slice(1)).map((group) => group.map((position) => position + 1));
+    if (!(usesGroupCountOnly && best.length >= upperBound) && !limitReached) {
+      const selected = [0];
+      const enumerate = (start, remaining) => {
+        if (limitReached || suffixSums[start] < remaining) return;
+        if (remaining === 0) {
+          const selectedSet = new Set(selected);
+          const leftoverPositions = items.map((_, index) => index).filter((index) => !selectedSet.has(index));
+          const tail = solve(leftoverPositions.map((position) => items[position]));
+          const candidate = [selected.slice(), ...tail.map((group) => group.map((position) => leftoverPositions[position]))];
+          const usedPositions = (groups2) => [...new Set(groups2.flat())].sort((a, b) => a - b);
+          const candidatePositions = usedPositions(candidate);
+          const bestPositions = usedPositions(best);
+          let better = candidate.length > best.length;
+          if (candidate.length === best.length) {
+            if (selection === "fewest-dice" && candidatePositions.length !== bestPositions.length) better = candidatePositions.length < bestPositions.length;
+            else if (selection === "most-dice" && candidatePositions.length !== bestPositions.length) better = candidatePositions.length > bestPositions.length;
+            else if (selection === "highest-values" || selection === "lowest-values") {
+              const direction = selection === "highest-values" ? -1 : 1;
+              const a = candidatePositions.map((position) => values[position]).sort((left, right) => direction * (left - right));
+              const b = bestPositions.map((position) => values[position]).sort((left, right) => direction * (left - right));
+              for (let compareIndex = 0; compareIndex < Math.min(a.length, b.length); compareIndex += 1) {
+                if (a[compareIndex] !== b[compareIndex]) {
+                  better = selection === "highest-values" ? a[compareIndex] > b[compareIndex] : a[compareIndex] < b[compareIndex];
+                  break;
+                }
+              }
+            }
+          }
+          if (better) best = candidate;
+          return;
+        }
+        let previousValue = -1;
+        for (let index = start; index < items.length; index += 1) {
+          if (limitReached) return;
+          if (suffixSums[index] < remaining) break;
+          const value = values[index];
+          if (value === previousValue || value > remaining) continue;
+          previousValue = value;
+          if (!tick()) return;
+          selected.push(index);
+          enumerate(index + 1, remaining - value);
+          selected.pop();
+          if (usesGroupCountOnly && best.length >= upperBound) return;
+        }
+      };
+      if (values.length && values[0] <= target) enumerate(1, target - values[0]);
+    }
+    if (!limitReached || usesGroupCountOnly && best.length >= upperBound) {
+      memo.set(key, best.map((group) => [...group]));
+    }
+    return best;
+  };
+  const sorted = dice.filter((item) => item.die.value > 0 && item.die.value <= target).slice().sort((a, b) => b.die.value - a.die.value || a.index - b.index);
+  const groups = solve(sorted).map((group) => group.map((position) => sorted[position].index));
+  const maximumGroups = Math.floor(sorted.reduce((sum, item) => sum + item.die.value, 0) / target);
+  const optimal = !limitReached || usesGroupCountOnly && groups.length >= maximumGroups;
+  return { groups, searchStats: { nodes: visited, budget: searchBudget, optimal } };
+}
+function findSequenceGroups(dice, length, direction, selection = "first-rolled") {
+  const buckets = /* @__PURE__ */ new Map();
+  for (const item of dice) {
+    const bucket = buckets.get(item.die.value) ?? [];
+    bucket.push(item.index);
+    buckets.set(item.die.value, bucket);
+  }
+  for (const indexes of buckets.values()) indexes.sort((a, b) => selection === "first-rolled" ? a - b : b - a);
+  const keys = [...buckets.keys()].sort((a, b) => direction === "ascending" ? a - b : b - a);
+  const groups = [];
+  for (const start of keys) {
+    const firstBucket = buckets.get(start);
+    while (firstBucket.length > 0) {
+      const sequenceValues = Array.from({ length }, (_, index) => start + (direction === "ascending" ? index : -index));
+      if (!sequenceValues.every((value) => (buckets.get(value)?.length ?? 0) > 0)) {
+        firstBucket.length = 0;
+        break;
+      }
+      groups.push(sequenceValues.map((value) => buckets.get(value).shift()));
     }
   }
-  return sequences;
+  return groups;
 }
-function evaluatePostRollRules(rolls, rules) {
-  if (rules.length > MAX_RULES || !isPostRollRules(rules)) throw new Error("The post-roll rules are invalid.");
-  const dice = eligibleDice(rolls);
-  const values = dice.map((die) => die.value);
+function orderPostRollGroups(groups, dice, order = "first-rolled") {
+  const byIndex = new Map(dice.map((item) => [item.index, item]));
+  const metric = (group) => group.map((index) => byIndex.get(index)?.die.value).filter((value) => typeof value === "number" && Number.isFinite(value));
+  return groups.map((group) => [...group]).sort((left, right) => {
+    const leftValues = metric(left);
+    const rightValues = metric(right);
+    const leftFirst = Math.min(...left);
+    const rightFirst = Math.min(...right);
+    const leftLast = Math.max(...left);
+    const rightLast = Math.max(...right);
+    if (order === "last-rolled") return rightLast - leftLast || rightFirst - leftFirst;
+    if (order === "highest-value") return Math.max(...rightValues) - Math.max(...leftValues) || leftFirst - rightFirst;
+    if (order === "lowest-value") return Math.min(...leftValues) - Math.min(...rightValues) || leftFirst - rightFirst;
+    return leftFirst - rightFirst || leftLast - rightLast;
+  });
+}
+function limitPostRollGroups(groups, maxGroups) {
+  return groups.slice(0, maxGroups === void 0 ? groups.length : Math.max(0, maxGroups)).map((group) => [...group]);
+}
+function evaluatePostRollRules(rolls, rules, groups = [], fieldValues = {}) {
+  if (rules.length > MAX_RULES || !isPostRollDieGroups(groups) || !isPostRollRules(rules, groups)) throw new Error("The post-roll rules or dice groups are invalid.");
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const fieldValueMap = new Map(Object.entries(fieldValues).filter((entry) => typeof entry[1] === "number" && Number.isFinite(entry[1])));
+  let available = eligibleDice(rolls);
+  const diceCount = available.length;
   const details = [];
+  const previousResults = /* @__PURE__ */ new Map();
   let netSuccesses = 0;
+  let totalConsumed = 0;
   for (const rule of rules) {
+    let evaluateSourceExpression2 = function(expression, index) {
+      if ("ruleId" in expression) return sourceClauseMatches(expression, index);
+      if ("groupId" in expression) return evaluateGroupMembership(expression.groupId).memberIds.has(index);
+      const matches = expression.clauses.map((clause) => evaluateSourceExpression2(clause, index));
+      return expression.join === "any" ? matches.some(Boolean) : matches.every(Boolean);
+    };
+    var evaluateSourceExpression = evaluateSourceExpression2;
+    const inputDice = available.length;
+    const group = rule.groupId ? groupById.get(rule.groupId) : void 0;
+    const groupEvaluationCache = /* @__PURE__ */ new Map();
+    const detailById = new Map(details.map((detail2) => [detail2.id, detail2]));
+    let resolveNumericExpression = () => null;
+    const sourceClauseMatches = (clause, index) => {
+      const sourceRuleResult = detailById.get(clause.ruleId);
+      if (!sourceRuleResult) return false;
+      const selected = new Set(sourceRuleResult.selectedDiceIndices ?? []);
+      const scoped = new Set(sourceRuleResult.scopeDiceIndices ?? []);
+      switch (clause.mode) {
+        case "selected":
+          return selected.has(index);
+        case "not-selected":
+          return scoped.has(index) && !selected.has(index);
+        case "die-outcome": {
+          const trace = sourceRuleResult.dieTrace?.find((item) => item.dieIndex === index);
+          return trace !== void 0 && clause.outcomes.includes(trace.outcome);
+        }
+        case "rule-result":
+          return scoped.has(index) && clause.condition !== void 0 && meetsComparison(sourceRuleResult.successes, clause.condition, previousResults, resolveNumericExpression);
+      }
+    };
+    const evaluateGroupMembership = (groupId) => {
+      const cached = groupEvaluationCache.get(groupId);
+      if (cached) return cached;
+      const targetGroup = groupById.get(groupId);
+      if (!targetGroup) {
+        const empty = { filterIds: /* @__PURE__ */ new Set(), sourceIds: /* @__PURE__ */ new Set(), conditionIds: /* @__PURE__ */ new Set(), expressionIds: /* @__PURE__ */ new Set(), memberIds: /* @__PURE__ */ new Set() };
+        groupEvaluationCache.set(groupId, empty);
+        return empty;
+      }
+      const filtered = applyPostRollDieFilter(available, targetGroup.filter);
+      const filterIds = new Set(filtered.map((item) => item.index));
+      const sourced = targetGroup.source ? filtered.filter((item) => evaluateSourceExpression2(targetGroup.source, item.index)) : filtered;
+      const sourceIds = new Set(sourced.map((item) => item.index));
+      const conditionDice = targetGroup.resultCondition === void 0 ? sourced : sourced.filter((item) => meets(item.die.value, targetGroup.resultCondition, previousResults, resolveNumericExpression));
+      const conditionIds = new Set(conditionDice.map((item) => item.index));
+      const expressionDice = targetGroup.expression === void 0 ? conditionDice : conditionDice.filter((item) => evaluatePostRollExpression(targetGroup.expression, {
+        die: item.die,
+        dieIndex: item.index,
+        ruleResults: detailById,
+        fieldValues: fieldValueMap,
+        allowPerDie: true,
+        dieByIndex: (index) => available.find((candidate) => candidate.index === index)?.die,
+        groupValues: (referencedGroupId) => {
+          const referenced = evaluateGroupMembership(referencedGroupId);
+          const members = available.filter((candidate) => referenced.memberIds.has(candidate.index));
+          return { indices: members.map((candidate) => candidate.index), values: members.map((candidate) => candidate.die.value) };
+        }
+      }) === true);
+      const expressionIds = new Set(expressionDice.map((item) => item.index));
+      const result = { filterIds, sourceIds, conditionIds, expressionIds, memberIds: new Set(expressionDice.map((item) => item.index)) };
+      groupEvaluationCache.set(groupId, result);
+      return result;
+    };
+    resolveNumericExpression = (expression) => {
+      const result = evaluatePostRollExpression(expression, {
+        ruleResults: detailById,
+        fieldValues: fieldValueMap,
+        allowPerDie: false,
+        groupValues: (referencedGroupId) => {
+          const referenced = evaluateGroupMembership(referencedGroupId);
+          const members = available.filter((candidate) => referenced.memberIds.has(candidate.index));
+          return { indices: members.map((candidate) => candidate.index), values: members.map((candidate) => candidate.die.value) };
+        }
+      });
+      return typeof result === "number" && Number.isFinite(result) ? result : null;
+    };
+    const groupEvaluation = group ? evaluateGroupMembership(group.id) : void 0;
+    const groupFilterDice = group ? available.filter((item) => groupEvaluation.filterIds.has(item.index)) : [...available];
+    const groupFilterIndexSet = new Set(groupFilterDice.map((item) => item.index));
+    const groupSourceDice = group ? groupFilterDice.filter((item) => groupEvaluation.sourceIds.has(item.index)) : groupFilterDice;
+    const groupSourceIndexSet = new Set(groupSourceDice.map((item) => item.index));
+    const groupConditionIndexSet = new Set((group ? available.filter((item) => groupEvaluation.conditionIds.has(item.index)) : groupSourceDice).map((item) => item.index));
+    const groupExpressionIndexSet = new Set((group ? available.filter((item) => groupEvaluation.expressionIds.has(item.index)) : groupSourceDice).map((item) => item.index));
+    const groupDice = group ? groupSourceDice.filter((item) => groupEvaluation.memberIds.has(item.index)) : groupSourceDice;
+    const groupIndexSet = new Set(groupDice.map((item) => item.index));
+    const ruleDice = applyPostRollDieFilter(groupDice, rule.dieFilter);
+    const filteredOutDiceIndices = available.filter((item) => !ruleDice.some((candidate) => candidate.index === item.index)).map((item) => item.index);
+    const filteredIndexSet = new Set(filteredOutDiceIndices);
+    const dieTraceByIndex = /* @__PURE__ */ new Map();
+    for (const item of available) {
+      const filtered = filteredIndexSet.has(item.index);
+      dieTraceByIndex.set(item.index, {
+        dieIndex: item.index,
+        outcome: filtered ? group && !groupFilterIndexSet.has(item.index) ? "group-excluded" : group?.source && !groupSourceIndexSet.has(item.index) ? "group-source-excluded" : group?.resultCondition && !groupConditionIndexSet.has(item.index) ? "group-condition-excluded" : group?.expression && !groupExpressionIndexSet.has(item.index) ? "group-expression-excluded" : "filtered-out" : "not-selected",
+        reason: filtered ? group && !groupFilterIndexSet.has(item.index) ? `Not a member of group ${group.name}` : group?.source && !groupSourceIndexSet.has(item.index) ? `Did not match the group's ${"clauses" in group.source ? group.source.join.toUpperCase() : "AND"} membership sources` : group?.resultCondition && !groupConditionIndexSet.has(item.index) ? `Die result ${item.die.value} did not match the group's dynamic result condition` : group?.expression && !groupExpressionIndexSet.has(item.index) ? "Did not satisfy the group membership expression" : "Excluded by this rule filter" : "Not selected by this rule",
+        consumed: false
+      });
+    }
+    const setTrace = (index, outcome, reason, groupIndex) => {
+      const previous = dieTraceByIndex.get(index);
+      if (!previous) return;
+      dieTraceByIndex.set(index, {
+        ...previous,
+        outcome,
+        reason: reason.slice(0, 160),
+        ...groupIndex === void 0 ? {} : { groupIndex }
+      });
+    };
+    const values = ruleDice.map((item) => item.die.value);
+    const consumedIndexes = /* @__PURE__ */ new Set();
+    const selectedIndexes = /* @__PURE__ */ new Set();
+    const groups2 = [];
     let successes = 0;
     let detail = "";
+    let criticalOutcomeCounts;
+    let criticalOutcomeValues;
+    let skipReason = null;
+    let searchStats;
+    const read = (input, min, max, label, integer2 = false) => {
+      const value = resolveNumericInput(input, previousResults, min, max, resolveNumericExpression);
+      if (value === null || integer2 && !Number.isSafeInteger(value)) {
+        skipReason = `${label} could not resolve to a ${integer2 ? "whole number" : "number"} between ${min} and ${max}`;
+        return null;
+      }
+      return value;
+    };
     switch (rule.type) {
+      case "result-modifier": {
+        const target = detailById.get(rule.targetRuleId);
+        if (!target) {
+          skipReason = "Target rule is not available";
+          break;
+        }
+        const before = target.successes;
+        let after = null;
+        let changeDetail = "";
+        if (target.cancelled) {
+          skipReason = "Target result was already cancelled";
+          break;
+        }
+        if (rule.when && !meets(before, rule.when, previousResults, resolveNumericExpression)) {
+          skipReason = `Condition not met for target result ${before}`;
+          break;
+        }
+        if (rule.operation === "cancel-result") {
+          after = 0;
+          changeDetail = "Cancelled the target result";
+        } else if (rule.operation === "protect-outcomes") {
+          if (target.type !== "critical-outcomes" || !target.outcomeValues) {
+            skipReason = "Outcome protection requires a critical-outcomes target";
+            break;
+          }
+          const rollByIndex = new Map(rolls.map((die, index) => [index, die]));
+          const protectedTraces = target.dieTrace.filter((trace) => rule.outcomes.includes(trace.outcome) && (!rule.dieWhen || meets(rollByIndex.get(trace.dieIndex)?.value ?? Number.NaN, rule.dieWhen, previousResults, resolveNumericExpression)) && !trace.classificationProtected);
+          if (!protectedTraces.length) {
+            skipReason = "No matching unprotected classifications were found";
+            break;
+          }
+          const protectedIndexes = new Set(protectedTraces.map((trace) => trace.dieIndex));
+          target.dieTrace = target.dieTrace.map((trace) => protectedIndexes.has(trace.dieIndex) ? { ...trace, classificationProtected: true, reason: `Protected from later classification changes by ${rule.id}`.slice(0, 160) } : trace);
+          after = before;
+          changeDetail = `Protected ${protectedTraces.length} ${protectedTraces.length === 1 ? "die" : "dice"} from later classification changes`;
+        } else if (rule.operation === "convert-outcomes" || rule.operation === "replace-outcomes") {
+          if (target.type !== "critical-outcomes" || !target.outcomeValues) {
+            skipReason = "Outcome replacement requires a critical-outcomes target";
+            break;
+          }
+          const count = rule.operation === "convert-outcomes" ? read(rule.count, 1, 500, "Conversion count", true) : rule.count === void 0 ? null : read(rule.count, 1, 500, "Replacement count", true);
+          if (rule.operation === "convert-outcomes" && count === null) break;
+          if (rule.operation === "replace-outcomes" && rule.count !== void 0 && count === null) break;
+          const rollByIndex = new Map(rolls.map((die, index) => [index, die]));
+          const priority = rule.priority ?? 0;
+          const matching = target.dieTrace.filter((trace) => {
+            const currentlyMatches = trace.outcome === rule.fromOutcome;
+            const originalMatchesForOverride = (trace.baseOutcome ?? trace.outcome) === rule.fromOutcome;
+            return (currentlyMatches || originalMatchesForOverride) && (!rule.dieWhen || meets(rollByIndex.get(trace.dieIndex)?.value ?? Number.NaN, rule.dieWhen, previousResults, resolveNumericExpression));
+          });
+          const eligible = matching.filter((trace) => !trace.classificationProtected && (trace.outcome === rule.fromOutcome ? priority >= (trace.classificationPriority ?? -101) : priority > (trace.classificationPriority ?? -101)));
+          const orderedCandidates = [...eligible].sort((left, right) => {
+            if (rule.selection === "last-rolled") return right.dieIndex - left.dieIndex;
+            if (rule.selection === "highest-value") return (rollByIndex.get(right.dieIndex)?.value ?? -Infinity) - (rollByIndex.get(left.dieIndex)?.value ?? -Infinity) || left.dieIndex - right.dieIndex;
+            if (rule.selection === "lowest-value") return (rollByIndex.get(left.dieIndex)?.value ?? Infinity) - (rollByIndex.get(right.dieIndex)?.value ?? Infinity) || left.dieIndex - right.dieIndex;
+            return left.dieIndex - right.dieIndex;
+          });
+          const limit = count ?? orderedCandidates.length;
+          const selected = orderedCandidates.slice(0, limit);
+          if (!selected.length) {
+            if (!matching.length) skipReason = `No dice currently classified as ${rule.fromOutcome}`;
+            else if (matching.every((trace) => trace.classificationProtected)) skipReason = `All matching ${rule.fromOutcome} dice are protected`;
+            else skipReason = `A higher or equal classification priority already changed every matching die`;
+          } else {
+            const selectedIndexesForChange = new Set(selected.map((trace) => trace.dieIndex));
+            target.dieTrace = target.dieTrace.map((trace) => {
+              if (!selectedIndexesForChange.has(trace.dieIndex)) return trace;
+              const message = `Changed from ${rule.fromOutcome} to ${rule.toOutcome} by ${rule.id} (priority ${priority})`;
+              return { ...trace, outcome: rule.toOutcome, classificationPriority: priority, reason: message.slice(0, 160) };
+            });
+            const counts = {
+              "critical-success": 0,
+              "critical-failure": 0,
+              success: 0,
+              failure: 0
+            };
+            for (const trace of target.dieTrace) {
+              if (trace.outcome in counts) counts[trace.outcome] += 1;
+            }
+            target.criticalSuccessDice = counts["critical-success"];
+            target.normalSuccessDice = counts.success;
+            target.failureDice = counts.failure;
+            target.criticalFailureDice = counts["critical-failure"];
+            const categoryOrder = ["critical-success", "success", "failure", "critical-failure"];
+            target.groups = categoryOrder.map((category) => target.dieTrace.filter((trace) => trace.outcome === category).map((trace) => trace.dieIndex)).filter((indices) => indices.length > 0);
+            after = categoryOrder.reduce((total, category) => total + counts[category] * target.outcomeValues[category], 0);
+            target.detail = `${counts["critical-success"]} critical successes, ${counts.success} successes, ${counts.failure} failures, ${counts["critical-failure"]} critical failures`;
+            const verb = rule.operation === "replace-outcomes" ? "Replaced" : "Converted";
+            changeDetail = `${verb} ${selected.length} ${rule.fromOutcome} ${selected.length === 1 ? "die" : "dice"} with ${rule.toOutcome}` + (count !== null && selected.length < count ? ` (${count - selected.length} unavailable or blocked)` : "") + ` at priority ${priority}`;
+          }
+        } else {
+          if (!("value" in rule)) {
+            skipReason = "Unsupported result modifier operation";
+            break;
+          }
+          const operand = read(rule.value, -MAX_TARGET, MAX_TARGET, "Modifier value");
+          if (operand !== null) {
+            if (rule.operation === "divide" && operand === 0) skipReason = "Division by zero is not allowed";
+            else {
+              const calculated = rule.operation === "add" ? before + operand : rule.operation === "subtract" ? before - operand : rule.operation === "multiply" ? before * operand : rule.operation === "divide" ? before / operand : rule.operation === "minimum" ? Math.max(before, operand) : rule.operation === "maximum" ? Math.min(before, operand) : operand;
+              after = Number.isFinite(calculated) && Math.abs(calculated) <= 1e7 ? Math.round(calculated * 1e6) / 1e6 : null;
+              if (after === null) skipReason = "Modified result is outside the supported range";
+              else changeDetail = rule.operation === "minimum" ? `minimum ${operand}` : rule.operation === "maximum" ? `maximum ${operand}` : `${rule.operation} ${operand}`;
+            }
+          }
+        }
+        if (after !== null && !skipReason) {
+          const delta = Math.round((after - before) * 1e6) / 1e6;
+          target.baseSuccesses ??= before;
+          const targetDetail = `${target.id}: ${before} \u2192 ${after}; ${changeDetail} (${rule.id})`;
+          target.modifications = [...target.modifications ?? [], {
+            ruleId: rule.id,
+            operation: rule.operation,
+            before,
+            after,
+            detail: targetDetail.slice(0, 160)
+          }];
+          target.successes = after;
+          if (rule.operation === "cancel-result") target.cancelled = true;
+          if (rule.operation === "cancel-result") target.detail = "Result cancelled";
+          previousResults.set(target.id, after);
+          successes = delta;
+          detail = `Modified rule ${target.id}: ${before} \u2192 ${after}; ${changeDetail}`;
+        }
+        break;
+      }
       case "success-count": {
-        const matches = values.filter((value) => meets(value, rule.when)).length;
-        successes = matches * rule.successesPerDie;
-        detail = `${matches} dice met ${rule.when.operator} ${rule.when.value}`;
+        const perDie = read(rule.successesPerDie, 1, MAX_SUCCESS_VALUE, "Successes per die");
+        if (perDie !== null) {
+          const matched = ruleDice.filter((item) => meets(item.die.value, rule.when, previousResults, resolveNumericExpression));
+          const matchedSet = new Set(matched.map((item) => item.index));
+          successes = matched.length * perDie;
+          if (matched.length) groups2.push(matched.map((item) => item.index));
+          for (const item of ruleDice) {
+            const didMatch = matchedSet.has(item.index);
+            setTrace(item.index, didMatch ? "matched" : "not-matched", didMatch ? "Matched the success condition" : "Did not match the success condition");
+          }
+          for (const item of matched) {
+            selectedIndexes.add(item.index);
+            if (rule.consumeDice) consumedIndexes.add(item.index);
+          }
+          detail = `${matched.length} dice matched the configured condition`;
+        }
         break;
       }
       case "cancel-successes": {
-        const successDice = values.filter((value) => meets(value, rule.successWhen)).length;
-        const failureDice = values.filter((value) => meets(value, rule.failureWhen)).length;
-        successes = successDice * rule.successesPerSuccess - failureDice * rule.cancelsPerFailure;
-        detail = `${successDice} successes, ${failureDice} failures`;
+        const perSuccess = read(rule.successesPerSuccess, 1, MAX_SUCCESS_VALUE, "Successes per success die");
+        const perFailure = read(rule.cancelsPerFailure, 1, MAX_SUCCESS_VALUE, "Cancellation per failure die");
+        if (perSuccess !== null && perFailure !== null) {
+          const successDice = ruleDice.filter((item) => meets(item.die.value, rule.successWhen, previousResults, resolveNumericExpression));
+          const failureDice = ruleDice.filter((item) => meets(item.die.value, rule.failureWhen, previousResults, resolveNumericExpression));
+          const successSet = new Set(successDice.map((item) => item.index));
+          const failureSet = new Set(failureDice.map((item) => item.index));
+          successes = successDice.length * perSuccess - failureDice.length * perFailure;
+          if (successDice.length) groups2.push(successDice.map((item) => item.index));
+          if (failureDice.length) groups2.push(failureDice.map((item) => item.index));
+          for (const item of ruleDice) {
+            const isSuccess = successSet.has(item.index);
+            const isFailure = failureSet.has(item.index);
+            setTrace(
+              item.index,
+              isSuccess && isFailure ? "success-and-failure" : isSuccess ? "success" : isFailure ? "failure" : "neutral",
+              isSuccess && isFailure ? "Matched both success and failure conditions" : isSuccess ? "Matched the success condition" : isFailure ? "Matched the failure condition" : "Matched neither condition"
+            );
+          }
+          for (const item of [...successDice, ...failureDice]) {
+            selectedIndexes.add(item.index);
+            if (rule.consumeDice) consumedIndexes.add(item.index);
+          }
+          detail = `${successDice.length} successes, ${failureDice.length} failures`;
+        }
         break;
       }
       case "matching-sets": {
-        const counts = /* @__PURE__ */ new Map();
-        for (const value of values) {
-          if (rule.face !== null && value !== rule.face) continue;
-          counts.set(value, (counts.get(value) ?? 0) + 1);
+        const matchSize = read(rule.matchSize, 2, 20, "Dice per set", true);
+        const face = rule.face === null ? null : read(rule.face, 1, MAX_TARGET, "Matching face", true);
+        const perSet = read(rule.successesPerSet, 1, MAX_SUCCESS_VALUE, "Successes per set");
+        if (matchSize !== null && (rule.face === null || face !== null) && perSet !== null) {
+          const buckets = /* @__PURE__ */ new Map();
+          for (const item of ruleDice) {
+            const value = item.die.value;
+            if (face !== null && value !== face) continue;
+            const bucket = buckets.get(value) ?? [];
+            bucket.push(item);
+            buckets.set(value, bucket);
+          }
+          const candidateGroups = [];
+          for (const bucket of buckets.values()) {
+            bucket.sort((a, b) => rule.selection === "last-rolled" ? b.index - a.index : a.index - b.index);
+            const completeSets = Math.floor(bucket.length / matchSize);
+            for (let setIndex = 0; setIndex < completeSets; setIndex += 1) {
+              candidateGroups.push(bucket.slice(setIndex * matchSize, (setIndex + 1) * matchSize).map((item) => item.index));
+            }
+          }
+          const orderedGroups = orderPostRollGroups(candidateGroups, ruleDice, rule.groupOrder ?? "first-rolled");
+          const maxGroups = rule.maxGroups === void 0 ? void 0 : read(rule.maxGroups, 1, 500, "Maximum groups", true);
+          const selectedGroups = maxGroups === null ? [] : limitPostRollGroups(orderedGroups, maxGroups);
+          const selectedGroupIndexes = new Set(selectedGroups.flat());
+          for (const item of ruleDice) setTrace(item.index, selectedGroupIndexes.has(item.index) ? "grouped" : "not-grouped", selectedGroupIndexes.has(item.index) ? "Placed in a selected matching set" : "Not part of a selected matching set");
+          for (let groupIndex = 0; groupIndex < selectedGroups.length; groupIndex += 1) {
+            const indexes = selectedGroups[groupIndex];
+            groups2.push(indexes);
+            for (const index of indexes) {
+              selectedIndexes.add(index);
+              setTrace(index, "grouped", "Placed in a selected matching set", groupIndex + 1);
+              if (rule.consumeDice) consumedIndexes.add(index);
+            }
+          }
+          successes = selectedGroups.length * perSet;
+          detail = face === null ? `${selectedGroups.length} matching set(s) of ${matchSize}` : `${selectedGroups.length} set(s) of ${matchSize} matching ${face}`;
         }
-        const sets = [...counts.values()].reduce((sum, count) => sum + Math.floor(count / rule.matchSize), 0);
-        successes = sets * rule.successesPerSet;
-        detail = rule.face === null ? `${sets} matching set(s) of ${rule.matchSize}` : `${sets} set(s) of ${rule.matchSize} matching ${rule.face}`;
         break;
       }
       case "sum-combination": {
-        const groups = countSumCombinations(dice, rule.target);
-        successes = groups * rule.successesPerGroup;
-        detail = `${groups} disjoint combination(s) summed to ${rule.target}`;
+        const target = read(rule.target, 1, MAX_TARGET, "Target sum");
+        const perGroup = read(rule.successesPerGroup, 1, MAX_SUCCESS_VALUE, "Successes per combination");
+        if (target !== null && perGroup !== null) {
+          const search = findSumCombinationGroups(
+            ruleDice,
+            target,
+            rule.selection ?? "max-groups",
+            rule.searchBudget ?? DEFAULT_SUM_SEARCH_BUDGET
+          );
+          searchStats = search.searchStats;
+          const candidateGroups = orderPostRollGroups(search.groups, ruleDice, rule.groupOrder ?? "first-rolled");
+          const maxGroups = rule.maxGroups === void 0 ? void 0 : read(rule.maxGroups, 1, 500, "Maximum groups", true);
+          const combinationGroups = maxGroups === null ? [] : limitPostRollGroups(candidateGroups, maxGroups);
+          const selectedGroupIndexes = new Set(combinationGroups.flat());
+          for (const item of ruleDice) setTrace(item.index, selectedGroupIndexes.has(item.index) ? "grouped" : "not-grouped", selectedGroupIndexes.has(item.index) ? "Placed in a selected sum combination" : "Not part of a selected sum combination");
+          successes = combinationGroups.length * perGroup;
+          for (let groupIndex = 0; groupIndex < combinationGroups.length; groupIndex += 1) {
+            const group2 = combinationGroups[groupIndex];
+            groups2.push([...group2]);
+            for (const index of group2) {
+              selectedIndexes.add(index);
+              setTrace(index, "grouped", "Placed in a selected sum combination", groupIndex + 1);
+              if (rule.consumeDice) consumedIndexes.add(index);
+            }
+          }
+          detail = `${combinationGroups.length} disjoint combination(s) summed to ${target}`;
+        }
         break;
       }
       case "total-threshold": {
-        const total = values.reduce((sum, value) => sum + value, 0);
-        const steps = total < rule.target ? 0 : 1 + Math.floor((total - rule.target) / rule.step);
-        successes = steps * rule.successesPerStep;
-        detail = `Dice total ${total}; threshold ${rule.target}, step ${rule.step}`;
+        const target = read(rule.target, 0, MAX_TARGET, "Initial threshold");
+        const step = read(rule.step, 1, MAX_TARGET, "Raise step");
+        const perStep = read(rule.successesPerStep, 1, MAX_SUCCESS_VALUE, "Successes per threshold");
+        if (target !== null && step !== null && perStep !== null) {
+          const total = values.reduce((sum, value) => sum + value, 0);
+          const steps = total < target ? 0 : 1 + Math.floor((total - target) / step);
+          successes = steps * perStep;
+          const indexes = ruleDice.map((item) => item.index);
+          if (indexes.length) groups2.push(indexes);
+          for (const item of ruleDice) {
+            setTrace(item.index, steps > 0 ? "selected" : "below-threshold", steps > 0 ? `Contributed to total ${total}, which reached the threshold` : `Contributed to total ${total}, below threshold ${target}`);
+            if (steps > 0) {
+              selectedIndexes.add(item.index);
+              if (rule.consumeDice) consumedIndexes.add(item.index);
+            }
+          }
+          detail = `Dice total ${total}; threshold ${target}, step ${step}`;
+        }
         break;
       }
       case "highest-lowest": {
-        if (values.length > 0) {
-          const picked = rule.pick === "highest" ? Math.max(...values) : Math.min(...values);
-          successes = meets(picked, rule.when) ? rule.successes : 0;
-          detail = `${rule.pick} die was ${picked}`;
-        } else detail = "No eligible dice";
+        const reward = read(rule.successes, 1, MAX_SUCCESS_VALUE, "Successes");
+        if (reward !== null) {
+          if (ruleDice.length > 0) {
+            const picked = rule.pick === "highest" ? ruleDice.reduce((best, item) => item.die.value > best.die.value ? item : best) : ruleDice.reduce((best, item) => item.die.value < best.die.value ? item : best);
+            const matches = meets(picked.die.value, rule.when, previousResults, resolveNumericExpression);
+            successes = matches ? reward : 0;
+            for (const item of ruleDice) setTrace(
+              item.index,
+              item.index === picked.index && matches ? "selected" : "not-selected",
+              item.index === picked.index ? matches ? `Selected ${rule.pick} die and matched its condition` : `Selected ${rule.pick} die but it did not match` : `Not selected; ${rule.pick} die was ${picked.die.value}`
+            );
+            if (matches) {
+              selectedIndexes.add(picked.index);
+              groups2.push([picked.index]);
+              if (rule.consumeDice) consumedIndexes.add(picked.index);
+            }
+            detail = `${rule.pick} die was ${picked.die.value}`;
+          } else detail = "No eligible dice";
+        }
         break;
       }
       case "sequence": {
-        const sequences = countSequences(dice, rule.length, rule.direction);
-        successes = sequences * rule.successesPerSequence;
-        detail = `${sequences} ${rule.direction} sequence(s) of ${rule.length}`;
+        const length = read(rule.length, 2, 20, "Sequence length", true);
+        const perSequence = read(rule.successesPerSequence, 1, MAX_SUCCESS_VALUE, "Successes per sequence");
+        if (length !== null && perSequence !== null) {
+          const candidateGroups = orderPostRollGroups(
+            findSequenceGroups(ruleDice, length, rule.direction, rule.selection ?? "first-rolled"),
+            ruleDice,
+            rule.groupOrder ?? "first-rolled"
+          );
+          const maxGroups = rule.maxGroups === void 0 ? void 0 : read(rule.maxGroups, 1, 500, "Maximum groups", true);
+          const sequenceGroups = maxGroups === null ? [] : limitPostRollGroups(candidateGroups, maxGroups);
+          const selectedGroupIndexes = new Set(sequenceGroups.flat());
+          for (const item of ruleDice) setTrace(item.index, selectedGroupIndexes.has(item.index) ? "grouped" : "not-grouped", selectedGroupIndexes.has(item.index) ? "Placed in a selected sequence" : "Not part of a selected sequence");
+          successes = sequenceGroups.length * perSequence;
+          for (let groupIndex = 0; groupIndex < sequenceGroups.length; groupIndex += 1) {
+            const group2 = sequenceGroups[groupIndex];
+            groups2.push([...group2]);
+            for (const index of group2) {
+              selectedIndexes.add(index);
+              setTrace(index, "grouped", "Placed in a selected sequence", groupIndex + 1);
+              if (rule.consumeDice) consumedIndexes.add(index);
+            }
+          }
+          detail = `${sequenceGroups.length} ${rule.direction} sequence(s) of ${length}`;
+        }
+        break;
+      }
+      case "critical-outcomes": {
+        const criticalSuccessValue = read(rule.criticalSuccessesPerDie, 0, MAX_SUCCESS_VALUE, "Critical successes per die");
+        const successValue = read(rule.successesPerDie, 0, MAX_SUCCESS_VALUE, "Successes per die");
+        const failurePenalty = read(rule.failurePenaltyPerDie, 0, MAX_SUCCESS_VALUE, "Failure penalty per die");
+        const criticalFailurePenalty = read(rule.criticalFailurePenaltyPerDie, 0, MAX_SUCCESS_VALUE, "Critical failure penalty per die");
+        if ([criticalSuccessValue, successValue, failurePenalty, criticalFailurePenalty].every((value) => value !== null)) {
+          const outcomeDice = {
+            "critical-success": [],
+            "critical-failure": [],
+            success: [],
+            failure: []
+          };
+          const predicates = {
+            "critical-success": (value) => meets(value, rule.criticalSuccessWhen, previousResults, resolveNumericExpression),
+            "critical-failure": (value) => meets(value, rule.criticalFailureWhen, previousResults, resolveNumericExpression),
+            success: (value) => meets(value, rule.successWhen, previousResults, resolveNumericExpression),
+            failure: (value) => meets(value, rule.failureWhen, previousResults, resolveNumericExpression)
+          };
+          const priority = rule.priority ?? [...DEFAULT_POST_ROLL_OUTCOME_PRIORITY];
+          for (const item of ruleDice) {
+            const outcome = priority.find((category) => predicates[category](item.die.value));
+            if (outcome) {
+              outcomeDice[outcome].push(item);
+              const reason = `Classified by the ${outcome.replace("-", " ")} condition (priority ${priority.indexOf(outcome) + 1})`;
+              setTrace(item.index, outcome, reason);
+              const classifiedTrace = dieTraceByIndex.get(item.index);
+              if (classifiedTrace) dieTraceByIndex.set(item.index, { ...classifiedTrace, baseOutcome: outcome, classificationPriority: -101 });
+            } else setTrace(item.index, "neutral", "Did not match any outcome condition");
+          }
+          const criticalSuccessDice = outcomeDice["critical-success"];
+          const criticalFailureDice = outcomeDice["critical-failure"];
+          const normalSuccessDice = outcomeDice.success;
+          const failureDice = outcomeDice.failure;
+          const categoryGroups = [criticalSuccessDice, normalSuccessDice, failureDice, criticalFailureDice];
+          for (const category of categoryGroups) {
+            if (category.length) groups2.push(category.map((item) => item.index));
+            for (const item of category) {
+              selectedIndexes.add(item.index);
+              if (rule.consumeDice) consumedIndexes.add(item.index);
+            }
+          }
+          successes = criticalSuccessDice.length * criticalSuccessValue + normalSuccessDice.length * successValue - failureDice.length * failurePenalty - criticalFailureDice.length * criticalFailurePenalty;
+          criticalOutcomeCounts = {
+            criticalSuccessDice: criticalSuccessDice.length,
+            normalSuccessDice: normalSuccessDice.length,
+            failureDice: failureDice.length,
+            criticalFailureDice: criticalFailureDice.length
+          };
+          criticalOutcomeValues = {
+            "critical-success": criticalSuccessValue,
+            success: successValue,
+            failure: -failurePenalty,
+            "critical-failure": -criticalFailurePenalty
+          };
+          detail = `${criticalSuccessDice.length} critical successes, ${normalSuccessDice.length} successes, ${failureDice.length} failures, ${criticalFailureDice.length} critical failures`;
+        }
         break;
       }
     }
+    if (skipReason) detail = `Skipped: ${skipReason}`;
+    const consumedDice = rule.consumeDice && !skipReason ? consumedIndexes.size : 0;
+    for (const [index, trace] of dieTraceByIndex) {
+      dieTraceByIndex.set(index, { ...trace, consumed: consumedDice > 0 && consumedIndexes.has(index) });
+    }
+    if (consumedDice > 0) {
+      const consumedSet = new Set(consumedIndexes);
+      available = available.filter((item) => !consumedSet.has(item.index));
+      totalConsumed += consumedDice;
+    }
     netSuccesses += successes;
-    details.push({ id: rule.id, type: rule.type, successes, detail });
+    previousResults.set(rule.id, successes);
+    details.push({
+      id: rule.id,
+      type: rule.type,
+      ...group ? { groupId: group.id, groupName: group.name } : {},
+      ...rule.type === "result-modifier" ? { targetRuleId: rule.targetRuleId } : {},
+      scopeDiceIndices: rule.type === "result-modifier" ? [] : ruleDice.map((item) => item.index).sort((a, b) => a - b),
+      successes,
+      detail: detail.slice(0, 240),
+      consumedDice,
+      inputDice,
+      remainingDice: available.length,
+      selectedDiceIndices: [...selectedIndexes].sort((a, b) => a - b),
+      consumedDiceIndices: [...consumedIndexes].sort((a, b) => a - b),
+      groups: groups2.map((group2) => [...group2]),
+      consideredDice: rule.type === "result-modifier" ? 0 : ruleDice.length,
+      filteredOutDiceIndices: rule.type === "result-modifier" ? [] : filteredOutDiceIndices,
+      dieTrace: rule.type === "result-modifier" ? [] : [...dieTraceByIndex.values()].sort((a, b) => a.dieIndex - b.dieIndex),
+      ...criticalOutcomeCounts ?? {},
+      ...criticalOutcomeValues ? { outcomeValues: criticalOutcomeValues } : {},
+      ...searchStats ? { searchStats } : {}
+    });
   }
   return {
     successes: Math.max(0, netSuccesses),
     netSuccesses,
     rules: details,
-    diceCount: dice.length
+    diceCount,
+    remainingDice: available.length,
+    consumedDice: totalConsumed
   };
 }
-var MAX_RULES, MAX_TARGET, MAX_SUCCESS_VALUE, SUM_SEARCH_BUDGET;
+var MAX_POST_ROLL_GROUP_SOURCE_DEPTH, MAX_POST_ROLL_GROUP_SOURCE_NODES, DEFAULT_POST_ROLL_OUTCOME_PRIORITY, MAX_RULES, MAX_TARGET, MAX_SUCCESS_VALUE, DEFAULT_SUM_SEARCH_BUDGET, MIN_SUM_SEARCH_BUDGET, MAX_SUM_SEARCH_BUDGET, RULE_ID_PATTERN, MAX_POST_ROLL_GROUPS, POST_ROLL_DIE_OUTCOMES, POST_ROLL_EXPRESSION_MAX_LENGTH, POST_ROLL_EXPRESSION_MAX_TOKENS, POST_ROLL_EXPRESSION_MAX_VALUE;
 var init_postRoll = __esm({
   "src/core/formula/postRoll.ts"() {
     "use strict";
+    MAX_POST_ROLL_GROUP_SOURCE_DEPTH = 4;
+    MAX_POST_ROLL_GROUP_SOURCE_NODES = 32;
+    DEFAULT_POST_ROLL_OUTCOME_PRIORITY = Object.freeze([
+      "critical-success",
+      "critical-failure",
+      "success",
+      "failure"
+    ]);
     MAX_RULES = 12;
     MAX_TARGET = 1e5;
     MAX_SUCCESS_VALUE = 1e3;
-    SUM_SEARCH_BUDGET = 5e4;
+    DEFAULT_SUM_SEARCH_BUDGET = 5e4;
+    MIN_SUM_SEARCH_BUDGET = 100;
+    MAX_SUM_SEARCH_BUDGET = 5e5;
+    RULE_ID_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
+    MAX_POST_ROLL_GROUPS = 8;
+    POST_ROLL_DIE_OUTCOMES = [
+      "filtered-out",
+      "neutral",
+      "matched",
+      "not-matched",
+      "success",
+      "failure",
+      "success-and-failure",
+      "grouped",
+      "not-grouped",
+      "not-selected",
+      "selected",
+      "below-threshold",
+      "critical-success",
+      "critical-failure",
+      "group-excluded",
+      "group-condition-excluded",
+      "group-source-excluded",
+      "group-expression-excluded"
+    ];
+    POST_ROLL_EXPRESSION_MAX_LENGTH = 500;
+    POST_ROLL_EXPRESSION_MAX_TOKENS = 256;
+    POST_ROLL_EXPRESSION_MAX_VALUE = 1e9;
   }
 });
 
@@ -524,7 +1670,7 @@ function diagnoseForgeTemplateRollContract(value) {
   if (Array.isArray(value.diceFields)) {
     const seen = /* @__PURE__ */ new Set();
     for (const item of value.diceFields) {
-      if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || item.postRollRules !== void 0 && !isPostRollRules(item.postRollRules)) {
+      if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || (item.postRollGroups !== void 0 && !isPostRollDieGroups(item.postRollGroups) || item.postRollRules !== void 0 && !isPostRollRules(item.postRollRules, item.postRollGroups ?? []))) {
         issues.push("One or more executable Dice Fields are malformed or exceed their limits.");
         break;
       }
@@ -575,7 +1721,7 @@ function isForgeTemplateRollContract(value) {
   if (!isRecord2(value) || value.version !== 3 || !boundedText(value.templateId, 128) || !boundedText(value.templateName, 120) || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.restFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.restFingerprint) || value.diceSetId !== null && !boundedText(value.diceSetId, 128) || typeof value.diceSetFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.diceSetFingerprint) || typeof value.diceSetAvailable !== "boolean" || value.headerHitPoints !== null && !isRecord2(value.headerHitPoints) || !Array.isArray(value.fieldKeys) || value.fieldKeys.length > 128 || value.fieldKeys.some((key) => !boundedText(key, 100)) || new Set(value.fieldKeys).size !== value.fieldKeys.length || !Array.isArray(value.fields) || value.fields.length > 128 || !value.fields.every(isRecord2) || !Array.isArray(value.diceFields) || value.diceFields.length > 64 || !isForgeTemplateDiceSet(value.diceSet) || !Array.isArray(value.recovery) || value.recovery.length > 6 || !Array.isArray(value.layoutBlocks) || value.layoutBlocks.length > 128 || !value.layoutBlocks.every(isRecord2)) return false;
   const diceKeys = /* @__PURE__ */ new Set();
   for (const item of value.diceFields) {
-    if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || item.postRollRules !== void 0 && !isPostRollRules(item.postRollRules) || diceKeys.has(item.fieldKey)) return false;
+    if (!isRecord2(item) || !boundedText(item.fieldKey, 100) || !boundedText(item.label, 80) || typeof item.formula !== "string" || item.formula.length < 1 || item.formula.length > 5e3 || !Array.isArray(item.references) || item.references.length > 80 || item.references.some((ref) => !boundedText(ref, 120)) || (item.postRollGroups !== void 0 && !isPostRollDieGroups(item.postRollGroups) || item.postRollRules !== void 0 && !isPostRollRules(item.postRollRules, item.postRollGroups ?? [])) || diceKeys.has(item.fieldKey)) return false;
     diceKeys.add(item.fieldKey);
   }
   const size = new TextEncoder().encode(JSON.stringify(value)).length;
@@ -1010,7 +2156,7 @@ function maxMagnitude(node2) {
       return left * Math.max(1, right);
   }
 }
-function meetsComparison(face, condition) {
+function meetsComparison2(face, condition) {
   switch (condition.operator) {
     case "=":
       return face === condition.value;
@@ -1039,7 +2185,7 @@ function validateTerms(terms) {
     }
     if (term.reroll) {
       const possibleFaces = term.fate ? [-1, 0, 1] : Array.from({ length: term.faces }, (_, index) => index + 1);
-      if (possibleFaces.every((face) => meetsComparison(face, term.reroll.when))) return fail("modifier");
+      if (possibleFaces.every((face) => meetsComparison2(face, term.reroll.when))) return fail("modifier");
     }
     if (term.keep && (term.keep.count < 1 || term.keep.count > term.count)) return fail("modifier");
     if (term.explode && (term.explode.limit < 1 || term.explode.limit > FORGE_FORMULA_LIMITS.explosionsPerDie)) return fail("modifier");
@@ -3168,10 +4314,27 @@ function isSharedRollLogEntry(value) {
       "sum-combination",
       "total-threshold",
       "highest-lowest",
-      "sequence"
+      "sequence",
+      "critical-outcomes",
+      "result-modifier"
     ]);
-    if (!Number.isSafeInteger(evaluation.successes) || Number(evaluation.successes) < 0 || Number(evaluation.successes) > 1e7 || !Number.isSafeInteger(evaluation.netSuccesses) || Math.abs(Number(evaluation.netSuccesses)) > 1e7 || !Number.isSafeInteger(evaluation.diceCount) || Number(evaluation.diceCount) < 0 || Number(evaluation.diceCount) > 500 || !Array.isArray(evaluation.rules) || evaluation.rules.length > 12) return false;
-    if (evaluation.rules.some((rule) => !rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(String(rule.id)) || !validRuleTypes.has(String(rule.type)) || !Number.isSafeInteger(rule.successes) || Math.abs(Number(rule.successes)) > 1e6 || typeof rule.detail !== "string" || String(rule.detail).length > 240)) return false;
+    if (!Number.isFinite(evaluation.successes) || Number(evaluation.successes) < 0 || Number(evaluation.successes) > 1e7 || !Number.isFinite(evaluation.netSuccesses) || Math.abs(Number(evaluation.netSuccesses)) > 1e7 || !Number.isSafeInteger(evaluation.diceCount) || Number(evaluation.diceCount) < 0 || Number(evaluation.diceCount) > 500 || !Array.isArray(evaluation.rules) || evaluation.rules.length > 12) return false;
+    if (evaluation.rules.some((rule) => !rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(String(rule.id)) || !validRuleTypes.has(String(rule.type)) || !Number.isFinite(rule.successes) || Math.abs(Number(rule.successes)) > 1e7 || typeof rule.detail !== "string" || String(rule.detail).length > 240 || rule.targetRuleId !== void 0 && (typeof rule.targetRuleId !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(String(rule.targetRuleId))) || rule.baseSuccesses !== void 0 && (!Number.isFinite(rule.baseSuccesses) || Math.abs(Number(rule.baseSuccesses)) > 1e7) || rule.cancelled !== void 0 && typeof rule.cancelled !== "boolean" || rule.outcomeValues !== void 0 && (() => {
+      const values = rule.outcomeValues;
+      return !values || typeof values !== "object" || Array.isArray(values) || ["critical-success", "critical-failure", "success", "failure"].some((key) => !Number.isFinite(values[key]) || Math.abs(Number(values[key])) > 1e3);
+    })() || rule.modifications !== void 0 && (!Array.isArray(rule.modifications) || rule.modifications.length > 12 || rule.modifications.some((modification) => {
+      if (!modification || typeof modification !== "object" || Array.isArray(modification)) return true;
+      const item = modification;
+      return typeof item.ruleId !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(item.ruleId) || !["add", "subtract", "multiply", "divide", "set", "minimum", "maximum", "convert-outcomes", "replace-outcomes", "protect-outcomes", "cancel-result"].includes(String(item.operation)) || !Number.isFinite(item.before) || Math.abs(Number(item.before)) > 1e7 || !Number.isFinite(item.after) || Math.abs(Number(item.after)) > 1e7 || typeof item.detail !== "string" || item.detail.length > 160;
+    })) || rule.groupId !== void 0 && (typeof rule.groupId !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(String(rule.groupId))) || rule.groupName !== void 0 && (typeof rule.groupName !== "string" || String(rule.groupName).length > 40 || /[\u0000-\u001f\u007f]/.test(String(rule.groupName))) || rule.consumedDice !== void 0 && (!Number.isSafeInteger(rule.consumedDice) || Number(rule.consumedDice) < 0 || Number(rule.consumedDice) > 500) || rule.inputDice !== void 0 && (!Number.isSafeInteger(rule.inputDice) || Number(rule.inputDice) < 0 || Number(rule.inputDice) > 500) || rule.remainingDice !== void 0 && (!Number.isSafeInteger(rule.remainingDice) || Number(rule.remainingDice) < 0 || Number(rule.remainingDice) > 500) || rule.consideredDice !== void 0 && (!Number.isSafeInteger(rule.consideredDice) || Number(rule.consideredDice) < 0 || Number(rule.consideredDice) > 500) || ["selectedDiceIndices", "consumedDiceIndices", "filteredOutDiceIndices", "scopeDiceIndices"].some((key) => rule[key] !== void 0 && (!Array.isArray(rule[key]) || rule[key].length > result.rolls.length || rule[key].some((index) => !Number.isSafeInteger(index) || Number(index) < 0 || Number(index) >= result.rolls.length))) || ["criticalSuccessDice", "normalSuccessDice", "failureDice", "criticalFailureDice"].some((key) => rule[key] !== void 0 && (!Number.isSafeInteger(rule[key]) || Number(rule[key]) < 0 || Number(rule[key]) > 500)) || rule.groups !== void 0 && (!Array.isArray(rule.groups) || rule.groups.length > result.rolls.length || rule.groups.some((group) => !Array.isArray(group) || group.length > result.rolls.length || group.some((index) => !Number.isSafeInteger(index) || Number(index) < 0 || Number(index) >= result.rolls.length))) || rule.searchStats !== void 0 && (() => {
+      const stats = rule.searchStats;
+      return !stats || typeof stats !== "object" || Array.isArray(stats) || !Number.isSafeInteger(stats.nodes) || Number(stats.nodes) < 0 || Number(stats.nodes) > 5e5 || !Number.isSafeInteger(stats.budget) || Number(stats.budget) < 100 || Number(stats.budget) > 5e5 || typeof stats.optimal !== "boolean" || Number(stats.nodes) > Number(stats.budget);
+    })() || rule.dieTrace !== void 0 && (!Array.isArray(rule.dieTrace) || rule.dieTrace.length > result.rolls.length || rule.dieTrace.some((trace) => {
+      if (!trace || typeof trace !== "object" || Array.isArray(trace)) return true;
+      const item = trace;
+      return !Number.isSafeInteger(item.dieIndex) || Number(item.dieIndex) < 0 || Number(item.dieIndex) >= result.rolls.length || typeof item.outcome !== "string" || !["filtered-out", "neutral", "matched", "not-matched", "success", "failure", "success-and-failure", "grouped", "not-grouped", "not-selected", "selected", "below-threshold", "critical-success", "critical-failure", "group-excluded", "group-condition-excluded", "group-source-excluded", "group-expression-excluded"].includes(item.outcome) || typeof item.reason !== "string" || item.reason.length > 160 || typeof item.consumed !== "boolean" || item.baseOutcome !== void 0 && !["critical-success", "critical-failure", "success", "failure"].includes(String(item.baseOutcome)) || item.groupIndex !== void 0 && (!Number.isSafeInteger(item.groupIndex) || Number(item.groupIndex) < 1 || Number(item.groupIndex) > result.rolls.length) || item.classificationPriority !== void 0 && (!Number.isSafeInteger(item.classificationPriority) || Number(item.classificationPriority) < -101 || Number(item.classificationPriority) > 100) || item.classificationProtected !== void 0 && typeof item.classificationProtected !== "boolean";
+    }) || new Set(rule.dieTrace.map((trace) => trace?.dieIndex)).size !== rule.dieTrace.length))) return false;
+    if (evaluation.consumedDice !== void 0 && (!Number.isSafeInteger(evaluation.consumedDice) || Number(evaluation.consumedDice) < 0 || Number(evaluation.consumedDice) > 500) || evaluation.remainingDice !== void 0 && (!Number.isSafeInteger(evaluation.remainingDice) || Number(evaluation.remainingDice) < 0 || Number(evaluation.remainingDice) > 500)) return false;
   }
   return true;
 }
@@ -3828,12 +4991,12 @@ function hasOnlyKeys(value, allowed) {
 function isReferenceValues(value, expectedKeys) {
   if (!isRecord10(value) || Object.keys(value).length !== expectedKeys.length) return false;
   const expected = new Set(expectedKeys);
-  return Object.entries(value).every(([key, item]) => expected.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
+  return Object.entries(value).every(([key, item]) => expected.has(key) && typeof item === "number" && Number.isFinite(item) && Math.abs(Number(item)) <= 1e9);
 }
 function isReferenceCandidateValues(value, allowedKeys) {
   if (!isRecord10(value) || Object.keys(value).length > allowedKeys.length) return false;
   const allowed = new Set(allowedKeys);
-  return Object.entries(value).every(([key, item]) => allowed.has(key) && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1e9);
+  return Object.entries(value).every(([key, item]) => allowed.has(key) && typeof item === "number" && Number.isFinite(item) && Math.abs(Number(item)) <= 1e9);
 }
 function candidateMapsMatch(left, right) {
   const leftKeys = Object.keys(left).sort();
@@ -3872,7 +5035,7 @@ function validateTemplateDiceFields(contract) {
   return fields;
 }
 function isCharacterVerificationProposalInput(value) {
-  if (!isRecord10(value) || !hasOnlyKeys(value, ["version", "characterId", "characterName", "sourceRevision", "templateId", "templateFingerprint", "referenceValues", "sourceProof"]) || value.version !== 3 || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord10(value.referenceValues) || Object.keys(value.referenceValues).length > MAX_FIELDS * 4 || Object.entries(value.referenceValues).some(([key, item]) => !boundedText2(key, 120) || !Number.isSafeInteger(item) || Math.abs(Number(item)) > 1e9)) return false;
+  if (!isRecord10(value) || !hasOnlyKeys(value, ["version", "characterId", "characterName", "sourceRevision", "templateId", "templateFingerprint", "referenceValues", "sourceProof"]) || value.version !== 3 || !isOpaqueCharacterId(value.characterId) || !boundedText2(value.characterName, 80) || !boundedText2(value.sourceRevision, 128) || !boundedText2(value.templateId, 128) || typeof value.templateFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord10(value.referenceValues) || Object.keys(value.referenceValues).length > MAX_FIELDS * 4 || Object.entries(value.referenceValues).some(([key, item]) => !boundedText2(key, 120) || typeof item !== "number" || !Number.isFinite(item) || Math.abs(Number(item)) > 1e9)) return false;
   const proof = value.sourceProof;
   if (!isRecord10(proof) || !hasOnlyKeys(proof, ["challengeId", "nonce", "issuedAt", "digest"]) || !boundedText2(proof.challengeId, 100) || typeof proof.nonce !== "string" || !/^[a-f0-9]{64}$/.test(proof.nonce) || typeof proof.issuedAt !== "number" || !Number.isFinite(proof.issuedAt) || typeof proof.digest !== "string" || !/^[a-f0-9]{64}$/.test(proof.digest)) return false;
   return new TextEncoder().encode(JSON.stringify(value)).length <= MAX_PROFILE_BYTES2;
@@ -7658,7 +8821,7 @@ var init_localSessionServer = __esm({
           peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The queued roll modifier request is invalid." }));
           return;
         }
-        if (!isOpaqueCharacterId(characterId) || !characterName || !fieldKey || fieldKey.length > 100 || !sourceRevision || sourceRevision.length > 128 || !templateId || templateId.length > 128 || templateFingerprint !== "" && !/^[a-f0-9]{64}$/.test(templateFingerprint) || !isRollVisibility(visibility) || !isRecord23(referenceValues) || Object.keys(referenceValues).length > 80 || Object.values(referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9) || payload.linkFormula !== void 0 && (!linkFormula || linkFormula.length > 500) || payload.linkLabel !== void 0 && (!linkLabel || linkLabel.length > 80)) {
+        if (!isOpaqueCharacterId(characterId) || !characterName || !fieldKey || fieldKey.length > 100 || !sourceRevision || sourceRevision.length > 128 || !templateId || templateId.length > 128 || templateFingerprint !== "" && !/^[a-f0-9]{64}$/.test(templateFingerprint) || !isRollVisibility(visibility) || !isRecord23(referenceValues) || Object.keys(referenceValues).length > 80 || Object.values(referenceValues).some((value) => typeof value !== "number" || !Number.isFinite(value) || Math.abs(Number(value)) > 1e9) || payload.linkFormula !== void 0 && (!linkFormula || linkFormula.length > 500) || payload.linkLabel !== void 0 && (!linkLabel || linkLabel.length > 80)) {
           peer.sendJson(envelope("request.rejected", { requestId, code: "dice-field-roll-rejected", reason: "The Template Dice Field request is invalid." }));
           return;
         }
@@ -7737,7 +8900,9 @@ var init_localSessionServer = __esm({
           diceSet: trustedTemplate.diceSet,
           visibility,
           sendToAtlas: true,
-          ...field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}
+          ...field.postRollRules?.length ? { postRollRules: field.postRollRules } : {},
+          ...field.postRollGroups?.length ? { postRollGroups: field.postRollGroups } : {},
+          ...field.references.length ? { fieldValues: referenceValues } : {}
         });
       }
       /** Executes a GM-created manual dice pool directly on the host without going through the player request channel. */
@@ -7856,7 +9021,7 @@ var init_localSessionServer = __esm({
         if (!field) throw new Error("This Field has no executable formula in the GM-selected Template.");
         const expectedReferences = [...field.references].sort();
         const suppliedReferences = Object.keys(input.referenceValues).sort();
-        if (expectedReferences.length !== suppliedReferences.length || expectedReferences.some((reference, index) => reference !== suppliedReferences[index]) || Object.values(input.referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1e9)) {
+        if (expectedReferences.length !== suppliedReferences.length || expectedReferences.some((reference, index) => reference !== suppliedReferences[index]) || Object.values(input.referenceValues).some((value) => typeof value !== "number" || !Number.isFinite(value) || Math.abs(Number(value)) > 1e9)) {
           throw new Error("The character values do not match the references required by this Template Field.");
         }
         const formula = applyRequestedAdvantage(resolveApprovedDiceFieldFormula({
@@ -7886,7 +9051,9 @@ var init_localSessionServer = __esm({
           visibility: "public",
           sendToAtlas: true,
           localCharacterPath: input.localCharacterPath,
-          ...field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}
+          ...field.postRollRules?.length ? { postRollRules: field.postRollRules } : {},
+          ...field.postRollGroups?.length ? { postRollGroups: field.postRollGroups } : {},
+          ...field.references.length ? { fieldValues: input.referenceValues } : {}
         });
         const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
         if (!entry) throw new Error("The GM host did not publish the Forge Dice Field roll.");
@@ -7933,7 +9100,7 @@ var init_localSessionServer = __esm({
             result = applyManualDicePoolSetDiceAppearance(result, input.diceSet);
           }
           if (input.postRollRules?.length) {
-            result = { ...result, postRoll: evaluatePostRollRules(result.rolls, input.postRollRules) };
+            result = { ...result, postRoll: evaluatePostRollRules(result.rolls, input.postRollRules, input.postRollGroups ?? [], input.fieldValues ?? {}) };
           }
         } catch (error) {
           peer?.sendJson(envelope("request.rejected", { requestId, reason: error instanceof Error ? error.message.slice(0, 200) : "The formula could not be rolled." }));
@@ -9379,7 +10546,72 @@ var strings = {
   "Loading characters from Statblock Forge\u2026": { en: "Loading characters from Statblock Forge\u2026", "pt-BR": "Carregando personagens do Statblock Forge\u2026" },
   "No Forge statblocks found": { en: "No Forge statblocks found", "pt-BR": "Nenhum statblock do Forge encontrado" },
   "Create or open a Statblock Forge character, then return here to perform a Rest.": { en: "Create or open a Statblock Forge character, then return here to perform a Rest.", "pt-BR": "Crie ou abra um personagem do Statblock Forge e volte aqui para realizar um descanso." },
+  "Critical successes and failures": { en: "Critical successes and failures", "pt-BR": "Sucessos cr\xEDticos e falhas cr\xEDticas" },
+  "Critical successes": { en: "Critical successes", "pt-BR": "Sucessos cr\xEDticos" },
+  "Normal successes": { en: "Normal successes", "pt-BR": "Sucessos normais" },
+  "Normal failures": { en: "Normal failures", "pt-BR": "Falhas normais" },
+  "Critical failures": { en: "Critical failures", "pt-BR": "Falhas cr\xEDticas" },
+  "Group scope": { en: "Group scope", "pt-BR": "Escopo do grupo" },
+  "Outside selected group": { en: "Outside selected group", "pt-BR": "Fora do grupo selecionado" },
+  "Outside dynamic result condition": { en: "Outside dynamic result condition", "pt-BR": "Fora da condi\xE7\xE3o din\xE2mica de resultado" },
+  "Outside previous-rule membership source": { en: "Outside previous-rule membership source", "pt-BR": "Fora da sele\xE7\xE3o derivada da regra anterior" },
+  "Outside group membership expression": { en: "Outside group membership expression", "pt-BR": "Fora da express\xE3o de participa\xE7\xE3o do grupo" },
+  "Filtered out": { en: "Filtered out", "pt-BR": "Exclu\xEDdos pelo filtro" },
+  "Color legend": { en: "Color legend", "pt-BR": "Legenda de cores" },
+  "Success": { en: "Success", "pt-BR": "Sucesso" },
+  "Failure": { en: "Failure", "pt-BR": "Falha" },
+  "Matched / grouped": { en: "Matched / grouped", "pt-BR": "Correspondente / agrupado" },
+  "Consumed": { en: "Consumed", "pt-BR": "Consumido" },
+  "Modified": { en: "Modified", "pt-BR": "Modificado" },
+  "Protected": { en: "Protected", "pt-BR": "Protegido" },
   "Post-roll successes": { en: "Post-roll successes", "pt-BR": "Sucessos p\xF3s-rolagem" },
+  "Net result": { en: "Net result", "pt-BR": "Resultado l\xEDquido" },
+  "Critical success": { en: "Critical success", "pt-BR": "Sucesso cr\xEDtico" },
+  "Critical failure": { en: "Critical failure", "pt-BR": "Falha cr\xEDtica" },
+  "Messy critical": { en: "Messy critical", "pt-BR": "Cr\xEDtico bagun\xE7ado" },
+  "Clean critical": { en: "Clean critical", "pt-BR": "Cr\xEDtico limpo" },
+  "Bestial failure": { en: "Bestial failure", "pt-BR": "Falha bestial" },
+  "Result modifier": { en: "Result modifier", "pt-BR": "Modificador de resultado" },
+  "Cancelled": { en: "Cancelled", "pt-BR": "Anulado" },
+  "Priority": { en: "Priority", "pt-BR": "Prioridade" },
+  "Applied changes": { en: "Applied changes", "pt-BR": "Altera\xE7\xF5es aplicadas" },
+  "Original result": { en: "Original result", "pt-BR": "Resultado original" },
+  "Set minimum": { en: "Set minimum", "pt-BR": "Definir m\xEDnimo" },
+  "Set maximum": { en: "Set maximum", "pt-BR": "Definir m\xE1ximo" },
+  "Apply only when the target result meets a condition": { en: "Apply only when the target result meets a condition", "pt-BR": "Aplicar somente quando o resultado-alvo atender a uma condi\xE7\xE3o" },
+  "Choose dice by": { en: "Choose dice by", "pt-BR": "Escolher dados por" },
+  "First rolled": { en: "First rolled", "pt-BR": "Primeiros rolados" },
+  "Last rolled": { en: "Last rolled", "pt-BR": "\xDAltimos rolados" },
+  "Highest value first": { en: "Highest value first", "pt-BR": "Maior valor primeiro" },
+  "Lowest value first": { en: "Lowest value first", "pt-BR": "Menor valor primeiro" },
+  "Only convert dice whose rolled value meets a condition": { en: "Only convert dice whose rolled value meets a condition", "pt-BR": "Converter somente dados cujo valor rolado atenda a uma condi\xE7\xE3o" },
+  "Rolled die value": { en: "Rolled die value", "pt-BR": "Valor obtido no dado" },
+  "Only dice currently carrying the selected source classification and matching the optional die condition are converted. Selection order is deterministic; dice values and consumption remain unchanged.": { en: "Only dice currently carrying the selected source classification and matching the optional die condition are converted. Selection order is deterministic; dice values and consumption remain unchanged.", "pt-BR": "Somente dados com a classifica\xE7\xE3o de origem selecionada e que atendam \xE0 condi\xE7\xE3o opcional ser\xE3o convertidos. A ordem de sele\xE7\xE3o \xE9 determin\xEDstica; valores rolados e consumo permanecem inalterados." },
+  "This changes the selected earlier rule result. Optional conditions can depend on its current value and earlier rule outputs. Later rules read the updated result; the original dice and their consumption are not changed.": { en: "This changes the selected earlier rule result. Optional conditions can depend on its current value and earlier rule outputs. Later rules read the updated result; the original dice and their consumption are not changed.", "pt-BR": "Isso altera o resultado da regra anterior selecionada. As condi\xE7\xF5es opcionais podem depender do valor atual e de resultados de regras anteriores. Regras seguintes leem o resultado atualizado; os dados originais e seu consumo n\xE3o s\xE3o alterados." },
+  "Remaining dice": { en: "Remaining dice", "pt-BR": "Dados restantes" },
+  "Consumed dice": { en: "Consumed dice", "pt-BR": "Dados consumidos" },
+  "Rule": { en: "Rule", "pt-BR": "Regra" },
+  "Matched dice": { en: "Matched dice", "pt-BR": "Dados correspondentes" },
+  "Die decisions": { en: "Die decisions", "pt-BR": "Decis\xF5es por dado" },
+  "Search completed": { en: "Search completed", "pt-BR": "Busca conclu\xEDda" },
+  "Search limit reached; result may not be optimal": { en: "Search limit reached; result may not be optimal", "pt-BR": "Limite de busca atingido; o resultado pode n\xE3o ser \xF3timo" },
+  "Matched": { en: "Matched", "pt-BR": "Correspondente" },
+  "Not matched": { en: "Not matched", "pt-BR": "N\xE3o correspondeu" },
+  "Matched both conditions": { en: "Matched both conditions", "pt-BR": "Correspondeu \xE0s duas condi\xE7\xF5es" },
+  "Grouped": { en: "Grouped", "pt-BR": "Agrupado" },
+  "Not grouped": { en: "Not grouped", "pt-BR": "N\xE3o agrupado" },
+  "Not selected": { en: "Not selected", "pt-BR": "N\xE3o selecionado" },
+  "Selected": { en: "Selected", "pt-BR": "Selecionado" },
+  "Below threshold": { en: "Below threshold", "pt-BR": "Abaixo do limite" },
+  "Neutral": { en: "Neutral", "pt-BR": "Neutro" },
+  "Group": { en: "Group", "pt-BR": "Grupo" },
+  "Success counting": { en: "Success counting", "pt-BR": "Contagem de sucessos" },
+  "Success and failure cancellation": { en: "Success and failure cancellation", "pt-BR": "Sucessos e falhas" },
+  "Matching sets": { en: "Matching sets", "pt-BR": "Conjuntos iguais" },
+  "Sum combinations": { en: "Sum combinations", "pt-BR": "Combina\xE7\xF5es por soma" },
+  "Total threshold / raises": { en: "Total threshold / raises", "pt-BR": "Limite de total / raises" },
+  "Highest / lowest die": { en: "Highest / lowest die", "pt-BR": "Dado maior / menor" },
+  "Sequences": { en: "Sequences", "pt-BR": "Sequ\xEAncias" },
   "Rest character": { en: "Rest character", "pt-BR": "Personagem do descanso" },
   "Choose which local character will receive the Rest changes.": { en: "Choose which local character will receive the Rest changes.", "pt-BR": "Escolha qual personagem local receber\xE1 as altera\xE7\xF5es do descanso." },
   "Character": { en: "Character", "pt-BR": "Personagem" },
@@ -10132,6 +11364,60 @@ function showRollWaitingOverlay(title, description) {
 }
 
 // src/views/DiceTogetherView.ts
+function forgePostRollPresentation(postRoll) {
+  return {
+    successes: postRoll.successes,
+    netSuccesses: postRoll.netSuccesses,
+    diceCount: postRoll.diceCount,
+    ...Number.isSafeInteger(postRoll.remainingDice) ? { remainingDice: postRoll.remainingDice } : {},
+    ...Number.isSafeInteger(postRoll.consumedDice) ? { consumedDice: postRoll.consumedDice } : {},
+    rules: postRoll.rules.map((rule) => ({
+      id: rule.id,
+      type: rule.type,
+      successes: rule.successes,
+      detail: rule.detail,
+      ...rule.groupName ? { groupName: rule.groupName } : {},
+      ...typeof rule.cancelled === "boolean" ? { cancelled: rule.cancelled } : {},
+      ...Array.isArray(rule.selectedDiceIndices) ? { selectedDiceIndices: [...rule.selectedDiceIndices] } : {},
+      ...Array.isArray(rule.consumedDiceIndices) ? { consumedDiceIndices: [...rule.consumedDiceIndices] } : {},
+      ...Number.isSafeInteger(rule.criticalSuccessDice) ? { criticalSuccessDice: rule.criticalSuccessDice } : {},
+      ...Number.isSafeInteger(rule.normalSuccessDice) ? { normalSuccessDice: rule.normalSuccessDice } : {},
+      ...Number.isSafeInteger(rule.failureDice) ? { failureDice: rule.failureDice } : {},
+      ...Number.isSafeInteger(rule.criticalFailureDice) ? { criticalFailureDice: rule.criticalFailureDice } : {},
+      ...Array.isArray(rule.modifications) ? { modifications: rule.modifications.map((item) => ({ ...item })) } : {},
+      ...Array.isArray(rule.dieTrace) ? { dieTrace: rule.dieTrace.map((item) => ({
+        dieIndex: item.dieIndex,
+        outcome: item.outcome,
+        reason: item.reason,
+        consumed: item.consumed,
+        ...Number.isSafeInteger(item.groupIndex) ? { groupIndex: item.groupIndex } : {},
+        ...typeof item.classificationProtected === "boolean" ? { classificationProtected: item.classificationProtected } : {},
+        ...Number.isSafeInteger(item.classificationPriority) ? { classificationPriority: item.classificationPriority } : {}
+      })) } : {}
+    }))
+  };
+}
+function presentSharedRollResultInForge(api, entry) {
+  if (!api?.showDiceRollTogetherResult || !entry) return;
+  const result = {
+    id: entry.eventId,
+    timestamp: entry.createdAt,
+    formula: entry.result.formula,
+    rolls: entry.result.rolls.map((die) => ({ ...die })),
+    modifiers: entry.result.modifiers,
+    total: entry.result.total,
+    ...entry.result.crit === "high" || entry.result.crit === "low" ? { crit: entry.result.crit } : { crit: null },
+    ...entry.result.diceSet ? { diceSet: { ...entry.result.diceSet } } : {},
+    ...entry.result.advantage ? { advantage: entry.result.advantage } : {},
+    ...entry.result.postRoll ? { postRoll: forgePostRollPresentation(entry.result.postRoll) } : {}
+  };
+  api.showDiceRollTogetherResult({
+    characterName: entry.characterName,
+    playerName: entry.playerName,
+    fieldLabel: entry.label,
+    result
+  });
+}
 var DICE_TOGETHER_VIEW_TYPE = "dice-roll-together-main-tab";
 function infoDisclosure(text, tone = "muted") {
   const details = document.createElement("details");
@@ -12060,7 +13346,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
               );
               try {
                 await this.render();
-                await this.options.playerClient.requestVerifiedDiceFieldRollAndWait({
+                const rollEntry = await this.options.playerClient.requestVerifiedDiceFieldRollAndWait({
                   characterId: profile.characterId,
                   fieldKey: fieldSelect.value,
                   sourceRevision: profile.sourceRevision,
@@ -12068,6 +13354,7 @@ Code: ${snapshot.sessionCode ?? ""}`;
                   templateFingerprint: profile.templateFingerprint,
                   visibility: visibilitySelect.value
                 });
+                presentSharedRollResultInForge(api, rollEntry);
                 this.rollError = "";
               } catch (error) {
                 this.rollError = error instanceof Error ? error.message : String(error);
@@ -12590,15 +13877,17 @@ Code: ${snapshot.sessionCode ?? ""}`;
             visibility: visibility.value
           };
           if (isGmHost) {
-            await this.options.hostServer.rollManualDicePoolAsGM({
+            const rollEntry = await this.options.hostServer.rollManualDicePoolAsGM({
               requestId: secureRandomUUID(),
               ...rollRequest
             });
+            presentSharedRollResultInForge(api, rollEntry);
           } else {
-            await this.options.playerClient.requestDicePoolRollAndWait(
+            const rollEntry = await this.options.playerClient.requestDicePoolRollAndWait(
               rollRequest,
               (requestId) => this.options.onCustomDicePoolRequest(requestId)
             );
+            presentSharedRollResultInForge(api, rollEntry);
           }
         } catch (error) {
           this.rollError = error instanceof Error ? error.message : String(error);
@@ -13182,9 +14471,208 @@ Code: ${snapshot.sessionCode ?? ""}`;
     heading.append(identity, total);
     item.append(heading);
     if (entry.result.postRoll) {
-      item.append(node("p", "drt-roll-postroll-summary", `${t("Post-roll successes", this.language)}: ${entry.result.postRoll.successes}`));
-      const ruleDetails = entry.result.postRoll.rules.map((rule) => `${rule.detail} (${rule.successes >= 0 ? "+" : ""}${rule.successes})`).join(" \xB7 ");
-      if (ruleDetails) item.append(node("p", "drt-roll-postroll-details", ruleDetails));
+      const remaining = entry.result.postRoll.remainingDice;
+      const summarySuffix = Number.isSafeInteger(remaining) ? ` \xB7 ${t("Remaining dice", this.language)}: ${remaining}` : "";
+      const netSuffix = entry.result.postRoll.netSuccesses !== entry.result.postRoll.successes ? ` \xB7 ${t("Net result", this.language)}: ${entry.result.postRoll.netSuccesses}` : "";
+      item.append(node("p", "drt-roll-postroll-summary", `${t("Post-roll successes", this.language)}: ${entry.result.postRoll.successes}${netSuffix}${summarySuffix}`));
+      const colorLegend = node("details", "drt-roll-postroll-color-legend");
+      colorLegend.append(node("summary", "", t("Color legend", this.language)));
+      const colorLegendItems = [
+        ["is-success", "Success"],
+        ["is-critical-success", "Critical success"],
+        ["is-messy", "Messy critical"],
+        ["is-clean", "Clean critical"],
+        ["is-failure", "Failure"],
+        ["is-critical-failure", "Critical failure"],
+        ["is-bestial", "Bestial failure"],
+        ["is-matched", "Matched / grouped"],
+        ["is-consumed", "Consumed"],
+        ["is-protected", "Protected"],
+        ["is-modified", "Modified"],
+        ["is-filtered", "Filtered out"]
+      ];
+      const colorLegendContent = node("div", "drt-roll-postroll-color-legend-items");
+      for (const [className, text] of colorLegendItems) colorLegendContent.append(node("span", `drt-roll-postroll-color-legend-item ${className}`, t(text, this.language)));
+      colorLegend.append(colorLegendContent);
+      item.append(colorLegend);
+      const criticalRules = entry.result.postRoll.rules.filter((rule) => rule.type === "critical-outcomes");
+      const criticalSuccesses = criticalRules.reduce((sum, rule) => sum + (rule.criticalSuccessDice ?? 0), 0);
+      const criticalFailures = criticalRules.reduce((sum, rule) => sum + (rule.criticalFailureDice ?? 0), 0);
+      if (criticalSuccesses || criticalFailures) {
+        const classifications = node("div", "drt-roll-postroll-classifications");
+        const hasMessy = criticalRules.some((rule) => (rule.criticalSuccessDice ?? 0) > 0 && (rule.groupName ?? "").toLocaleLowerCase().match(/messy|bagunç/));
+        const hasClean = criticalRules.some((rule) => (rule.criticalSuccessDice ?? 0) > 0 && (rule.groupName ?? "").toLocaleLowerCase().match(/clean|limpo/));
+        const hasBestial = criticalRules.some((rule) => (rule.criticalFailureDice ?? 0) > 0 && (rule.groupName ?? "").toLocaleLowerCase().includes("bestial"));
+        if (hasMessy) classifications.append(node("span", "drt-roll-postroll-classification is-messy", t("Messy critical", this.language)));
+        if (hasClean) classifications.append(node("span", "drt-roll-postroll-classification is-clean", t("Clean critical", this.language)));
+        if (criticalSuccesses && !hasMessy && !hasClean) classifications.append(node("span", "drt-roll-postroll-classification is-success", t("Critical success", this.language)));
+        if (hasBestial) classifications.append(node("span", "drt-roll-postroll-classification is-bestial", t("Bestial failure", this.language)));
+        else if (criticalFailures) classifications.append(node("span", "drt-roll-postroll-classification is-failure", t("Critical failure", this.language)));
+        item.append(classifications);
+      }
+      const ruleCards = node("div", "drt-roll-postroll-rules");
+      entry.result.postRoll.rules.forEach((rule, ruleIndex) => {
+        const card = node("details", "drt-roll-postroll-rule");
+        const heading2 = node("summary", "drt-roll-postroll-rule-heading");
+        const ruleLabels = {
+          "success-count": "Success counting",
+          "cancel-successes": "Success and failure cancellation",
+          "matching-sets": "Matching sets",
+          "sum-combination": "Sum combinations",
+          "total-threshold": "Total threshold / raises",
+          "highest-lowest": "Highest / lowest die",
+          sequence: "Sequences",
+          "critical-outcomes": "Critical successes and failures",
+          "result-modifier": "Result modifier"
+        };
+        heading2.append(node("strong", "", `${t("Rule", this.language)} ${ruleIndex + 1} \xB7 ${t(ruleLabels[rule.type] ?? rule.type, this.language)}${rule.cancelled ? ` \xB7 ${t("Cancelled", this.language)}` : ""}`));
+        const affectedCount = Array.isArray(rule.selectedDiceIndices) ? rule.selectedDiceIndices.length : 0;
+        heading2.append(node("strong", "drt-roll-postroll-rule-result", `${rule.successes >= 0 ? "+" : ""}${rule.successes}${affectedCount > 0 ? ` \xB7 ${affectedCount} ${t("dice", this.language)}` : ""}`));
+        card.append(heading2);
+        const body = node("div", "drt-roll-postroll-rule-body");
+        body.append(node("p", "drt-roll-postroll-rule-detail", rule.detail));
+        if (Array.isArray(rule.modifications) && rule.modifications.length) {
+          const changes = node("div", "drt-roll-postroll-modifications");
+          changes.append(node("span", "drt-roll-postroll-dice-label", t("Applied changes", this.language)));
+          if (typeof rule.baseSuccesses === "number") {
+            changes.append(node("small", "drt-muted", `${t("Original result", this.language)}: ${rule.baseSuccesses}`));
+          }
+          for (const modification of rule.modifications) {
+            changes.append(node("small", "drt-muted", modification.detail || `${modification.ruleId}: ${modification.before} \u2192 ${modification.after}`));
+          }
+          body.append(changes);
+        }
+        if (typeof rule.groupName === "string" && rule.groupName) {
+          body.append(node("small", "drt-muted drt-roll-postroll-scope", `${t("Group scope", this.language)}: ${rule.groupName}`));
+        }
+        if (rule.searchStats) {
+          const stats = rule.searchStats;
+          const status = stats.optimal ? "Search completed" : "Search limit reached; result may not be optimal";
+          const summary = `${t(status, this.language)} \xB7 ${stats.nodes.toLocaleString()} / ${stats.budget.toLocaleString()} nodes`;
+          body.append(node("p", stats.optimal ? "drt-roll-postroll-search is-complete" : "drt-roll-postroll-search is-limited", summary));
+        }
+        const outcomeSummary = [
+          ["Critical successes", rule.criticalSuccessDice],
+          ["Normal successes", rule.normalSuccessDice],
+          ["Normal failures", rule.failureDice],
+          ["Critical failures", rule.criticalFailureDice]
+        ];
+        const outcomes = node("div", "drt-roll-postroll-outcomes");
+        for (const [label, count] of outcomeSummary) {
+          if (Number.isSafeInteger(count) && Number(count) > 0) outcomes.append(node("span", "drt-roll-postroll-outcome", `${t(label, this.language)}: ${count}`));
+        }
+        if (outcomes.childElementCount) body.append(outcomes);
+        const dieTrace = Array.isArray(rule.dieTrace) ? rule.dieTrace : [];
+        if (dieTrace.length) {
+          const traceRow = node("div", "drt-roll-postroll-dice-row is-trace");
+          traceRow.append(node("span", "drt-roll-postroll-dice-label", t("Die decisions", this.language)));
+          const traceLabels = {
+            "filtered-out": "Filtered out",
+            neutral: "Neutral",
+            matched: "Matched",
+            "not-matched": "Not matched",
+            success: "Normal successes",
+            failure: "Normal failures",
+            "success-and-failure": "Matched both conditions",
+            grouped: "Grouped",
+            "not-grouped": "Not grouped",
+            "not-selected": "Not selected",
+            selected: "Selected",
+            "below-threshold": "Below threshold",
+            "critical-success": "Critical successes",
+            "critical-failure": "Critical failures",
+            "group-excluded": "Outside selected group",
+            "group-condition-excluded": "Outside dynamic result condition",
+            "group-source-excluded": "Outside previous-rule membership source",
+            "group-expression-excluded": "Outside group membership expression"
+          };
+          for (const trace of dieTrace) {
+            const die = entry.result.rolls[trace.dieIndex];
+            if (!die) continue;
+            const groupSuffix = Number.isSafeInteger(trace.groupIndex) ? ` \xB7 ${t("Group", this.language)} ${trace.groupIndex}` : "";
+            const protectionSuffix = trace.classificationProtected ? ` \xB7 ${t("Protected", this.language)}` : "";
+            const prioritySuffix = Number.isSafeInteger(trace.classificationPriority) && trace.classificationPriority >= 0 ? ` \xB7 ${t("Priority", this.language)} ${trace.classificationPriority}` : "";
+            const traceClassification = ["success", "critical-success", "failure", "critical-failure"].includes(trace.outcome);
+            const ruleGroupName = (rule.groupName ?? "").toLocaleLowerCase();
+            const isMessy = trace.outcome === "critical-success" && (ruleGroupName.includes("messy") || ruleGroupName.includes("bagun\xE7"));
+            const isClean = trace.outcome === "critical-success" && (ruleGroupName.includes("clean") || ruleGroupName.includes("limpo"));
+            const isBestial = trace.outcome === "critical-failure" && ruleGroupName.includes("bestial");
+            const isModified = /changed from|converted |replaced /i.test(trace.reason);
+            const isFiltered = ["filtered-out", "group-excluded", "group-condition-excluded", "group-source-excluded", "group-expression-excluded"].includes(trace.outcome);
+            const chipClasses = [
+              "drt-roll-postroll-die-chip",
+              "is-trace",
+              `is-${trace.outcome}`,
+              ...traceClassification ? [`is-classification-${trace.outcome}`] : [],
+              ...isMessy ? ["is-messy"] : [],
+              ...isClean ? ["is-clean"] : [],
+              ...isBestial ? ["is-bestial"] : [],
+              ...trace.consumed ? ["is-consumed"] : [],
+              ...trace.classificationProtected ? ["is-protected"] : [],
+              ...isModified ? ["is-modified"] : [],
+              ...isFiltered ? ["is-filtered"] : [],
+              ...["matched", "grouped", "selected"].includes(trace.outcome) ? ["is-matched"] : []
+            ];
+            const chip = node(
+              "span",
+              chipClasses.join(" "),
+              `${die.die}: ${die.value} \xB7 ${t(traceLabels[trace.outcome] ?? trace.outcome, this.language)}${groupSuffix}${protectionSuffix}${prioritySuffix}`
+            );
+            chip.title = trace.reason;
+            traceRow.append(chip);
+          }
+          if (traceRow.childElementCount > 1) body.append(traceRow);
+        }
+        const selectedIndices = Array.isArray(rule.selectedDiceIndices) ? rule.selectedDiceIndices : [];
+        const consumedIndices = new Set(Array.isArray(rule.consumedDiceIndices) ? rule.consumedDiceIndices : []);
+        const selected = selectedIndices.map((index) => entry.result.rolls[index]).filter((die) => Boolean(die));
+        if (selected.length) {
+          const selectedRow = node("div", "drt-roll-postroll-dice-row");
+          selectedRow.append(node("span", "drt-roll-postroll-dice-label", t("Matched dice", this.language)));
+          for (const die of selected) {
+            const dieIndex = entry.result.rolls.indexOf(die);
+            const selectedTrace = rule.dieTrace?.find((trace) => trace.dieIndex === dieIndex);
+            const semantic = selectedTrace && ["success", "critical-success", "failure", "critical-failure"].includes(selectedTrace.outcome) ? ` is-classification-${selectedTrace.outcome}` : "";
+            const chip = node("span", `drt-roll-postroll-die-chip is-matched${semantic}`, `${die.die}: ${die.value}`);
+            selectedRow.append(chip);
+          }
+          body.append(selectedRow);
+        }
+        const filteredIndices = Array.isArray(rule.filteredOutDiceIndices) ? rule.filteredOutDiceIndices : [];
+        if (filteredIndices.length) {
+          const filteredRow = node("div", "drt-roll-postroll-dice-row is-filtered");
+          filteredRow.append(node("span", "drt-roll-postroll-dice-label", t("Filtered out", this.language)));
+          for (const index of filteredIndices) {
+            const die = entry.result.rolls[index];
+            if (!die) continue;
+            filteredRow.append(node("span", "drt-roll-postroll-die-chip is-filtered", `${die.die}: ${die.value}`));
+          }
+          body.append(filteredRow);
+        }
+        if (consumedIndices.size) {
+          const consumedRow = node("div", "drt-roll-postroll-dice-row is-consumed");
+          consumedRow.append(node("span", "drt-roll-postroll-dice-label", t("Consumed dice", this.language)));
+          for (const index of consumedIndices) {
+            const die = entry.result.rolls[index];
+            if (!die) continue;
+            consumedRow.append(node("span", "drt-roll-postroll-die-chip is-consumed", `${die.die}: ${die.value}`));
+          }
+          body.append(consumedRow);
+        }
+        if (Array.isArray(rule.groups) && rule.groups.length > 0) {
+          const groups = node("div", "drt-roll-postroll-groups");
+          rule.groups.forEach((group, groupIndex) => {
+            const values = group.map((index) => entry.result.rolls[index]).filter((die) => Boolean(die));
+            if (values.length) groups.append(node("span", "drt-roll-postroll-group", `${t("Group", this.language)} ${groupIndex + 1}: ${values.map((die) => `${die.die} ${die.value}`).join(" + ")}`));
+          });
+          if (groups.childElementCount) body.append(groups);
+        }
+        const consumption = Number.isSafeInteger(rule.consumedDice) && Number.isSafeInteger(rule.remainingDice) ? `${t("Consumed dice", this.language)}: ${rule.consumedDice} \xB7 ${t("Remaining dice", this.language)}: ${rule.remainingDice}` : "";
+        if (consumption) body.append(node("small", "drt-muted drt-roll-postroll-consumption", consumption));
+        card.append(body);
+        ruleCards.append(card);
+      });
+      if (ruleCards.childElementCount) item.append(ruleCards);
     }
     const formulaDisclosure = node("details", "drt-roll-formula-disclosure");
     formulaDisclosure.append(
@@ -14077,7 +15565,7 @@ var PlayerSessionClient = class {
   }
   sendVerifiedDiceFieldRoll(request, messageId) {
     this.requireConnectedPlayer("roll from a Forge statblock link");
-    if (!isOpaqueCharacterId(request.characterId) || !request.fieldKey || request.fieldKey.length > 100 || !request.characterName.trim() || request.characterName.length > 80 || !request.sourceRevision || request.sourceRevision.length > 128 || !request.templateId || request.templateId.length > 128 || request.templateFingerprint !== void 0 && !/^[a-f0-9]{64}$/.test(request.templateFingerprint) || !request.referenceValues || typeof request.referenceValues !== "object" || Array.isArray(request.referenceValues) || Object.keys(request.referenceValues).length > 80 || Object.values(request.referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(value) > 1e9) || request.linkFormula !== void 0 && (typeof request.linkFormula !== "string" || !request.linkFormula.trim() || request.linkFormula.length > 500) || request.linkLabel !== void 0 && (typeof request.linkLabel !== "string" || !request.linkLabel.trim() || request.linkLabel.length > 80) || request.prependTemplateDefaultDice !== void 0 && typeof request.prependTemplateDefaultDice !== "boolean" || request.prependTemplateDefaultDice === true && !request.linkFormula?.trim() || request.requestedAdvantage !== void 0 && request.requestedAdvantage !== "advantage" && request.requestedAdvantage !== "disadvantage" || !isRollVisibility(request.visibility)) {
+    if (!isOpaqueCharacterId(request.characterId) || !request.fieldKey || request.fieldKey.length > 100 || !request.characterName.trim() || request.characterName.length > 80 || !request.sourceRevision || request.sourceRevision.length > 128 || !request.templateId || request.templateId.length > 128 || request.templateFingerprint !== void 0 && !/^[a-f0-9]{64}$/.test(request.templateFingerprint) || !request.referenceValues || typeof request.referenceValues !== "object" || Array.isArray(request.referenceValues) || Object.keys(request.referenceValues).length > 80 || Object.values(request.referenceValues).some((value) => typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e9) || request.linkFormula !== void 0 && (typeof request.linkFormula !== "string" || !request.linkFormula.trim() || request.linkFormula.length > 500) || request.linkLabel !== void 0 && (typeof request.linkLabel !== "string" || !request.linkLabel.trim() || request.linkLabel.length > 80) || request.prependTemplateDefaultDice !== void 0 && typeof request.prependTemplateDefaultDice !== "boolean" || request.prependTemplateDefaultDice === true && !request.linkFormula?.trim() || request.requestedAdvantage !== void 0 && request.requestedAdvantage !== "advantage" && request.requestedAdvantage !== "disadvantage" || !isRollVisibility(request.visibility)) {
       throw new Error("The Forge statblock roll-link request is incomplete or invalid.");
     }
     const message = makeEnvelope("dice.field.roll", request, messageId);

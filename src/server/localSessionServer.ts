@@ -12,7 +12,7 @@ import { parseForgeDiceFormula } from '../core/formula/parser.ts';
 import { applyRequestedAdvantage, isRequestedAdvantage, type RequestedAdvantage } from '../core/formula/advantage.ts';
 import type { RolledFormula } from '../core/formula/types.ts';
 import { rollForgeFormula, rollForgeFormulaWithDiceSet } from '../core/formula/roller.ts';
-import { evaluatePostRollRules, type PostRollRule } from '../core/formula/postRoll.ts';
+import { evaluatePostRollRules, type PostRollDieGroupDefinition, type PostRollRule } from '../core/formula/postRoll.ts';
 import { applyManualDicePoolSetDiceAppearance, buildManualDicePoolFormula } from '../core/formula/dicePool.ts';
 import { RollLogStore, isRollVisibility, type SharedRollLogEntry } from '../roll-log/model.ts';
 import { PROTOCOL_VERSION, type ProtocolEnvelope } from './protocol/messages.ts';
@@ -1471,7 +1471,7 @@ export class LocalSessionServer {
       || (templateFingerprint !== '' && !/^[a-f0-9]{64}$/.test(templateFingerprint))
       || !isRollVisibility(visibility) || !isRecord(referenceValues)
       || Object.keys(referenceValues).length > 80
-      || Object.values(referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1_000_000_000)
+      || Object.values(referenceValues).some((value) => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(Number(value)) > 1_000_000_000)
       || (payload.linkFormula !== undefined && (!linkFormula || linkFormula.length > 500))
       || (payload.linkLabel !== undefined && (!linkLabel || linkLabel.length > 80))) {
       peer.sendJson(envelope('request.rejected', { requestId, code: 'dice-field-roll-rejected', reason: 'The Template Dice Field request is invalid.' }));
@@ -1547,6 +1547,8 @@ export class LocalSessionServer {
       visibility,
       sendToAtlas: true,
       ...(field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}),
+      ...(field.postRollGroups?.length ? { postRollGroups: field.postRollGroups } : {}),
+      ...(field.references.length ? { fieldValues: referenceValues } : {}),
     });
   }
 
@@ -1689,7 +1691,7 @@ export class LocalSessionServer {
     const suppliedReferences = Object.keys(input.referenceValues).sort();
     if (expectedReferences.length !== suppliedReferences.length
       || expectedReferences.some((reference, index) => reference !== suppliedReferences[index])
-      || Object.values(input.referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(Number(value)) > 1_000_000_000)) {
+      || Object.values(input.referenceValues).some((value) => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(Number(value)) > 1_000_000_000)) {
       throw new Error('The character values do not match the references required by this Template Field.');
     }
     const formula = applyRequestedAdvantage(resolveApprovedDiceFieldFormula({
@@ -1709,6 +1711,8 @@ export class LocalSessionServer {
       sendToAtlas: true,
       localCharacterPath: input.localCharacterPath,
       ...(field.postRollRules?.length ? { postRollRules: field.postRollRules } : {}),
+      ...(field.postRollGroups?.length ? { postRollGroups: field.postRollGroups } : {}),
+      ...(field.references.length ? { fieldValues: input.referenceValues } : {}),
     });
     const entry = this.rollLog.list().find((candidate) => candidate.requestId === input.requestId);
     if (!entry) throw new Error('The GM host did not publish the Forge Dice Field roll.');
@@ -1722,7 +1726,7 @@ export class LocalSessionServer {
     input: {
       characterId: string; characterName: string; label: string; formula: string;
       diceSet?: ForgeTemplateDiceSetContract; visibility: import('../roll-log/model.ts').RollVisibility;
-      sendToAtlas?: boolean; localCharacterPath?: string; presentation?: 'custom-dice-pool'; postRollRules?: PostRollRule[];
+      sendToAtlas?: boolean; localCharacterPath?: string; presentation?: 'custom-dice-pool'; postRollRules?: PostRollRule[]; postRollGroups?: PostRollDieGroupDefinition[]; fieldValues?: Record<string, number>;
     },
   ): Promise<void> {
     if (player.processedRollRequestIds.has(requestId) || this.rollLog.list().some((entry) => entry.requestId === requestId)) {
@@ -1770,7 +1774,7 @@ export class LocalSessionServer {
         result = applyManualDicePoolSetDiceAppearance(result, input.diceSet);
       }
       if (input.postRollRules?.length) {
-        result = { ...result, postRoll: evaluatePostRollRules(result.rolls, input.postRollRules) };
+        result = { ...result, postRoll: evaluatePostRollRules(result.rolls, input.postRollRules, input.postRollGroups ?? [], input.fieldValues ?? {}) };
       }
     } catch (error) {
       peer?.sendJson(envelope('request.rejected', { requestId, reason: error instanceof Error ? error.message.slice(0, 200) : 'The formula could not be rolled.' }));

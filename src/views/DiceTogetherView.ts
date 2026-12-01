@@ -9,6 +9,8 @@ import {
   type StatblockForgeRollApiV3,
   type ForgeTemplateRollDescriptor,
   type ForgeMountedStatblockViewHandle,
+  type ForgeAtlasRollResult,
+  type ForgePostRollPresentation,
 } from '../integration/statblock-forge/contracts.ts';
 import {
   validateRestChoicePicks,
@@ -38,6 +40,59 @@ import { classifyVaultRefresh, type VaultChangeKind } from './vaultRefreshSignal
 import { showRollWaitingOverlay } from '../ui/rollWaitingOverlay.ts';
 import type { Campaign, CampaignPlayer } from '../campaigns/model.ts';
 import type { ForgeSessionTemplatePackageV1 } from '../integration/statblock-forge/contracts.ts';
+
+function forgePostRollPresentation(postRoll: NonNullable<SharedRollLogEntry['result']['postRoll']>): ForgePostRollPresentation {
+  return {
+    successes: postRoll.successes,
+    netSuccesses: postRoll.netSuccesses,
+    diceCount: postRoll.diceCount,
+    ...(Number.isSafeInteger(postRoll.remainingDice) ? { remainingDice: postRoll.remainingDice } : {}),
+    ...(Number.isSafeInteger(postRoll.consumedDice) ? { consumedDice: postRoll.consumedDice } : {}),
+    rules: postRoll.rules.map((rule) => ({
+      id: rule.id,
+      type: rule.type,
+      successes: rule.successes,
+      detail: rule.detail,
+      ...(rule.groupName ? { groupName: rule.groupName } : {}),
+      ...(typeof rule.cancelled === 'boolean' ? { cancelled: rule.cancelled } : {}),
+      ...(Array.isArray(rule.selectedDiceIndices) ? { selectedDiceIndices: [...rule.selectedDiceIndices] } : {}),
+      ...(Array.isArray(rule.consumedDiceIndices) ? { consumedDiceIndices: [...rule.consumedDiceIndices] } : {}),
+      ...(Number.isSafeInteger(rule.criticalSuccessDice) ? { criticalSuccessDice: rule.criticalSuccessDice } : {}),
+      ...(Number.isSafeInteger(rule.normalSuccessDice) ? { normalSuccessDice: rule.normalSuccessDice } : {}),
+      ...(Number.isSafeInteger(rule.failureDice) ? { failureDice: rule.failureDice } : {}),
+      ...(Number.isSafeInteger(rule.criticalFailureDice) ? { criticalFailureDice: rule.criticalFailureDice } : {}),
+      ...(Array.isArray(rule.modifications) ? { modifications: rule.modifications.map((item) => ({ ...item })) } : {}),
+      ...(Array.isArray(rule.dieTrace) ? { dieTrace: rule.dieTrace.map((item) => ({
+        dieIndex: item.dieIndex, outcome: item.outcome, reason: item.reason, consumed: item.consumed,
+        ...(Number.isSafeInteger(item.groupIndex) ? { groupIndex: item.groupIndex } : {}),
+        ...(typeof item.classificationProtected === 'boolean' ? { classificationProtected: item.classificationProtected } : {}),
+        ...(Number.isSafeInteger(item.classificationPriority) ? { classificationPriority: item.classificationPriority } : {}),
+      })) } : {}),
+    })),
+  };
+}
+
+function presentSharedRollResultInForge(api: StatblockForgeRollApiV3 | null, entry: SharedRollLogEntry | null): void {
+  if (!api?.showDiceRollTogetherResult || !entry) return;
+  const result: ForgeAtlasRollResult = {
+    id: entry.eventId,
+    timestamp: entry.createdAt,
+    formula: entry.result.formula,
+    rolls: entry.result.rolls.map((die) => ({ ...die })) as unknown as Array<Record<string, unknown>>,
+    modifiers: entry.result.modifiers,
+    total: entry.result.total,
+    ...(entry.result.crit === 'high' || entry.result.crit === 'low' ? { crit: entry.result.crit } : { crit: null }),
+    ...(entry.result.diceSet ? { diceSet: { ...entry.result.diceSet } } : {}),
+    ...(entry.result.advantage ? { advantage: entry.result.advantage } : {}),
+    ...(entry.result.postRoll ? { postRoll: forgePostRollPresentation(entry.result.postRoll) } : {}),
+  };
+  api.showDiceRollTogetherResult({
+    characterName: entry.characterName,
+    playerName: entry.playerName,
+    fieldLabel: entry.label,
+    result,
+  });
+}
 
 // New view type forces Obsidian to create this view in an editor tab instead of
 // reusing the legacy sidebar leaf saved by alpha.1–alpha.44.
@@ -2018,10 +2073,11 @@ export class DiceTogetherView extends ItemView {
               );
               try {
                 await this.render();
-                await this.options.playerClient.requestVerifiedDiceFieldRollAndWait({
+                const rollEntry = await this.options.playerClient.requestVerifiedDiceFieldRollAndWait({
                   characterId: profile.characterId, fieldKey: fieldSelect.value,
                   sourceRevision: profile.sourceRevision, templateId: profile.templateId, templateFingerprint: profile.templateFingerprint, visibility: visibilitySelect.value as RollVisibility,
                 });
+                presentSharedRollResultInForge(api, rollEntry);
                 this.rollError = '';
               } catch (error) {
                 this.rollError = error instanceof Error ? error.message : String(error);
@@ -2459,15 +2515,17 @@ export class DiceTogetherView extends ItemView {
             visibility: visibility.value as RollVisibility,
           };
           if (isGmHost) {
-            await this.options.hostServer.rollManualDicePoolAsGM({
+            const rollEntry = await this.options.hostServer.rollManualDicePoolAsGM({
               requestId: randomUUID(),
               ...rollRequest,
             });
+            presentSharedRollResultInForge(api, rollEntry);
           } else {
-            await this.options.playerClient.requestDicePoolRollAndWait(
+            const rollEntry = await this.options.playerClient.requestDicePoolRollAndWait(
               rollRequest,
               (requestId) => this.options.onCustomDicePoolRequest(requestId),
             );
+            presentSharedRollResultInForge(api, rollEntry);
           }
         } catch (error) {
           this.rollError = error instanceof Error ? error.message : String(error);
@@ -3054,9 +3112,178 @@ export class DiceTogetherView extends ItemView {
     heading.append(identity, total);
     item.append(heading);
     if (entry.result.postRoll) {
-      item.append(node('p', 'drt-roll-postroll-summary', `${t('Post-roll successes', this.language)}: ${entry.result.postRoll.successes}`));
-      const ruleDetails = entry.result.postRoll.rules.map((rule) => `${rule.detail} (${rule.successes >= 0 ? '+' : ''}${rule.successes})`).join(' · ');
-      if (ruleDetails) item.append(node('p', 'drt-roll-postroll-details', ruleDetails));
+      const remaining = entry.result.postRoll.remainingDice;
+      const summarySuffix = Number.isSafeInteger(remaining) ? ` · ${t('Remaining dice', this.language)}: ${remaining}` : '';
+      const netSuffix = entry.result.postRoll.netSuccesses !== entry.result.postRoll.successes
+        ? ` · ${t('Net result', this.language)}: ${entry.result.postRoll.netSuccesses}` : '';
+      item.append(node('p', 'drt-roll-postroll-summary', `${t('Post-roll successes', this.language)}: ${entry.result.postRoll.successes}${netSuffix}${summarySuffix}`));
+      const colorLegend = node('details', 'drt-roll-postroll-color-legend');
+      colorLegend.append(node('summary', '', t('Color legend', this.language)));
+      const colorLegendItems: Array<[string, string]> = [
+        ['is-success', 'Success'], ['is-critical-success', 'Critical success'],
+        ['is-messy', 'Messy critical'], ['is-clean', 'Clean critical'],
+        ['is-failure', 'Failure'], ['is-critical-failure', 'Critical failure'], ['is-bestial', 'Bestial failure'],
+        ['is-matched', 'Matched / grouped'], ['is-consumed', 'Consumed'],
+        ['is-protected', 'Protected'], ['is-modified', 'Modified'], ['is-filtered', 'Filtered out'],
+      ];
+      const colorLegendContent = node('div', 'drt-roll-postroll-color-legend-items');
+      for (const [className, text] of colorLegendItems) colorLegendContent.append(node('span', `drt-roll-postroll-color-legend-item ${className}`, t(text, this.language)));
+      colorLegend.append(colorLegendContent);
+      item.append(colorLegend);
+      const criticalRules = entry.result.postRoll.rules.filter((rule) => rule.type === 'critical-outcomes');
+      const criticalSuccesses = criticalRules.reduce((sum, rule) => sum + (rule.criticalSuccessDice ?? 0), 0);
+      const criticalFailures = criticalRules.reduce((sum, rule) => sum + (rule.criticalFailureDice ?? 0), 0);
+      if (criticalSuccesses || criticalFailures) {
+        const classifications = node('div', 'drt-roll-postroll-classifications');
+        const hasMessy = criticalRules.some((rule) => (rule.criticalSuccessDice ?? 0) > 0 && (rule.groupName ?? '').toLocaleLowerCase().match(/messy|bagunç/));
+        const hasClean = criticalRules.some((rule) => (rule.criticalSuccessDice ?? 0) > 0 && (rule.groupName ?? '').toLocaleLowerCase().match(/clean|limpo/));
+        const hasBestial = criticalRules.some((rule) => (rule.criticalFailureDice ?? 0) > 0 && (rule.groupName ?? '').toLocaleLowerCase().includes('bestial'));
+        if (hasMessy) classifications.append(node('span', 'drt-roll-postroll-classification is-messy', t('Messy critical', this.language)));
+        if (hasClean) classifications.append(node('span', 'drt-roll-postroll-classification is-clean', t('Clean critical', this.language)));
+        if (criticalSuccesses && !hasMessy && !hasClean) classifications.append(node('span', 'drt-roll-postroll-classification is-success', t('Critical success', this.language)));
+        if (hasBestial) classifications.append(node('span', 'drt-roll-postroll-classification is-bestial', t('Bestial failure', this.language)));
+        else if (criticalFailures) classifications.append(node('span', 'drt-roll-postroll-classification is-failure', t('Critical failure', this.language)));
+        item.append(classifications);
+      }
+      const ruleCards = node('div', 'drt-roll-postroll-rules');
+      entry.result.postRoll.rules.forEach((rule, ruleIndex) => {
+        const card = node('details', 'drt-roll-postroll-rule');
+        const heading = node('summary', 'drt-roll-postroll-rule-heading');
+        const ruleLabels: Record<string, string> = {
+          'success-count': 'Success counting', 'cancel-successes': 'Success and failure cancellation',
+          'matching-sets': 'Matching sets', 'sum-combination': 'Sum combinations',
+          'total-threshold': 'Total threshold / raises', 'highest-lowest': 'Highest / lowest die', sequence: 'Sequences',
+          'critical-outcomes': 'Critical successes and failures', 'result-modifier': 'Result modifier',
+        };
+        heading.append(node('strong', '', `${t('Rule', this.language)} ${ruleIndex + 1} · ${t(ruleLabels[rule.type] ?? rule.type, this.language)}${rule.cancelled ? ` · ${t('Cancelled', this.language)}` : ''}`));
+        const affectedCount = Array.isArray(rule.selectedDiceIndices) ? rule.selectedDiceIndices.length : 0;
+        heading.append(node('strong', 'drt-roll-postroll-rule-result', `${rule.successes >= 0 ? '+' : ''}${rule.successes}${affectedCount > 0 ? ` · ${affectedCount} ${t('dice', this.language)}` : ''}`));
+        card.append(heading);
+        const body = node('div', 'drt-roll-postroll-rule-body');
+        body.append(node('p', 'drt-roll-postroll-rule-detail', rule.detail));
+        if (Array.isArray(rule.modifications) && rule.modifications.length) {
+          const changes = node('div', 'drt-roll-postroll-modifications');
+          changes.append(node('span', 'drt-roll-postroll-dice-label', t('Applied changes', this.language)));
+          if (typeof rule.baseSuccesses === 'number') {
+            changes.append(node('small', 'drt-muted', `${t('Original result', this.language)}: ${rule.baseSuccesses}`));
+          }
+          for (const modification of rule.modifications) {
+            changes.append(node('small', 'drt-muted', modification.detail || `${modification.ruleId}: ${modification.before} → ${modification.after}`));
+          }
+          body.append(changes);
+        }
+        if (typeof rule.groupName === 'string' && rule.groupName) {
+          body.append(node('small', 'drt-muted drt-roll-postroll-scope', `${t('Group scope', this.language)}: ${rule.groupName}`));
+        }
+        if (rule.searchStats) {
+          const stats = rule.searchStats;
+          const status = stats.optimal ? 'Search completed' : 'Search limit reached; result may not be optimal';
+          const summary = `${t(status, this.language)} · ${stats.nodes.toLocaleString()} / ${stats.budget.toLocaleString()} nodes`;
+          body.append(node('p', stats.optimal ? 'drt-roll-postroll-search is-complete' : 'drt-roll-postroll-search is-limited', summary));
+        }
+        const outcomeSummary: Array<[string, number | undefined]> = [
+          ['Critical successes', rule.criticalSuccessDice],
+          ['Normal successes', rule.normalSuccessDice],
+          ['Normal failures', rule.failureDice],
+          ['Critical failures', rule.criticalFailureDice],
+        ];
+        const outcomes = node('div', 'drt-roll-postroll-outcomes');
+        for (const [label, count] of outcomeSummary) {
+          if (Number.isSafeInteger(count) && Number(count) > 0) outcomes.append(node('span', 'drt-roll-postroll-outcome', `${t(label, this.language)}: ${count}`));
+        }
+        if (outcomes.childElementCount) body.append(outcomes);
+        const dieTrace = Array.isArray(rule.dieTrace) ? rule.dieTrace : [];
+        if (dieTrace.length) {
+          const traceRow = node('div', 'drt-roll-postroll-dice-row is-trace');
+          traceRow.append(node('span', 'drt-roll-postroll-dice-label', t('Die decisions', this.language)));
+          const traceLabels: Record<string, string> = {
+            'filtered-out': 'Filtered out', neutral: 'Neutral', matched: 'Matched', 'not-matched': 'Not matched',
+            success: 'Normal successes', failure: 'Normal failures', 'success-and-failure': 'Matched both conditions',
+            grouped: 'Grouped', 'not-grouped': 'Not grouped', 'not-selected': 'Not selected', selected: 'Selected',
+            'below-threshold': 'Below threshold', 'critical-success': 'Critical successes', 'critical-failure': 'Critical failures', 'group-excluded': 'Outside selected group', 'group-condition-excluded': 'Outside dynamic result condition', 'group-source-excluded': 'Outside previous-rule membership source', 'group-expression-excluded': 'Outside group membership expression',
+          };
+          for (const trace of dieTrace) {
+            const die = entry.result.rolls[trace.dieIndex];
+            if (!die) continue;
+            const groupSuffix = Number.isSafeInteger(trace.groupIndex) ? ` · ${t('Group', this.language)} ${trace.groupIndex}` : '';
+            const protectionSuffix = trace.classificationProtected ? ` · ${t('Protected', this.language)}` : '';
+            const prioritySuffix = Number.isSafeInteger(trace.classificationPriority) && trace.classificationPriority >= 0 ? ` · ${t('Priority', this.language)} ${trace.classificationPriority}` : '';
+            const traceClassification = ['success', 'critical-success', 'failure', 'critical-failure'].includes(trace.outcome);
+            const ruleGroupName = (rule.groupName ?? '').toLocaleLowerCase();
+            const isMessy = trace.outcome === 'critical-success' && (ruleGroupName.includes('messy') || ruleGroupName.includes('bagunç'));
+            const isClean = trace.outcome === 'critical-success' && (ruleGroupName.includes('clean') || ruleGroupName.includes('limpo'));
+            const isBestial = trace.outcome === 'critical-failure' && ruleGroupName.includes('bestial');
+            const isModified = /changed from|converted |replaced /i.test(trace.reason);
+            const isFiltered = ['filtered-out', 'group-excluded', 'group-condition-excluded', 'group-source-excluded', 'group-expression-excluded'].includes(trace.outcome);
+            const chipClasses = [
+              'drt-roll-postroll-die-chip', 'is-trace', `is-${trace.outcome}`,
+              ...(traceClassification ? [`is-classification-${trace.outcome}`] : []),
+              ...(isMessy ? ['is-messy'] : []), ...(isClean ? ['is-clean'] : []), ...(isBestial ? ['is-bestial'] : []),
+              ...(trace.consumed ? ['is-consumed'] : []),
+              ...(trace.classificationProtected ? ['is-protected'] : []),
+              ...(isModified ? ['is-modified'] : []),
+              ...(isFiltered ? ['is-filtered'] : []),
+              ...(['matched', 'grouped', 'selected'].includes(trace.outcome) ? ['is-matched'] : []),
+            ];
+            const chip = node('span', chipClasses.join(' '),
+              `${die.die}: ${die.value} · ${t(traceLabels[trace.outcome] ?? trace.outcome, this.language)}${groupSuffix}${protectionSuffix}${prioritySuffix}`);
+            chip.title = trace.reason;
+            traceRow.append(chip);
+          }
+          if (traceRow.childElementCount > 1) body.append(traceRow);
+        }
+        const selectedIndices = Array.isArray(rule.selectedDiceIndices) ? rule.selectedDiceIndices : [];
+        const consumedIndices = new Set(Array.isArray(rule.consumedDiceIndices) ? rule.consumedDiceIndices : []);
+        const selected = selectedIndices.map((index) => entry.result.rolls[index]).filter((die): die is NonNullable<typeof die> => Boolean(die));
+        if (selected.length) {
+          const selectedRow = node('div', 'drt-roll-postroll-dice-row');
+          selectedRow.append(node('span', 'drt-roll-postroll-dice-label', t('Matched dice', this.language)));
+          for (const die of selected) {
+            const dieIndex = entry.result.rolls.indexOf(die);
+            const selectedTrace = rule.dieTrace?.find((trace) => trace.dieIndex === dieIndex);
+            const semantic = selectedTrace && ['success', 'critical-success', 'failure', 'critical-failure'].includes(selectedTrace.outcome)
+              ? ` is-classification-${selectedTrace.outcome}` : '';
+            const chip = node('span', `drt-roll-postroll-die-chip is-matched${semantic}`, `${die.die}: ${die.value}`);
+            selectedRow.append(chip);
+          }
+          body.append(selectedRow);
+        }
+        const filteredIndices = Array.isArray(rule.filteredOutDiceIndices) ? rule.filteredOutDiceIndices : [];
+        if (filteredIndices.length) {
+          const filteredRow = node('div', 'drt-roll-postroll-dice-row is-filtered');
+          filteredRow.append(node('span', 'drt-roll-postroll-dice-label', t('Filtered out', this.language)));
+          for (const index of filteredIndices) {
+            const die = entry.result.rolls[index];
+            if (!die) continue;
+            filteredRow.append(node('span', 'drt-roll-postroll-die-chip is-filtered', `${die.die}: ${die.value}`));
+          }
+          body.append(filteredRow);
+        }
+        if (consumedIndices.size) {
+          const consumedRow = node('div', 'drt-roll-postroll-dice-row is-consumed');
+          consumedRow.append(node('span', 'drt-roll-postroll-dice-label', t('Consumed dice', this.language)));
+          for (const index of consumedIndices) {
+            const die = entry.result.rolls[index];
+            if (!die) continue;
+            consumedRow.append(node('span', 'drt-roll-postroll-die-chip is-consumed', `${die.die}: ${die.value}`));
+          }
+          body.append(consumedRow);
+        }
+        if (Array.isArray(rule.groups) && rule.groups.length > 0) {
+          const groups = node('div', 'drt-roll-postroll-groups');
+          rule.groups.forEach((group, groupIndex) => {
+            const values = group.map((index) => entry.result.rolls[index]).filter((die): die is NonNullable<typeof die> => Boolean(die));
+            if (values.length) groups.append(node('span', 'drt-roll-postroll-group', `${t('Group', this.language)} ${groupIndex + 1}: ${values.map((die) => `${die.die} ${die.value}`).join(' + ')}`));
+          });
+          if (groups.childElementCount) body.append(groups);
+        }
+        const consumption = Number.isSafeInteger(rule.consumedDice) && Number.isSafeInteger(rule.remainingDice)
+          ? `${t('Consumed dice', this.language)}: ${rule.consumedDice} · ${t('Remaining dice', this.language)}: ${rule.remainingDice}` : '';
+        if (consumption) body.append(node('small', 'drt-muted drt-roll-postroll-consumption', consumption));
+        card.append(body);
+        ruleCards.append(card);
+      });
+      if (ruleCards.childElementCount) item.append(ruleCards);
     }
     const formulaDisclosure = node('details', 'drt-roll-formula-disclosure');
     formulaDisclosure.append(

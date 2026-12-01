@@ -108,7 +108,7 @@ function isReferenceValues(value: unknown, expectedKeys: readonly string[]): val
   if (!isRecord(value) || Object.keys(value).length !== expectedKeys.length) return false;
   const expected = new Set(expectedKeys);
   return Object.entries(value).every(([key, item]) => expected.has(key)
-    && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1_000_000_000);
+    && typeof item === 'number' && Number.isFinite(item) && Math.abs(Number(item)) <= 1_000_000_000);
 }
 
 function referencesForTemplate(contract: ForgeTemplateRollContract): string[] {
@@ -120,7 +120,7 @@ function isReferenceCandidateValues(value: unknown, allowedKeys: readonly string
   if (!isRecord(value) || Object.keys(value).length > allowedKeys.length) return false;
   const allowed = new Set(allowedKeys);
   return Object.entries(value).every(([key, item]) => allowed.has(key)
-    && Number.isSafeInteger(item) && Math.abs(Number(item)) <= 1_000_000_000);
+    && typeof item === 'number' && Number.isFinite(item) && Math.abs(Number(item)) <= 1_000_000_000);
 }
 
 function candidateMapsMatch(left: Record<string, number>, right: Record<string, number>): boolean {
@@ -172,7 +172,7 @@ export function isCharacterVerificationProposalInput(value: unknown): value is C
     || !/^[a-f0-9]{64}$/.test(value.templateFingerprint) || !isRecord(value.referenceValues)
     || Object.keys(value.referenceValues).length > MAX_FIELDS * 4
     || Object.entries(value.referenceValues).some(([key, item]) => !boundedText(key, 120)
-      || !Number.isSafeInteger(item) || Math.abs(Number(item)) > 1_000_000_000)) return false;
+      || typeof item !== 'number' || !Number.isFinite(item) || Math.abs(Number(item)) > 1_000_000_000)) return false;
   const proof = value.sourceProof;
   if (!isRecord(proof) || !hasOnlyKeys(proof, ['challengeId', 'nonce', 'issuedAt', 'digest'])
     || !boundedText(proof.challengeId, 100) || typeof proof.nonce !== 'string' || !/^[a-f0-9]{64}$/.test(proof.nonce)

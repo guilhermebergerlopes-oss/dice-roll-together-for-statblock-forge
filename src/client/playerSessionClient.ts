@@ -453,7 +453,7 @@ export class PlayerSessionClient {
       || (request.templateFingerprint !== undefined && !/^[a-f0-9]{64}$/.test(request.templateFingerprint))
       || !request.referenceValues || typeof request.referenceValues !== 'object' || Array.isArray(request.referenceValues)
       || Object.keys(request.referenceValues).length > 80
-      || Object.values(request.referenceValues).some((value) => !Number.isSafeInteger(value) || Math.abs(value) > 1_000_000_000)
+      || Object.values(request.referenceValues).some((value) => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000_000)
       || (request.linkFormula !== undefined && (typeof request.linkFormula !== 'string' || !request.linkFormula.trim() || request.linkFormula.length > 500))
       || (request.linkLabel !== undefined && (typeof request.linkLabel !== 'string' || !request.linkLabel.trim() || request.linkLabel.length > 80))
       || (request.prependTemplateDefaultDice !== undefined && typeof request.prependTemplateDefaultDice !== 'boolean')

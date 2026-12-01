@@ -20,8 +20,9 @@ test('the dice-pool tab is guarded by the active role and remains separate from 
 });
 
 test('GM custom pools execute directly on the host; player pools continue through the player request channel', () => {
-  assert.match(source, /if \(isGmHost\) \{\s*await this\.options\.hostServer\.rollManualDicePoolAsGM\(/);
-  assert.match(source, /this\.options\.playerClient\.requestDicePoolRollAndWait\(/);
+  assert.match(source, /if \(isGmHost\) \{\s*const rollEntry = await this\.options\.hostServer\.rollManualDicePoolAsGM\(/);
+  assert.match(source, /const rollEntry = await this\.options\.playerClient\.requestDicePoolRollAndWait\(/);
+  assert.match(source, /presentSharedRollResultInForge\(api, rollEntry\)/);
   assert.match(server, /async rollManualDicePoolAsGM\(/);
   assert.match(server, /presentation: 'custom-dice-pool'/);
 });

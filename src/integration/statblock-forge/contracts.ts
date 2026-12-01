@@ -98,6 +98,32 @@ export type ForgeResolvedNumericFields = Readonly<Record<string, number | null>>
  * The Forge plugin owns the local character state and implements this repository atomically.
  * commitRest must persist character data, event and idempotency receipt in one logical commit.
  */
+export interface ForgePostRollRulePresentation {
+  id: string;
+  type: string;
+  successes: number;
+  detail: string;
+  groupName?: string;
+  cancelled?: boolean;
+  selectedDiceIndices?: number[];
+  consumedDiceIndices?: number[];
+  criticalSuccessDice?: number;
+  normalSuccessDice?: number;
+  failureDice?: number;
+  criticalFailureDice?: number;
+  modifications?: Array<{ ruleId: string; operation: string; before: number; after: number; detail: string }>;
+  dieTrace?: Array<{ dieIndex: number; outcome: string; reason: string; consumed: boolean; groupIndex?: number; classificationProtected?: boolean; classificationPriority?: number }>;
+}
+
+export interface ForgePostRollPresentation {
+  successes: number;
+  netSuccesses: number;
+  diceCount: number;
+  remainingDice?: number;
+  consumedDice?: number;
+  rules: ForgePostRollRulePresentation[];
+}
+
 export interface ForgeAtlasRollResult {
   id: string;
   timestamp: number;
@@ -109,6 +135,7 @@ export interface ForgeAtlasRollResult {
   crit?: 'high' | 'low' | null;
   diceSet?: { id: string; name: string };
   advantage?: 'advantage' | 'disadvantage';
+  postRoll?: ForgePostRollPresentation;
 }
 
 export interface ForgeAtlasRollRequest {
@@ -121,8 +148,8 @@ export interface ForgeAtlasRollRequest {
 }
 
 export interface ForgeDiceRollResultPresentationRequest {
-  /** Player-local path; never transmitted through the session. */
-  characterPath: string;
+  /** Optional player-local path; never transmitted through the session. */
+  characterPath?: string;
   characterName: string;
   playerName: string;
   fieldLabel: string;

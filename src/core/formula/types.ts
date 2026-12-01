@@ -96,11 +96,50 @@ export interface RolledDie {
   colour?: string;
 }
 
+export interface PostRollDieTrace {
+  dieIndex: number;
+  outcome: string;
+  reason: string;
+  groupIndex?: number;
+  consumed: boolean;
+  baseOutcome?: 'critical-success' | 'critical-failure' | 'success' | 'failure';
+  classificationPriority?: number;
+  classificationProtected?: boolean;
+}
+
 export interface PostRollRuleResult {
   id: string;
   type: string;
+  groupId?: string;
+  groupName?: string;
+  scopeDiceIndices?: number[];
   successes: number;
   detail: string;
+  consumedDice?: number;
+  inputDice?: number;
+  remainingDice?: number;
+  selectedDiceIndices?: number[];
+  consumedDiceIndices?: number[];
+  groups?: number[][];
+  consideredDice?: number;
+  filteredOutDiceIndices?: number[];
+  criticalSuccessDice?: number;
+  normalSuccessDice?: number;
+  failureDice?: number;
+  criticalFailureDice?: number;
+  outcomeValues?: Record<'critical-success' | 'critical-failure' | 'success' | 'failure', number>;
+  baseSuccesses?: number;
+  modifications?: Array<{
+    ruleId: string;
+    operation: string;
+    before: number;
+    after: number;
+    detail: string;
+  }>;
+  targetRuleId?: string;
+  cancelled?: boolean;
+  dieTrace?: PostRollDieTrace[];
+  searchStats?: { nodes: number; budget: number; optimal: boolean };
 }
 
 export interface PostRollEvaluation {
@@ -108,6 +147,8 @@ export interface PostRollEvaluation {
   netSuccesses: number;
   rules: PostRollRuleResult[];
   diceCount: number;
+  remainingDice?: number;
+  consumedDice?: number;
 }
 
 export interface RolledFormula {

@@ -1,5 +1,5 @@
 import { sha256Hex } from '../../platform/portableCrypto.ts';
-import { isPostRollRules, type PostRollRule } from '../../core/formula/postRoll.ts';
+import { isPostRollDieGroups, isPostRollRules, type PostRollDieGroupDefinition, type PostRollRule } from '../../core/formula/postRoll.ts';
 
 export const FORGE_GENERIC_ROLL_LINK_FIELD_KEY = '__forge_roll_link__';
 
@@ -9,6 +9,7 @@ export interface ForgeTemplateDiceFieldContract {
   formula: string;
   references: string[];
   postRollRules?: PostRollRule[];
+  postRollGroups?: PostRollDieGroupDefinition[];
 }
 
 export interface ForgeTemplateDiceGroupContract {
@@ -118,7 +119,7 @@ export function computeForgeTemplateExecutionFingerprint(input: {
   diceSetId: string | null;
   fieldKeys: string[];
   fields: Array<Record<string, unknown>>;
-  diceFields: Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[] }>;
+  diceFields: Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[]; postRollGroups?: PostRollDieGroupDefinition[] }>;
   recovery: unknown[];
   layoutBlocks: Array<Record<string, unknown>>;
 }): string {
@@ -218,7 +219,8 @@ export function diagnoseForgeTemplateRollContract(value: unknown): string[] {
         || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 5000
         || !Array.isArray(item.references) || item.references.length > 80
         || item.references.some((ref) => !boundedText(ref, 120))
-        || (item.postRollRules !== undefined && !isPostRollRules(item.postRollRules))) {
+        || ((item.postRollGroups !== undefined && !isPostRollDieGroups(item.postRollGroups))
+          || (item.postRollRules !== undefined && !isPostRollRules(item.postRollRules, item.postRollGroups ?? [])))) {
         issues.push('One or more executable Dice Fields are malformed or exceed their limits.');
         break;
       }
@@ -236,7 +238,7 @@ export function diagnoseForgeTemplateRollContract(value: unknown): string[] {
         fieldKeys: value.fieldKeys as string[],
         fields: value.fields as Array<Record<string, unknown>>,
         diceSetId: value.diceSetId as string | null,
-        diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[] }>,
+        diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[]; postRollGroups?: PostRollDieGroupDefinition[] }>,
         recovery: value.recovery as unknown[],
         layoutBlocks: value.layoutBlocks as Array<Record<string, unknown>>,
       });
@@ -290,7 +292,8 @@ export function isForgeTemplateRollContract(value: unknown): value is ForgeTempl
       || typeof item.formula !== 'string' || item.formula.length < 1 || item.formula.length > 5000
       || !Array.isArray(item.references) || item.references.length > 80
       || item.references.some((ref) => !boundedText(ref, 120))
-      || (item.postRollRules !== undefined && !isPostRollRules(item.postRollRules)) || diceKeys.has(item.fieldKey)) return false;
+      || ((item.postRollGroups !== undefined && !isPostRollDieGroups(item.postRollGroups))
+        || (item.postRollRules !== undefined && !isPostRollRules(item.postRollRules, item.postRollGroups ?? []))) || diceKeys.has(item.fieldKey)) return false;
     diceKeys.add(item.fieldKey);
   }
   const size = new TextEncoder().encode(JSON.stringify(value)).length;
@@ -300,7 +303,7 @@ export function isForgeTemplateRollContract(value: unknown): value is ForgeTempl
     diceSetId: value.diceSetId as string | null,
     fieldKeys: value.fieldKeys as string[],
     fields: value.fields as Array<Record<string, unknown>>,
-    diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[] }>,
+    diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[]; postRollGroups?: PostRollDieGroupDefinition[] }>,
     recovery: value.recovery,
     layoutBlocks: value.layoutBlocks as Array<Record<string, unknown>>,
   });
@@ -348,7 +351,7 @@ export function migrateLegacyForgeTemplateRollContract(value: unknown): ForgeTem
     templateId: value.templateId,
     fieldKeys: value.fieldKeys as string[],
     fields: value.fields as Array<Record<string, unknown>>,
-    diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[] }>,
+    diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[]; postRollGroups?: PostRollDieGroupDefinition[] }>,
     diceSet: value.diceSet as ForgeTemplateDiceSetContract,
     recovery: value.recovery as unknown[],
     layoutBlocks: value.layoutBlocks as Array<Record<string, unknown>>,
@@ -375,7 +378,7 @@ export function migrateLegacyForgeTemplateRollContract(value: unknown): ForgeTem
       diceSetId,
       fieldKeys: value.fieldKeys as string[],
       fields: value.fields as Array<Record<string, unknown>>,
-      diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[] }>,
+      diceFields: value.diceFields as Array<{ fieldKey: string; label: string; formula: string; references: string[]; postRollRules?: PostRollRule[]; postRollGroups?: PostRollDieGroupDefinition[] }>,
       recovery: value.recovery as unknown[],
       layoutBlocks: value.layoutBlocks as Array<Record<string, unknown>>,
     }),
